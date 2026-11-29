@@ -39,9 +39,9 @@ export interface WeekEntry {
 }
 
 export const WEEK_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-// The calendar's visible hours: 6:00 to 20:00 (the last class starts at 17:30).
+// The calendar's visible hours: 6:00 to 21:00 (the last class starts at 18:30).
 export const GRID_START = 6
-export const GRID_END = 20
+export const GRID_END = 21
 export const CLASS_HOURS = 2.5
 export const CAPACITY = 4
 // Classes a day: 2, or 3 on at most MAX_BIG_DAYS days of the week.
