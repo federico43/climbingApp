@@ -60,8 +60,12 @@ approved, passed as environment variables, never committed:
 WEB_PREVIEW_EMAIL=... WEB_PREVIEW_PASSWORD=... node scripts/web-preview/check.mjs /plan --login
 ```
 
-The session is saved in `dist/.web-preview-auth.json` and reused, so only the first
-run creates an Appwrite session. Do not tap buttons that save, start or delete
+The script also sets the local "intro seen" flag (browser only), so you land on the
+real screen. The session is saved in `dist/.web-preview-auth.json` and reused, so
+only the first run creates an Appwrite session. A signed-in home may show the
+"How are you feeling today?" check-in over the screen: do not answer it, it saves data.
+The team has a demo test account (`demo_account`); ask Federico for the credentials
+in the thread, never commit them. Do not tap buttons that save, start or delete
 anything while signed in: those write to live data. Ask Federico before any check
 that would.
 

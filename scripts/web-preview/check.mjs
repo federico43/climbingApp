@@ -107,6 +107,9 @@ if (flag("login") && !savedState) {
   await page.getByPlaceholder("password").fill(password)
   await page.getByText("Sign In", { exact: true }).click()
   await page.waitForTimeout(4000)
+  // Skip the first-visit intro by setting its local "seen" flag in this browser
+  // only (AsyncStorage on web is localStorage; no Appwrite write).
+  await page.evaluate(() => localStorage.setItem("hasSeenOnboarding", "true"))
   await context.storageState({ path: statePath })
 }
 
