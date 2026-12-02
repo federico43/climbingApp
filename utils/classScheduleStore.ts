@@ -527,6 +527,11 @@ export function setClassRoster(classId: string, athleteId: string, add: boolean)
   return run(() => api.setRoster(classId, athleteId, add))
 }
 
+// Coach: put several athletes in a saved class in one go.
+export function addAthletesToClass(classId: string, athleteIds: string[]): Promise<boolean> {
+  return run(async () => { for (const id of athleteIds) await api.setRoster(classId, id, true) })
+}
+
 export function addAthletePackage(athleteId: string, total: number, startsOn: string, useBy: string, virtual?: number): Promise<boolean> {
   return run(() => api.addPackage(athleteId, total, startsOn, useBy, virtual))
 }
@@ -550,6 +555,15 @@ export async function showPastWeek(back: number): Promise<void> {
 // athlete who came (more can be added to it after).
 export function addPastClass(weekStart: string, day: number, start: number, athleteId: string): Promise<boolean> {
   return run(() => api.addPastClass(weekStart, day, start, athleteId))
+}
+
+// Same, with everyone who came: the first creates the class, the rest join it.
+export function addPastClassWith(weekStart: string, day: number, start: number, athleteIds: string[]): Promise<boolean> {
+  return run(async () => {
+    const made = await api.addPastClass(weekStart, day, start, athleteIds[0])
+    const id = made?.class?.$id
+    for (const a of athleteIds.slice(1)) await api.setRoster(id, a, true)
+  })
 }
 
 // A virtual class on `date` ("YYYY-MM-DD"): one session of the package.

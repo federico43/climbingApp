@@ -12,7 +12,7 @@ import {
   dateOf, formatTime, mondayOf, slotKey, startFromOffset, weekDates, weekdayOf, ymd,
 } from "@/utils/classSchedule"
 import {
-  addAthletePackage, addNextClass, addPastClass, logVirtualClass, removeVirtualClass, showPastWeek, setClassRoster, setSeriesSlot, answerRequest, refreshClassSchedule, reloadClassSchedule, blockDay, blockTime, moveBlock, moveNextClass, classStarted, resizeBlock, pendingRequests, planProblem, planWeek, publishWeek, removeNextClass, unblock,
+  addAthletePackage, addAthletesToClass, addNextClass, addPastClassWith, logVirtualClass, removeVirtualClass, showPastWeek, setClassRoster, setSeriesSlot, answerRequest, refreshClassSchedule, reloadClassSchedule, blockDay, blockTime, moveBlock, moveNextClass, classStarted, resizeBlock, pendingRequests, planProblem, planWeek, publishWeek, removeNextClass, unblock,
   unblockDay, useClassSchedule, type ClassRequest, type PlanProblem, type Slot,
 } from "@/utils/classScheduleStore"
 import { K as C, KF, WIDE } from "@/components/schedule/calTheme"
@@ -199,6 +199,31 @@ function ClassesScreenBody() {
     st.series.filter((x) => x.start === c.start && x.day !== c.day).sort((a, b) => a.day - b.day).map((x) => WEEK_DAYS[x.day]).join(" & ")
   const addTo = sheet?.kind === "addAthlete" ? classes.find((c) => c.id === sheet.classId) ?? null : null
   const [athleteQuery, setAthleteQuery] = useState("")
+  // Athletes ticked in the "Add to" sheet, added together with one button.
+  const [picked, setPicked] = useState<string[]>([])
+  const pickKey = addTo ? addTo.id : pastSlot ? `${pastSlot.day}@${pastSlot.start}` : ""
+  useEffect(() => { setPicked([]) }, [pickKey])
+  // Gone by, it's a record of who came: no spot limit, no rest-day check.
+  const gone = !addTo || happened(addTo)
+  const freeSpots = addTo ? CAPACITY - addTo.roster.length : null
+  // Add everyone ticked in one go (after one warning about classes on adjacent days).
+  const confirmPicked = () => {
+    const go = async () => {
+      const saved = addTo
+        ? await addAthletesToClass(addTo.id, picked)
+        : await addPastClassWith(weekStart, pastSlot!.day, pastSlot!.start, picked)
+      if (saved) setSheet(null)
+    }
+    const near = addTo && !gone
+      ? st.athletes.filter((a) => picked.includes(a.id) && classes.some((c) => c.id !== addTo.id && c.ids?.includes(a.id) && adjacentOrSame(c.day, addTo.day)))
+      : []
+    if (near.length === 0) return go()
+    Alert.alert(
+      `${near.map((a) => a.name).join(", ")} ${near.length === 1 ? "has a class" : "have classes"} next to this day`,
+      "Add anyway?",
+      [{ text: "Cancel", style: "cancel" }, { text: "Add", onPress: go }],
+    )
+  }
 
   const openPackage = (athleteId: string) => openSheet({ kind: "package", athleteId })
   const openSheet = (next: NonNullable<SheetState>) => {
@@ -555,6 +580,13 @@ function ClassesScreenBody() {
           : pastSlot ? `${formatTime(pastSlot.start)} – ${formatTime(pastSlot.start + CLASS_HOURS)} · not in the planner. Add more after.` : ""
         }
         onClose={() => setSheet(null)}
+        footer={(addTo || pastSlot) ? (
+          <SheetButton
+            label={st.busy ? "Saving…" : picked.length === 0 ? "Pick who to add" : `Add ${picked.length} athlete${picked.length === 1 ? "" : "s"}`}
+            disabled={st.busy || picked.length === 0}
+            onPress={confirmPicked}
+          />
+        ) : undefined}
       >
         <View style={s.search}>
           <Ionicons name="search" size={16} color={C.textMuted} />
@@ -573,27 +605,17 @@ function ClassesScreenBody() {
           .filter((a) => a.name.toLowerCase().includes(athleteQuery.trim().toLowerCase()))
           .map((a) => {
             const inIt = !!addTo?.ids?.includes(a.id)
-            // Gone by, it's a record of who came: no spot limit, no rest-day check.
-            const gone = !addTo || happened(addTo)
-            const near = !!addTo && !gone && !inIt && classes.some((c) => c.id !== addTo.id && c.ids?.includes(a.id) && adjacentOrSame(c.day, addTo.day))
+            const on = picked.includes(a.id)
+            // Never tick more athletes than there are free spots.
+            const full = !on && !gone && freeSpots !== null && picked.length >= freeSpots
             return (
               <Pressable
                 key={a.id}
-                disabled={inIt || st.busy || (!!addTo && !gone && addTo.roster.length >= CAPACITY)}
-                onPress={async () => {
-                  const go = async () => {
-                    const saved = addTo
-                      ? await setClassRoster(addTo.id, a.id, true)
-                      : await addPastClass(weekStart, pastSlot!.day, pastSlot!.start, a.id)
-                    if (saved) setSheet(null)
-                  }
-                  if (!near) return go()
-                  Alert.alert(`${a.name} has a class next to this day`, "Add them anyway?", [
-                    { text: "Cancel", style: "cancel" },
-                    { text: "Add", onPress: go },
-                  ])
-                }}
-                style={({ pressed }) => [s.athlete, inIt && { opacity: 0.45 }, pressed && { opacity: 0.7 }]}
+                disabled={inIt || st.busy || full}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: on, disabled: inIt || full }}
+                onPress={() => setPicked(on ? picked.filter((id) => id !== a.id) : [...picked, a.id])}
+                style={({ pressed }) => [s.athlete, (inIt || full) && { opacity: 0.45 }, pressed && { opacity: 0.7 }]}
               >
                 <PersonRow
                   name={a.name}
@@ -601,7 +623,7 @@ function ClassesScreenBody() {
                   subLow={leftLow(a.id)}
                   right={inIt
                     ? <Text style={s.hint}>In this class</Text>
-                    : <Ionicons name="add-circle" size={24} color={C.green} />}
+                    : <Ionicons name={on ? "checkmark-circle" : "ellipse-outline"} size={24} color={on ? C.green : C.textMuted} />}
                 />
               </Pressable>
             )
