@@ -42,7 +42,7 @@ const CARDIO_DESC =
   "Use a treadmill or any other cardio machine. During the 40 s of work, run or move faster. " +
   "During the 30 s of rest, go easy: walk or move very gently. Don't stop completely."
 const CIRCLES_DESC =
-  "Inspired by Josh Waitzkin's principle of \"making smaller circles\": mastery comes from going deep into a small piece of a skill until it feels natural, not from broad, shallow practice.\n" +
+  "The idea of \"making smaller circles\": mastery comes from going deep into a small piece of a skill until it feels natural, not from broad, shallow practice.\n" +
   "The mindset is what matters here. Take this very mindfully, with an intention of exploration rather than simply topping the boulder.\n" +
   "What to do: pick a very easy boulder (a blue is fine, any style). Climb it again and again, " +
   "and each time refine ONE tiny detail: a foot placement, a weight shift, a breath, a hand grip. " +
