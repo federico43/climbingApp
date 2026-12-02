@@ -1,8 +1,8 @@
 // One-off session for Pauli (coach 2026-12-02), workout "2 December":
 //   1. Cardio                    intervals, 5 × 40 s on / 30 s easy
-//   2. Creating smaller circles  free_session, 5 min   (NEW library block)
-//   3. Creating smaller circles  free_session, 5 min   (same block again = 10 min total)
-//   4. Slab project              project_bouldering (athlete picks colour, 20 min)
+//   2. Creating smaller circles  free_session, 10 min  (NEW library block)
+//   3. Creating smaller circles  free_session, 10 min  (same block again)
+//   4. Slab project              project_bouldering (white-hold slab from the day before, 20 min)
 //
 // "Creating smaller circles" is saved to the block library (if missing) and linked by
 // libraryBlockId. It is not a warm-up, so it has nothing to do with the auto rotation.
@@ -42,12 +42,12 @@ const CARDIO_DESC =
   "Use a treadmill or any other cardio machine. During the 40 s of work, run or move faster. " +
   "During the 30 s of rest, go easy: walk or move very gently. Don't stop completely."
 const CIRCLES_DESC =
-  "Mastery comes from going deep into a small piece of a skill until it feels natural, not from broad, shallow practice. " +
-  "Chess champion and martial artist Josh Waitzkin calls this \"making smaller circles\".\n" +
+  "Inspired by Josh Waitzkin's principle of \"making smaller circles\": mastery comes from going deep into a small piece of a skill until it feels natural, not from broad, shallow practice.\n" +
+  "The mindset is what matters here. Take this very mindfully, with an intention of exploration rather than simply topping the boulder.\n" +
   "What to do: pick a very easy boulder (a blue is fine, any style). Climb it again and again, " +
   "and each time refine ONE tiny detail: a foot placement, a weight shift, a breath, a hand grip. " +
   "Stay on the same boulder and keep going deeper until that detail becomes automatic."
-const SLAB_DESC = "Slab project: choose a slab problem you can't do yet and work on it for the full time."
+const SLAB_DESC = "Slab project: the white-hold slab project we tried yesterday. Go back to it and keep working on it for the full time."
 
 // ── 1. Athlete ──
 const { rows: all = [] } = await api("GET", `${db}/users/rows?${q({ method: "limit", values: [500] })}&${q({ method: "select", values: ["$id", "username"] })}`)
@@ -63,7 +63,7 @@ console.log(`Athlete: ${athlete.username} (${athlete.$id})`)
 // ── 2. Library block ──
 const { rows: library = [] } = await api("GET", `${db}/blocks/rows?${q({ method: "limit", values: [500] })}`)
 let circles = library.find((b) => b.type === "free_session" && same(b.name, "Creating smaller circles"))
-const circlesData = { type: "free_session", blockName: "Creating smaller circles", description: CIRCLES_DESC, timeLimit: 5 }
+const circlesData = { type: "free_session", blockName: "Creating smaller circles", description: CIRCLES_DESC, timeLimit: 10 }
 if (circles) {
   console.log(`Library: "Creating smaller circles" already there (${circles.$id}), using it as is.`)
 } else if (!APPLY) {
