@@ -424,8 +424,8 @@ export function answerRequest(req: ClassRequest, accept: boolean): Promise<boole
 // Why a time can't take a class in the week being planned: the rules, or
 // (this week) it has already gone by.
 export type PlanProblem = AddClassProblem | "past"
-export function planProblem(classes: GymClass[], day: number, start: number): PlanProblem | null {
-  if (classStarted({ day, start })) return "past"
+export function planProblem(classes: GymClass[], day: number, start: number, allowPast = false): PlanProblem | null {
+  if (!allowPast && classStarted({ day, start })) return "past"
   return addClassProblem(classes, state.blocks, day, start)
 }
 
@@ -437,9 +437,12 @@ export function addNextClass(day: number, start: number) {
 // can't go there, or null once it's moved.
 export function moveNextClass(id: string, day: number, start: number): PlanProblem | null {
   const c = state.nextClasses.find((x) => x.id === id)
-  if (c && classStarted(c)) return "past"
+  // A class that already happened can be moved to another time that has gone
+  // by too (it was logged at the wrong time), never into the future.
+  const fixing = !!c && classStarted(c)
+  if (fixing && !classStarted({ day, start })) return "past"
   const others = state.nextClasses.filter((c) => c.id !== id)
-  const problem = planProblem(others, day, start)
+  const problem = planProblem(others, day, start, fixing)
   if (problem) return problem
   editDraft((d) => { d.classes = d.classes.map((c) => (c.id === id ? { ...c, day, start } : c)) })
   return null
@@ -524,6 +527,11 @@ export function setClassRoster(classId: string, athleteId: string, add: boolean)
   return run(() => api.setRoster(classId, athleteId, add))
 }
 
+// Coach: put several athletes in a saved class in one go.
+export function addAthletesToClass(classId: string, athleteIds: string[]): Promise<boolean> {
+  return run(async () => { for (const id of athleteIds) await api.setRoster(classId, id, true) })
+}
+
 export function addAthletePackage(athleteId: string, total: number, startsOn: string, useBy: string, virtual?: number): Promise<boolean> {
   return run(() => api.addPackage(athleteId, total, startsOn, useBy, virtual))
 }
@@ -547,6 +555,15 @@ export async function showPastWeek(back: number): Promise<void> {
 // athlete who came (more can be added to it after).
 export function addPastClass(weekStart: string, day: number, start: number, athleteId: string): Promise<boolean> {
   return run(() => api.addPastClass(weekStart, day, start, athleteId))
+}
+
+// Same, with everyone who came: the first creates the class, the rest join it.
+export function addPastClassWith(weekStart: string, day: number, start: number, athleteIds: string[]): Promise<boolean> {
+  return run(async () => {
+    const made = await api.addPastClass(weekStart, day, start, athleteIds[0])
+    const id = made?.class?.$id
+    for (const a of athleteIds.slice(1)) await api.setRoster(id, a, true)
+  })
 }
 
 // A virtual class on `date` ("YYYY-MM-DD"): one session of the package.
