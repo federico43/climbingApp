@@ -465,8 +465,11 @@ async function publish(ctx, userId, body) {
   for (const c of wanted) {
     const old = existing.find((e) => e.$id === c?.id)
     const same = old && old.day === Number(c.day) && old.start === Number(c.start)
-    if (old && !same && classMs(old) <= now.ms) return fail(409, `${classLabel(old)} has already started.`)
-    if (!same && classMs({ weekStart, day: Number(c?.day), start: Number(c?.start) }) <= now.ms) {
+    const toMs = classMs({ weekStart, day: Number(c?.day), start: Number(c?.start) })
+    // A class that already happened can be moved to another time that has
+    // gone by too (it was logged at the wrong time). Not into the future.
+    if (old && !same && classMs(old) <= now.ms && toMs > now.ms) return fail(409, `${classLabel(old)} has already started.`)
+    if (!same && !(old && classMs(old) <= now.ms) && toMs <= now.ms) {
       return fail(409, `${classLabel({ day: c.day, start: c.start })}: that time has already gone by.`)
     }
     const problem = classProblem(placed, blocks, Number(c?.day), Number(c?.start))
@@ -483,7 +486,8 @@ async function publish(ctx, userId, body) {
     if (old) {
       if (old.day !== c.day || old.start !== c.start) {
         const moved = await ctx.db.update(CLASSES, old.$id, { day: c.day, start: c.start })
-        for (const a of old.roster ?? []) changedFor.set(a, `${classLabel(old)} moved to ${classLabel(c)}.`)
+        // Fixing the time of a class that already happened: nobody is told.
+        if (classMs(old) > now.ms) for (const a of old.roster ?? []) changedFor.set(a, `${classLabel(old)} moved to ${classLabel(c)}.`)
         kept.push(moved ?? { ...old, day: c.day, start: c.start })
       } else kept.push(old)
     } else {

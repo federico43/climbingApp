@@ -424,8 +424,8 @@ export function answerRequest(req: ClassRequest, accept: boolean): Promise<boole
 // Why a time can't take a class in the week being planned: the rules, or
 // (this week) it has already gone by.
 export type PlanProblem = AddClassProblem | "past"
-export function planProblem(classes: GymClass[], day: number, start: number): PlanProblem | null {
-  if (classStarted({ day, start })) return "past"
+export function planProblem(classes: GymClass[], day: number, start: number, allowPast = false): PlanProblem | null {
+  if (!allowPast && classStarted({ day, start })) return "past"
   return addClassProblem(classes, state.blocks, day, start)
 }
 
@@ -437,9 +437,12 @@ export function addNextClass(day: number, start: number) {
 // can't go there, or null once it's moved.
 export function moveNextClass(id: string, day: number, start: number): PlanProblem | null {
   const c = state.nextClasses.find((x) => x.id === id)
-  if (c && classStarted(c)) return "past"
+  // A class that already happened can be moved to another time that has gone
+  // by too (it was logged at the wrong time), never into the future.
+  const fixing = !!c && classStarted(c)
+  if (fixing && !classStarted({ day, start })) return "past"
   const others = state.nextClasses.filter((c) => c.id !== id)
-  const problem = planProblem(others, day, start)
+  const problem = planProblem(others, day, start, fixing)
   if (problem) return problem
   editDraft((d) => { d.classes = d.classes.map((c) => (c.id === id ? { ...c, day, start } : c)) })
   return null

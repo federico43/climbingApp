@@ -338,6 +338,16 @@ assert.ok(pushes.some((p) => p.to === "ana" && p.title === "Pause changed"))
     assert.deepEqual(t("classes").get(tue3.$id)!.roster, ["bea"])
     const move = await call("classPublish", "coach", { weekStart: thisWeek, classes: [{ id: tue3.$id, day: 4, start: 15 }] })
     assert.equal(move.status, 409)
+    // A class that already happened can be moved to another time gone by (logged at the wrong time):
+    // no pushes, same roster. Never into the future, and a class still ahead can't go into the past.
+    const weekNow = () => [...t("classes").values()].filter((c) => c.weekStart === thisWeek).map((c) => ({ id: c.$id, day: c.day, start: c.start }))
+    pushes.length = 0
+    const fix = await call("classPublish", "coach", { weekStart: thisWeek, classes: weekNow().map((c) => (c.id === tue3.$id ? { ...c, day: 1, start: 8.5 } : c)) })
+    assert.equal(fix.status, 200, fix.json?.error)
+    assert.equal(t("classes").get(tue3.$id)!.start, 8.5)
+    assert.deepEqual(t("classes").get(tue3.$id)!.roster, ["bea"])
+    assert.ok(!pushes.some((p) => p.title === "Your class changed"))
+    assert.equal((await call("classPublish", "coach", { weekStart: thisWeek, classes: weekNow().map((c) => (c.id === thu3.$id ? { ...c, day: 0, start: 15 } : c)) })).status, 409)
     // A week already over can't be published
     assert.equal((await call("classPublish", "coach", { weekStart: addDays(thisWeek, -7), classes: [] })).status, 409)
   } finally {
