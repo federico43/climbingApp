@@ -141,7 +141,7 @@ const sc = (blockName, description, rounds, rest, exs) => ({ type: "strength_con
 const blocks = [
   sc("Mobility", NOTE, 2, 30, mob.map((e) => draft(e, null, e.defaultReps || "30-45 s"))),
   sc("Easy conditioning", "Half effort. Short range is fine.", 2, 60, easy.map((e, i) => draft(e, FOCUS, EASY[i].reps))),
-  { type: "free_session", blockName: "Stretch and breathe", description: "Slow breathing, gentle stretching. Finish whenever you like.", timeLimit: 5 },
+  { type: "free_session", blockName: "Stretch and breathe", description: "Do 4 or 5 gentle stretches, whichever feel good, and hold each one slowly. Then breathe slowly to calm down, and treat it as a short meditation. The goal is to calm your body after the exercise. Finish whenever you like.", timeLimit: 5 },
 ]
 if (mismatches.length) { console.error(`Wrong focus, nothing was written:\n  ${mismatches.join("\n  ")}`); process.exit(1) }
 const shown = blocks.map((b) => (b.exercises ? { ...b, exercises: b.exercises.map((e) => ({ ...e })) } : b))
