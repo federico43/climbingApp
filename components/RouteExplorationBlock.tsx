@@ -113,6 +113,8 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
   const breathingMin = block?.breathingTime || EXPLORATION_BREATHING_MIN
   const title = block?.blockName || "Route exploration"
 
+  // The rules line under the timer: shown until the first route is logged, then tucked away so the list keeps its room.
+  const [cueOpen, setCueOpen] = useState(false)
   const summary = summarizeExploration(attempts)
   const routes = summary.routes
   const notSent = routes.filter((r) => !r.sent)
@@ -374,7 +376,13 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
       <View style={shared_styles.screen}>
         {activeBar("Part 1 · Explore", flashLeft, flashMin * 60, () => setPhase("flashIntro"))}
         <View style={styles.container}>
-          <Text style={styles.cue}>3 goes max per route. Every go starts from the start holds. Done with a colour? Pick the next one up.</Text>
+          {routes.length === 0 || cueOpen ? (
+            <Text style={styles.cue}>3 goes max per route. Every go starts from the start holds. Done with a colour? Pick the next one up.</Text>
+          ) : (
+            <Pressable onPress={() => setCueOpen(true)} hitSlop={8} style={styles.cueLink}>
+              <Text style={styles.cueLinkText}>Rules</Text>
+            </Pressable>
+          )}
 
           <View style={styles.pickerSection}>
             <Text style={styles.pickerLabel}>Colour</Text>
@@ -659,7 +667,7 @@ const sheet = paperSheet((C) => StyleSheet.create({
   timerText: { fontSize: 14, fontWeight: "700", color: C.textSecondary, fontVariant: ["tabular-nums"] },
   timerTextUrgent: { color: C.red },
 
-  pickerSection: { marginBottom: 12, gap: 6 },
+  pickerSection: { marginBottom: 8, gap: 4 },
   pickerLabel: { fontSize: 12, fontWeight: "600", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.4 },
   chipRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
   gradeChip: { borderWidth: 2, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 7 },
@@ -673,7 +681,7 @@ const sheet = paperSheet((C) => StyleSheet.create({
   attemptsChipText: { fontSize: 14, fontWeight: "600", color: C.textSecondary },
   attemptsChipTextSelected: { color: C.onAccent },
 
-  climbList: { flex: 1 },
+  climbList: { flex: 1, minHeight: 120 },
   climbListContent: { gap: 8, paddingBottom: 8 },
   emptyText: { fontSize: 14, color: C.textMuted, textAlign: "center", paddingTop: 16, lineHeight: 20 },
   climbRow: {
@@ -705,6 +713,8 @@ const sheet = paperSheet((C) => StyleSheet.create({
   breathCue: { fontSize: 24, fontWeight: "800", color: C.textPrimary },
   breathHint: { marginTop: 24, fontSize: 15, fontWeight: "600", color: C.textSecondary, textAlign: "center" },
   cue: { fontSize: 14, fontWeight: "600", color: C.textSecondary, lineHeight: 20, marginBottom: 10 },
+  cueLink: { alignSelf: "flex-start", marginBottom: 6 },
+  cueLinkText: { fontSize: 13, fontWeight: "600", color: C.textSecondary, textDecorationLine: "underline" },
 
   questionContent: { padding: 20, gap: 14 },
   question: { fontSize: 18, fontWeight: "700", color: C.textPrimary, lineHeight: 24 },
