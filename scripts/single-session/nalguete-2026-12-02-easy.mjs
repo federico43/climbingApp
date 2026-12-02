@@ -66,9 +66,9 @@ const MOBILITY = [
   { key: "frogs",   re: /frog/i },
 ]
 const EASY = [
-  { key: "pistol", id: "", name: "Assisted Pistol Squat", reps: "6" },
-  { key: "row",    id: "", name: "Inverted Row",          reps: "8" },
-  { key: "core",   id: "", name: "Trx core",              reps: "6" },
+  { key: "pistol", id: "", name: "Assisted Pistol Squat", reps: "8-12" },
+  { key: "row",    id: "", name: "Inverted Row",          reps: "8-12" },
+  { key: "core",   id: "", name: "Trx core",              reps: "8-12" },
 ]
 const FOCUS_LABEL = { max_force: "Max force", hypertrophy: "Hypertrophy", explosiveness: "Explosiveness" }
 const FOCUS = "hypertrophy"
@@ -140,7 +140,7 @@ const sc = (blockName, description, rounds, rest, exs) => ({ type: "strength_con
 // ── 4. The workout ──
 const blocks = [
   sc("Mobility", NOTE, 2, 30, mob.map((e) => draft(e, null, e.defaultReps || "30-45 s"))),
-  sc("Easy conditioning", "Half effort. Short range is fine.", 2, 60, easy.map((e, i) => draft(e, FOCUS, EASY[i].reps))),
+  sc("Easy conditioning", "Half effort. Do the low end of the reps (8) or stop earlier if you feel tired. Short range is fine.", 2, 60, easy.map((e, i) => draft(e, FOCUS, EASY[i].reps))),
   { type: "free_session", blockName: "Stretch and breathe", description: "Do 4 or 5 gentle stretches, whichever feel good, and hold each one slowly. Then breathe slowly to calm down, and treat it as a short meditation. The goal is to calm your body after the exercise. Finish whenever you like.", timeLimit: 5 },
 ]
 if (mismatches.length) { console.error(`Wrong focus, nothing was written:\n  ${mismatches.join("\n  ")}`); process.exit(1) }
@@ -157,7 +157,7 @@ if (!APPLY) {
       for (const e of b.exercises) console.log(`       - ${e.name}: ${e.reps}${e.unit === "seconds" ? " s" : ""}${e.type === "both_sides" ? " per side" : ""}${e.focus ? `, ${FOCUS_LABEL[e.focus]}` : " (mobility)"}`)
     } else console.log(`  ${i + 1}. ${b.blockName}: ${b.timeLimit} min free session`)
   }
-  console.log(ASSIGN ? `Would assign it as ${athlete.username}'s active workout.` : "Would NOT assign it (add --assign to).")
+  console.log(ASSIGN ? `Would also set it as ${athlete.username}'s ACTIVE workout (the one the app shows her to do next).` : `Would NOT set it as her active workout: it is only saved in her workout list, and her current active workout stays "${athlete.assignedProtocolId === theirs.find((p) => p.$id === athlete.assignedProtocolId)?.$id ? theirs.find((p) => p.$id === athlete.assignedProtocolId).name : "(none)"}". Add --assign to make it the active one.`)
   if (home) console.log(`Note: her Home is pinned to "${home.name}".`)
   console.log("\nDry run only. Re-run with --apply to write.")
   process.exit(0)
