@@ -35,15 +35,14 @@ const newId = () => Date.now().toString(16) + Math.random().toString(16).slice(2
 const same = (a, b) => (a ?? "").trim().toLowerCase() === b.toLowerCase()
 
 // ── Texts ──
-const ONE_FOOT_DESC =
-  "Pick ONE orange route and climb it 4 times, each attempt different. You have 20 minutes in total.\n" +
-  "THE RULE: before every hand move, one of your feet must be smearing — pressed flat against the wall on friction, with no hold under it. " +
-  "You can re-adjust your feet anywhere you want between moves. But at the moment your hand moves, one foot has to be smearing.\n" +
-  "1) Free feet — climb it as you like, no rule.\n" +
-  "2) Your choice — apply the rule, and choose which foot smears on every move.\n" +
-  "3) Opposite foot — the smearing foot is the one opposite to the hand that moves. Right hand moves → left foot smears. Left hand moves → right foot smears.\n" +
-  "4) Same foot — the smearing foot is on the same side as the hand that moves. Right hand moves → right foot smears. Left hand moves → left foot smears.\n" +
-  "Film yourself on every attempt (Record button) so your coach can check it later."
+// One line = one slide on the instructions screen (and one numbered step on the
+// running screen), so the lines are exactly the 4 attempts, in order.
+const ONE_FOOT_DESC = [
+  "Pick ONE orange route and climb it 4 times. Attempt 1, free feet: climb it as you like, no rule.",
+  "Attempt 2, one foot only: before every hand move, one foot must be smearing (flat on the wall, no hold under it). You choose which foot, on every move. Between moves you can re-adjust your feet anywhere you like.",
+  "Attempt 3, opposite foot: same rule, but the smearing foot is the one opposite to the hand that moves. Right hand moves: left foot smears. Left hand moves: right foot smears.",
+  "Attempt 4, same foot: same rule, but the smearing foot is on the same side as the hand that moves. Right hand moves: right foot smears. Left hand moves: left foot smears.",
+].join("\n")
 
 // ── 1. Athlete ──
 const { rows: found = [] } = await api("GET", `${db}/users/rows?${q({ method: "equal", attribute: "username", values: [USERNAME] })}`)
