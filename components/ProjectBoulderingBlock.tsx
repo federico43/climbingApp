@@ -388,7 +388,7 @@ function ProjectBoulderingRun({
             style={({ pressed }) => [s.bigButton, recordNext && s.bigButtonRecord, pressed && { transform: [{ scale: 0.96 }] }]}
           >
             {recordNext && <Ionicons name="videocam" size={40} color={C.onAccent} />}
-            <Text style={s.bigButtonText}>{recordNext ? "Record\nattempt" : "Attempt"}</Text>
+            <Text style={s.bigButtonText}>{recordNext ? "Record\nattempt" : "Rest"}</Text>
           </Pressable>
 
           {recordNext ? (
