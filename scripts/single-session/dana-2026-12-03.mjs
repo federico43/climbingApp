@@ -1,9 +1,9 @@
 // One-off session for Dana (coach 2026-12-03):
-//   1. One foot only       constraint, 1 orange route, 4 attempts, 20 min, film yourself
+//   1. One foot only       free session, 20 min (1 orange route, 4 attempts, rules in the description)
 //   2-4. Project bouldering ×3 (athlete picks the colour, 20 min each)
 //
-// Uses the existing "One foot only" library warm-up (constraint_warmup): it already
-// has the attempts counter and the Record button, so no app change is needed.
+// A plain free_session block (no library block, no attempt counter): the 4 attempts are the
+// 4 lines of the description, shown as slides on the instructions screen.
 //
 // Usage (dry run by default — prints what it would do):
 //   node --env-file=.env.local scripts/single-session/dana-2026-12-03.mjs [--apply]
@@ -13,7 +13,7 @@ const { APPWRITE_ENDPOINT, APPWRITE_PROJECT_ID, APPWRITE_API_KEY, APPWRITE_DATAB
 const APPLY = process.argv.includes("--apply")
 const ASSIGN = !process.argv.includes("--no-assign")
 const USERNAME = (process.argv.find((a) => a.startsWith("--username=")) ?? "--username=dana").slice(11)
-const WORKOUT_NAME = "One foot only + 3 projects"
+const WORKOUT_NAME = "Friday, Dec 4" // tomorrow (coach asked for the date as the name)
 
 for (const [name, value] of Object.entries({ APPWRITE_ENDPOINT, APPWRITE_PROJECT_ID, APPWRITE_API_KEY, APPWRITE_DATABASE_ID })) {
   if (!value) { console.error(`Missing env var: ${name}`); process.exit(1) }
@@ -55,15 +55,9 @@ if (found.length === 0) {
 const athlete = found[0]
 console.log(`Athlete: ${athlete.username} (${athlete.$id})`)
 
-// ── 2. Library blocks ──
-const { rows: library = [] } = await api("GET", `${db}/blocks/rows?${q({ method: "limit", values: [500] })}`)
-const oneFoot = library.find((b) => b.type === "constraint_warmup" && same(b.name, "One foot only"))
-if (!oneFoot) console.log('Library: "One foot only" not found — blocks will be created without a library link.')
-const link = (row) => (row ? { libraryBlockId: row.$id } : {})
-
 // ── 3. The workout ──
 const blocks = [
-  { type: "constraint_warmup", blockName: "One foot only", description: ONE_FOOT_DESC, level: "orange", targetAttempts: 4, timeLimit: 20, adaptation: "technique", ...link(oneFoot) },
+  { type: "free_session", blockName: "One foot only", description: ONE_FOOT_DESC, timeLimit: 20 },
   { type: "project_bouldering", blockName: "Project bouldering", description: "", grade: "", timeLimit: 20, restTime: 180, reviewPrompts: true },
   { type: "project_bouldering", blockName: "Project bouldering 2", description: "", grade: "", timeLimit: 20, restTime: 180, reviewPrompts: true },
   { type: "project_bouldering", blockName: "Project bouldering 3", description: "", grade: "", timeLimit: 20, restTime: 180, reviewPrompts: true },
