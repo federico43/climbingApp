@@ -35,14 +35,14 @@ const newId = () => Date.now().toString(16) + Math.random().toString(16).slice(2
 const same = (a, b) => (a ?? "").trim().toLowerCase() === b.toLowerCase()
 
 // ── Texts ──
-const ONE_FOOT_RULE =
-  "Rule: while a hand moves, only ONE foot can touch the wall (the other one smears). After the hand lands you can re-adjust your feet for the next move."
 const ONE_FOOT_DESC =
   "Pick ONE orange route and climb it 4 times, each attempt different. You have 20 minutes in total.\n" +
-  "1) Free feet — climb it as you like.\n" +
-  "2) One foot on the wall, the other smearing — you choose which foot smears on every move.\n" +
-  "3) Smear with the opposite side from attempt 2.\n" +
-  "4) Smear with the same side as attempt 2.\n" + ONE_FOOT_RULE + "\n" +
+  "THE RULE: before every hand move, one of your feet must be smearing — pressed flat against the wall on friction, with no hold under it. " +
+  "You can re-adjust your feet anywhere you want between moves. But at the moment your hand moves, one foot has to be smearing.\n" +
+  "1) Free feet — climb it as you like, no rule.\n" +
+  "2) Your choice — apply the rule, and choose which foot smears on every move.\n" +
+  "3) Opposite foot — the smearing foot is the one opposite to the hand that moves. Right hand moves → left foot smears. Left hand moves → right foot smears.\n" +
+  "4) Same foot — the smearing foot is on the same side as the hand that moves. Right hand moves → right foot smears. Left hand moves → left foot smears.\n" +
   "Film yourself on every attempt (Record button) so your coach can check it later."
 
 // ── 1. Athlete ──
