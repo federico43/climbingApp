@@ -7,12 +7,12 @@
 //
 // Usage (dry run by default — prints what it would do):
 //   node --env-file=.env.local scripts/single-session/dana-2026-12-03.mjs [--apply]
-// Options: --username=<name> (default dana), --no-assign
+// Options: --username=<name> (default Danna_cabrera), --no-assign
 
 const { APPWRITE_ENDPOINT, APPWRITE_PROJECT_ID, APPWRITE_API_KEY, APPWRITE_DATABASE_ID } = process.env
 const APPLY = process.argv.includes("--apply")
 const ASSIGN = !process.argv.includes("--no-assign")
-const USERNAME = (process.argv.find((a) => a.startsWith("--username=")) ?? "--username=dana").slice(11)
+const USERNAME = (process.argv.find((a) => a.startsWith("--username=")) ?? "--username=Danna_cabrera").slice(11)
 const WORKOUT_NAME = "Friday, Dec 4" // tomorrow (coach asked for the date as the name)
 
 for (const [name, value] of Object.entries({ APPWRITE_ENDPOINT, APPWRITE_PROJECT_ID, APPWRITE_API_KEY, APPWRITE_DATABASE_ID })) {
