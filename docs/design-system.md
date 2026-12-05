@@ -22,7 +22,7 @@ The look: a poster on paper, inspired by grainy, gradient-heavy illustration. Hu
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `paper` | `#ECE7DE` | `#0E0C12` (+ radial glow `#1A1622` at top) | screen background |
+| `paper` | `#F2F1F0` | `#0E0C12` (+ radial glow `#1A1622` at top) | screen background |
 | `ink` | `#121014` | `#F1ECE4` | text, outlines |
 | `mint` | `#8AD6A2` | `#8AD6A2` | primary buttons, trained state, active tab, "+" chips |
 | `mintDeep` | `#2F9E63` (as text on paper: `#2A7A4E`) | `#8AD6A2` | focus rings, "today" ring, progress fill, status text |
@@ -32,9 +32,9 @@ The look: a poster on paper, inspired by grainy, gradient-heavy illustration. Hu
 | `textMuted` | `#3D3644` | `#CFC7DA` | secondary body text |
 | `label` | `#4A3F55` | `#B9B0C6` | mono eyebrows / field labels |
 | `hairline` | `rgba(18,16,20,.12)` | `rgba(255,255,255,.10)` | dividers |
-| `card` | `rgba(247,244,238,.84)`, border `rgba(255,255,255,.75)` | `rgba(20,17,26,.72)`, border `rgba(255,255,255,.09)` | cards, backdrop blur 14 |
+| `card` | `rgba(250,250,252,.84)`, border `rgba(255,255,255,.75)` | `rgba(20,17,26,.72)`, border `rgba(255,255,255,.09)` | cards, backdrop blur 14 |
 | `iconCircle` | `#121014` | `#1D3527` | round icon backgrounds (icon itself mint) |
-| `tabBar` | `rgba(236,231,222,.94)` | `rgba(14,12,18,.92)` | frosted tab bar |
+| `tabBar` | `rgba(242,241,240,.94)` | `rgba(14,12,18,.92)` | frosted tab bar |
 
 **Melt colours:** mint `#5FD08A` / `#6FDC98`, electric blue `#2B3CFF` / `#3A46FF`, violet `#7A2BD8`. No red or orange in this system.
 
@@ -67,6 +67,7 @@ The look: a poster on paper, inspired by grainy, gradient-heavy illustration. Hu
 - **Grain:** greyscale fractal-noise tile (~220px). Light: multiply @ 9%. Dark: overlay @ 6% (halved after feedback, 2026-11-11). On top of everything, never intercepts touches.
 - **Melt:** two tall rounded pills (≈120×300, radius 60) in mint and blue, rotated ±8–12°, starting just under the headline, flowing into a wide pool (mint left, blue right, violet bottom). Blur 26–30px. Dark mode: opacity .85 so it glows.
 - Lower content sits on plain paper; don't repeat the melt further down.
+- **Home exception (2026-12-05):** the two Home slides use a full-height melt (`PaperScreen fullMelt`): mint on the left, blue and violet on the right, running to the bottom of the screen and fixed behind the scrolling content. Light paper is a neutral off-white (`#F2F1F0`), no longer khaki.
 
 ---
 
@@ -164,10 +165,10 @@ Same layout, tokens swapped per the table. Mint never changes, and text on mint 
 ```ts
 export const theme = {
   light: {
-    paper: '#ECE7DE', ink: '#121014', mint: '#8AD6A2', mintDeep: '#2F9E63', mintText: '#2A7A4E',
+    paper: '#F2F1F0', ink: '#121014', mint: '#8AD6A2', mintDeep: '#2F9E63', mintText: '#2A7A4E',
     onMint: '#121014', pink: '#C93D72', blockBlue: '#4B6BFF', textMuted: '#3D3644', label: '#4A3F55',
-    hairline: 'rgba(18,16,20,0.12)', card: 'rgba(247,244,238,0.84)', cardBorder: 'rgba(255,255,255,0.75)',
-    iconCircle: '#121014', tabBar: 'rgba(236,231,222,0.94)', grainOpacity: 0.09,
+    hairline: 'rgba(18,16,20,0.12)', card: 'rgba(250,250,252,0.84)', cardBorder: 'rgba(255,255,255,0.75)',
+    iconCircle: '#121014', tabBar: 'rgba(242,241,240,0.94)', grainOpacity: 0.09,
   },
   dark: {
     paper: '#0E0C12', ink: '#F1ECE4', mint: '#8AD6A2', mintDeep: '#8AD6A2', mintText: '#8AD6A2',
