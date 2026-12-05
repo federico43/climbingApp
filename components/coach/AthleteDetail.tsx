@@ -4,6 +4,7 @@ import { font } from "@/theme/paper/tokens"
 import { BoulderLevelOptions } from "@/utils/boulderColours"
 import { AthleteWorkoutBuilder } from "@/components/AthleteWorkoutBuilder"
 import { AthleteVideos } from "@/components/AthleteVideos"
+import { AthleteHomePreview } from "@/components/home/AthleteHomePreview"
 import { PlanTimelineCard } from "@/components/PlanTimelineCard"
 import { SessionDetailModal } from "@/components/SessionDetailModal"
 import { AthleteCard, useFlashLevel } from "@/components/coach/AthleteCard"
@@ -34,12 +35,13 @@ import { useRouter } from "expo-router"
 import { useCallback, useEffect, useState } from "react"
 import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 
-type Tab = "overview" | "stats" | "templates" | "videos"
+type Tab = "overview" | "stats" | "templates" | "videos" | "home"
 const TABS: { key: Tab; label: string }[] = [
   { key: "overview", label: "Overview" },
   { key: "stats", label: "Stats" },
   { key: "templates", label: "Templates" },
   { key: "videos", label: "Videos" },
+  { key: "home", label: "Their home" },
 ]
 
 const shortDate = (d: string) => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })
@@ -323,6 +325,7 @@ export function AthleteDetail({
             {pane("stats", statsCard)}
             {pane("templates", templatesCard)}
             {pane("videos", videos)}
+            {pane("home", <AthleteHomePreview key={athlete.$id} athlete={athlete} plan={plan} sessions={sessions} planWorkouts={planWorkouts} />)}
           </View>
           <View style={{ height: 40 }} />
         </ScrollView>

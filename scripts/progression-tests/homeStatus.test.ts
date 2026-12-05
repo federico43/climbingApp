@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict"
 import { buildStatusMessages, durationLabel, highlightParts, lastClimb, NUDGE_AFTER_DAYS } from "@/utils/homeStatus"
-import { avgTries, explorationDays, segmentsOf, topsDelta } from "@/utils/explorationStats"
+import { colourPyramid, explorationDays, hardestEver, hardestTop, nextColour, pointsDelta, wallGrid, wallInsight, wallsTopped } from "@/utils/explorationStats"
 
 const at = (iso: string) => new Date(iso).getTime()
 const session = (iso: string, blocks: any[], durations: Record<number, number>, attempts: any[] = []) => ({
@@ -72,13 +72,46 @@ const ex = (iso: string, routes: [string, string, boolean, number][]) => ({
     { $createdAt: "2026-11-20T12:00:00", attempts: JSON.stringify([{ type: "project_bouldering", success: true }]) },
   ])
   assert.deepEqual(days.map((d) => d.tops), [1, 3])
-  assert.equal(topsDelta(days), 2)
   const last = days[1]
-  assert.deepEqual(segmentsOf(last, "colour"), [{ key: "blue", count: 2 }, { key: "green", count: 1 }])
-  assert.deepEqual(segmentsOf(last, "wall"), [{ key: "placa1", count: 1 }, { key: "slab", count: 2 }])
-  assert.equal(avgTries(last.triesByColour.blue), "1.5")
-  assert.deepEqual(last.triedColours, ["blue", "green", "yellow"])
+  // Yellow was tried but not sent: the hardest top is green.
+  assert.equal(hardestTop(last), "green")
+  assert.equal(wallsTopped(last), 2)
+  // Blue 1st go 1, blue 2nd go 0.9, green 3rd go 2×0.8 = 1.6 → 3.5.
+  assert.equal(last.points, 3.5)
+  assert.deepEqual(last.sent.map((r) => `${r.colour}/${r.wall}`), ["blue/placa1", "blue/slab", "green/slab"])
+  assert.equal(pointsDelta(days), 2.5)
 }
-assert.equal(topsDelta([]), null)
+assert.equal(pointsDelta([]), null)
+assert.equal(hardestTop({ day: "2026-12-01", tops: 0, sent: [], missed: [], points: 0 }), null)
+
+// The detail behind the card (same sample athlete as the options board).
+{
+  const days = explorationDays([
+    ex("2026-11-20T12:00:00", [["blue", "placa1", true, 1], ["green", "slab", true, 2], ["yellow", "desplome", false, 3]]),
+    ex("2026-11-24T12:00:00", [["blue", "placa1", true, 1], ["blue", "slab", true, 1], ["green", "placa2", true, 1], ["yellow", "desplome", true, 2]]),
+    ex("2026-11-27T12:00:00", [["blue", "placa2", true, 1], ["green", "slab", true, 1], ["green", "placa1", true, 2], ["yellow", "slab", true, 1], ["red", "desplome", false, 3]]),
+    ex("2026-12-01T12:00:00", [["green", "placa1", true, 1], ["yellow", "placa2", true, 2], ["yellow", "slab", true, 1], ["red", "desplome", true, 3], ["black", "slab", false, 3]]),
+  ])
+  assert.deepEqual(days.map((d) => d.points), [2.8, 6.7, 7.8, 10.9])
+  assert.deepEqual(colourPyramid(days), [
+    { colour: "black", tops: 0, missedGoes: 3 },
+    { colour: "red", tops: 1, missedGoes: 3 },
+    { colour: "yellow", tops: 4, missedGoes: 3 },
+    { colour: "green", tops: 5, missedGoes: 0 },
+    { colour: "blue", tops: 4, missedGoes: 0 },
+  ])
+  assert.deepEqual(hardestEver(days), { colour: "red", wall: "desplome", day: "2026-12-01" })
+  assert.deepEqual(nextColour(days), { colour: "black", goes: 3 })
+  const grid = wallGrid(days)
+  assert.deepEqual(grid.map((r) => [r.wall, r.tops, r.hardest]), [["placa1", 4, "green"], ["placa2", 3, "yellow"], ["desplome", 2, "red"], ["slab", 5, "yellow"]])
+  assert.deepEqual(grid[3].byColour, { blue: 1, green: 2, yellow: 2 })
+  assert.equal(wallInsight(grid), "Placa 1 is where you stay lowest: up to Green. Your hardest top is on Desplome.")
+  // Two walls tie for the lowest (blue): no "stay lowest" sentence.
+  assert.equal(wallInsight(wallGrid(days.slice(1, 2))), "Your hardest top is on Desplome.")
+  // A wall with no tops is named first.
+  assert.equal(wallInsight(wallGrid(explorationDays([ex("2026-12-01T12:00:00", [["blue", "placa1", true, 1], ["green", "slab", true, 1]])]))), "No tops on Placa 2 or Desplome yet. Your hardest top is on Slab.")
+  assert.equal(wallInsight(wallGrid([])), "")
+  assert.equal(nextColour([]), null)
+}
 
 console.log("homeStatus tests passed")
