@@ -2,12 +2,18 @@ import { ConsumeAuth } from "@/components/auth-context"
 import { tasksAllowedFor } from "@/utils/sessionTasks"
 import { TasksCardWithEditor } from "@/components/SessionTasks"
 import {
-  Body, Card, CardTitle, IconButton, Melt, MintButton, Mono, PaperScreen, PosterHeadline, ProgressBar,
-  RailAnchor, SectionHeader, SpecsRow, usePaper, usePaperStyles,
+  Body, Card, CardTitle, IconButton, MintButton, Mono, PaperScreen, ProgressBar,
+  SectionHeader, SpecsRow, usePaper, usePaperStyles,
 } from "@/components/paper"
-import { SettingsButton } from "@/components/SettingsButton"
+import { HomeHeader } from "@/components/home/HomeHeader"
+import { HomePager } from "@/components/home/HomePager"
+import { StatusCard } from "@/components/home/StatusCard"
+import { ExplorationCard } from "@/components/home/ExplorationCard"
+import { ClassesCard } from "@/components/home/ClassesCard"
+import { HomeWorkoutCard } from "@/components/home/HomeWorkoutCard"
+import { buildStatusMessages, dayName } from "@/utils/homeStatus"
 import { font, type PaperTheme } from "@/theme/paper/tokens"
-import { LatestWorkoutCard, pickLatestWorkout } from "@/components/LatestWorkoutCard"
+import { pickLatestWorkout } from "@/components/LatestWorkoutCard"
 import { LaunchExtras } from "@/components/LaunchExtras"
 import { HomeworkSection } from "@/components/HomeworkSection"
 import { ConditioningBasics, ConditioningBasicsCard } from "@/components/ConditioningBasics"
@@ -47,9 +53,7 @@ import {
   addDays,
   localDateStr,
   builtMainType,
-  hasBuiltMainBlock,
   canRotate,
-  isConditioningOnly,
   MAIN_CYCLE,
   PLAN_WEEKS,
   planWeek,
@@ -58,7 +62,6 @@ import {
   mainTypeLabel,
   MainType,
   PlanKind,
-  PLAN_FOCUS_LABEL,
   PLAN_WORKOUTS,
   SC_FOCUS_FOR,
   WORKOUTS_PER_WEEK,
@@ -193,23 +196,25 @@ export default function PlanScreen() {
     finally { setRefreshing(false) }
   }
 
+  // Fixed top row: the weekday, the plan week and the athlete's initial.
+  const today = localDateStr(new Date())
+  const running = !!plan && today >= plan.windowStart && today <= plan.windowEnd
+  const weekLabel = running && plan
+    ? `Week ${Math.min(Math.max(planWeek(plan.windowStart, today, plan.pauses), 1), PLAN_WEEKS)}/${PLAN_WEEKS}`
+    : null
+  const initial = (userName || User?.email || "?").trim().charAt(0).toUpperCase() || "?"
+  // With a plan the screen is the two-slide pager (each slide scrolls itself).
+  const pager = !loading && !error && !!plan
+
   return (
     <>
       <PaperScreen
-        rail={{ top: 230 }}
+        fullMelt
+        scroll={!pager}
         bottomPad={48}
-        header={
-          <View style={styles.header}>
-            <Body weight={800} size={24} numberOfLines={1} style={{ flex: 1 }}>
-              {userName ? `Hi, ${userName}` : "Your plan"}
-            </Body>
-            <View style={styles.headerActions}>
-              {plan && <NewSequenceButton paper />}
-              <SettingsButton paper />
-            </View>
-          </View>
-        }
+        header={<HomeHeader day={dayName(today)} weekLabel={weekLabel} initial={initial} />}
         scrollProps={{
+          contentContainerStyle: { paddingTop: 4 },
           refreshControl: <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.mintDeep} colors={[t.mintDeep]} />,
         }}
       >
@@ -236,6 +241,8 @@ export default function PlanScreen() {
             exercises={exercises}
             edgeLiftMaxLog={edgeLiftMaxLog}
             defaultClasses={defaultClasses}
+            refreshing={refreshing}
+            onRefresh={refresh}
             onStart={(w) => workoutCtx.openWorkout(parseBlocks(w), w.name, sessionLinkFor(w), { tasks: tasksAllowedFor(w) })}
             onChanged={load}
           />
@@ -259,6 +266,8 @@ function PlanBody({
   exercises,
   edgeLiftMaxLog,
   defaultClasses,
+  refreshing,
+  onRefresh,
   onStart,
   onChanged,
 }: {
@@ -271,14 +280,17 @@ function PlanBody({
   exercises: StatsLibraryExercise[]
   edgeLiftMaxLog: string | null
   defaultClasses: string[]
+  refreshing: boolean
+  onRefresh: () => void
   onStart: (w: ProtocolRow) => void
   onChanged: () => void
 }) {
+  const t = usePaper()
   const today = localDateStr(new Date())
+  const workoutCtx = useWorkoutContext()
   const { windowStart, windowEnd } = plan
   const notStarted = today < windowStart
   const over = today > windowEnd
-  const conditioning = isConditioningOnly(plan)
   const week = Math.min(Math.max(planWeek(windowStart, today, plan.pauses), 1), PLAN_WEEKS)
   const left = planDaysLeft(windowStart, windowEnd, today, plan.pauses)
 
@@ -336,16 +348,6 @@ function PlanBody({
   const [selected, setSelected] = useState<number | null>(null)
   const shown = selected ? slots.find((s) => s.index === selected) ?? null : null
   const { workout: latest, scPart } = pickLatestWorkout(templates, homeWorkoutId)
-  // The headline: the main attribute of the workout on screen ("Today's
-  // focus"); the plan's focus when there's none or it has no climbing block.
-  const showsWorkout = !!latest && !(pause && (pausedNow || pauseSoon))
-  const todayType = showsWorkout && hasBuiltMainBlock(latest!.blocks)
-    ? builtMainType(latest!.planIndex ?? 1, latest!.blocks)
-    : null
-  const focusWord = todayType
-    ? mainTypeLabel(todayType, plan.kind, plan.scFocuses)
-    : conditioning ? "Conditioning" : plan.focus ? PLAN_FOCUS_LABEL[plan.focus] : "Training"
-  const focusEyebrow = todayType ? "Today's focus" : conditioning ? "Your plan" : "This week's focus"
   // Homework rides on the athlete's templates (planPart "homework"); its
   // picked days show on the timeline like events.
   const homework = templates.filter((t) => t.planPart === "homework")
@@ -362,74 +364,88 @@ function PlanBody({
         ? ["Paused", `Back *${shortDate(addDays(pause!.end, 1))}*`]
         : [`*${left}* day${left !== 1 ? "s" : ""} left`, `*${thisWeek}* of ${WORKOUTS_PER_WEEK} this week`]
 
-  return (
-    <>
-      {/* ── Poster: the week's focus, melting into the cards ─────────────── */}
-      <View style={{ marginTop: 20 }}>
-        <Melt top={40} />
-        <Mono>{focusEyebrow}</Mono>
-        <PosterHeadline style={{ marginTop: 8 }}>{focusWord}</PosterHeadline>
-        <SpecsRow
-          left={[`Week *${week}* of ${PLAN_WEEKS}`, `${shortDate(windowStart)} – ${shortDate(windowEnd)}`]}
-          right={specsRight}
-        />
-        {plan.hasSc && (plan.scPatterns.length > 0 || plan.hasMobility) && (
-          <ScSummary patterns={plan.scPatterns.map((p) => p.movementType)} hasMobility={plan.hasMobility} />
-        )}
-      </View>
+  // Slide 1: how training is going (Federico's mock-up 2026-12-05).
+  const messages = buildStatusMessages({
+    today,
+    sessions,
+    workoutInProgress: workoutCtx.workoutActive && workoutCtx.workoutMinimized,
+    workoutsDoneThisWeek: !over && !notStarted && !pausedNow ? thisWeek : null,
+    workoutsPerWeek: WORKOUTS_PER_WEEK,
+  })
+  const slide1 = (
+    <View style={{ gap: 12, paddingTop: 4 }}>
+      <StatusCard messages={messages} onPress={workoutCtx.workoutActive && workoutCtx.workoutMinimized ? workoutCtx.expand : undefined} />
+      <ExplorationCard sessions={sessions} />
+      <ClassesCard />
+    </View>
+  )
 
-      {/* ── Now: homework (it has a deadline), then the next workout ────── */}
-      <View style={{ gap: 12, marginTop: 48 }}>
-        {homework.length > 0 && (
-          <RailAnchor label="Homework">
-            <HomeworkSection homework={homework} sessions={sessions} onStart={onStart} onChanged={onChanged} />
-          </RailAnchor>
-        )}
-        {pause && (pausedNow || pauseSoon) ? (
-          <PauseCard pause={pause} now={pausedNow} />
-        ) : latest && (
-          <RailAnchor label="Sequence">
-            <LatestWorkoutCard workout={latest} scPart={scPart} />
-          </RailAnchor>
-        )}
-        <TasksCardWithEditor />
-        <ThisWeekCard />
-        <CardioSection />
-        {plan.hasSc && <ConditioningBasicsCard />}
-      </View>
+  // Slide 2: homework and the workout, then the rest of the plan.
+  const slide2 = (
+    <View style={{ gap: 14, paddingTop: 4 }}>
+      {homework.length > 0 && (
+        <HomeworkSection compact homework={homework} sessions={sessions} onStart={onStart} onChanged={onChanged} />
+      )}
+      {pause && (pausedNow || pauseSoon) ? (
+        <PauseCard pause={pause} now={pausedNow} />
+      ) : latest && (
+        <View>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10, minHeight: 34 }}>
+            <Mono color={t.ink} size={12}>Active workout</Mono>
+            <NewSequenceButton paper />
+          </View>
+          <HomeWorkoutCard
+            workout={latest}
+            scPart={scPart}
+            history={history}
+            onStart={() => onStart(latest)}
+            onStartSc={() => scPart && onStart(scPart)}
+          />
+        </View>
+      )}
+      <TasksCardWithEditor />
+      <ThisWeekCard />
+      <CardioSection />
+      {plan.hasSc && <ConditioningBasicsCard />}
       {plan.hasSc && <ConditioningBasics gymDays={gymDays} ready={!homeworkPrompt} />}
 
-      {/* ── The plan as a whole ───────────────────────────────────────────── */}
-      <RailAnchor label="Training plan">
-        <SectionHeader>Your training plan</SectionHeader>
-      </RailAnchor>
-      <View style={{ gap: 12 }}>
-        <PlanTimelineCard plan={plan} sessions={sessions} homework={homework} squares />
+      {/* ── The plan as a whole ─────────────────────────────────────────── */}
+      <SectionHeader style={{ marginTop: 18, marginBottom: 0 }}>Your training plan</SectionHeader>
+      <SpecsRow
+        style={{ marginTop: 0 }}
+        left={[`Week *${week}* of ${PLAN_WEEKS}`, `${shortDate(windowStart)} – ${shortDate(windowEnd)}`]}
+        right={specsRight}
+      />
+      {plan.hasSc && (plan.scPatterns.length > 0 || plan.hasMobility) && (
+        <ScSummary patterns={plan.scPatterns.map((p) => p.movementType)} hasMobility={plan.hasMobility} />
+      )}
+      <PlanTimelineCard plan={plan} sessions={sessions} homework={homework} squares />
 
-        {!notStarted && (
-          <BlockProgressCard plan={plan} workouts={workouts} sessions={sessions} library={exercises} edgeLiftMaxLog={edgeLiftMaxLog} />
-        )}
+      {!notStarted && (
+        <BlockProgressCard plan={plan} workouts={workouts} sessions={sessions} library={exercises} edgeLiftMaxLog={edgeLiftMaxLog} />
+      )}
 
-        <WorkoutsCard
-          slots={slots}
-          doneCount={doneCount}
-          thisWeek={!over && !notStarted && !pausedNow ? thisWeek : null}
-          plan={plan}
-          selected={selected}
-          onSelect={(n) => setSelected((cur) => (cur === n ? null : n))}
+      <WorkoutsCard
+        slots={slots}
+        doneCount={doneCount}
+        thisWeek={!over && !notStarted && !pausedNow ? thisWeek : null}
+        plan={plan}
+        selected={selected}
+        onSelect={(n) => setSelected((cur) => (cur === n ? null : n))}
+      />
+
+      {shown && (
+        <WorkoutDetail
+          slot={shown}
+          isNext={shown.index === featured}
+          onClose={() => setSelected(null)}
+          onStart={onStart}
         />
-
-        {shown && (
-          <WorkoutDetail
-            slot={shown}
-            isNext={shown.index === featured}
-            onClose={() => setSelected(null)}
-            onStart={onStart}
-          />
-        )}
-      </View>
-    </>
+      )}
+    </View>
   )
+
+  return <HomePager slides={[slide1, slide2]} refreshing={refreshing} onRefresh={onRefresh} />
 }
 
 // ─── Pieces ───────────────────────────────────────────────────────────────────
@@ -662,18 +678,6 @@ function Empty({ icon, title, text }: { icon: keyof typeof Ionicons.glyphMap; ti
 }
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
-
-const styles = StyleSheet.create({
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 8,
-    gap: 12,
-  },
-  headerActions: { flexDirection: "row", alignItems: "center", gap: 10 },
-})
 
 const makeStyles = (t: PaperTheme) => StyleSheet.create({
   // S&C patterns under the specs
