@@ -54,3 +54,8 @@ export function useActivePlan(): ActivePlanValue {
   if (!ctx) throw new Error("useActivePlan must be used inside <ActivePlanProvider>")
   return ctx
 }
+
+// The active plan, or null outside the provider (a block that only reads it).
+export function useOptionalActivePlan(): TrainingPlanRow | null {
+  return useContext(ActivePlanContext)?.plan ?? null
+}

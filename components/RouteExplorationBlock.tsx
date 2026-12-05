@@ -21,9 +21,8 @@ import { Palette, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { ringFill, timerColor, TimerBar } from "@/components/IntervalVisuals"
 import { clockText } from "@/utils/timerDial"
 import * as Haptics from "expo-haptics"
-import { useBlockTimerAlert } from "@/hooks/useBlockTimerAlert"
 import { usePopupTurn } from "@/utils/popupTurn"
-import { usePauseClock } from "@/hooks/usePauseClock"
+import { useCountdown } from "@/hooks/useCountdown"
 import React, { useEffect, useRef, useState } from "react"
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
 
@@ -71,33 +70,6 @@ function resultLabel(r: { sent: boolean; tries: number }): string {
 function formatTime(seconds: number): string {
   const m = Math.floor(seconds / 60)
   return `${m}:${String(seconds % 60).padStart(2, "0")}`
-}
-
-// Countdown from `minutes` while `running`; calls onEnd once at zero. Beeps at
-// zero, and notifies (as `label`) when it runs out with the app in the background.
-// Pausable (`paused` / `toggle`); starting it again starts unpaused.
-function useCountdown(minutes: number, running: boolean, label: string, onEnd: () => void) {
-  const [left, setLeft] = useState(minutes * 60)
-  const [endsAt, setEndsAt] = useState<number | null>(null)
-  const clock = usePauseClock()
-  const { now, reset } = clock
-  useBlockTimerAlert(running ? clock.real(endsAt) : null, label)
-  const onEndRef = useRef(onEnd)
-  onEndRef.current = onEnd
-  useEffect(() => {
-    if (!running) return
-    reset()
-    const end = Date.now() + minutes * 60 * 1000
-    setEndsAt(end)
-    setLeft(minutes * 60)
-    const id = setInterval(() => {
-      const s = Math.max(0, Math.ceil((end - now()) / 1000))
-      setLeft(s)
-      if (s === 0) { clearInterval(id); onEndRef.current() }
-    }, 250)
-    return () => { clearInterval(id); setEndsAt(null) }
-  }, [running, minutes, now, reset])
-  return { left, paused: clock.paused, toggle: left > 0 ? clock.toggle : undefined }
 }
 
 export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttempt, goToNextBlock, goToPreviousBlock }: Props) {

@@ -1,0 +1,555 @@
+import { ActiveScreen } from "@/components/ActiveScreen"
+import { BlockIntro } from "@/components/BlockIntro"
+import { DemoVideo } from "@/components/DemoVideo"
+import { ringFill, timerColor } from "@/components/IntervalVisuals"
+import {
+  Body, Card, CardTitle, GhostButton, IconButton, Mono, Slides, SlidesBody, StartBar, TextButton, usePaper, type Slide,
+} from "@/components/paper"
+import { useAuth } from "@/components/auth-context"
+import { techniqueDemo } from "@/components/techniqueDemo"
+import { useOptionalActivePlan } from "@/contexts/ActivePlanContext"
+import { useTechniqueProgress } from "@/contexts/TechniqueProgressContext"
+import { useCountdown } from "@/hooks/useCountdown"
+import { useStoredValue } from "@/hooks/useStoredValue"
+import type { Attempt } from "@/hooks/WorkoutHook"
+import { getOwnUserRow } from "@/services/ownUserRow"
+import { useC } from "@/theme/paper/legacy"
+import { font } from "@/theme/paper/tokens"
+import { useNextBlockLabel } from "@/utils/blockNav"
+import { BoulderLevelOptions, colourLabel, shiftColour } from "@/utils/boulderColours"
+import { isFinalPlanWeek, localDateStr } from "@/utils/planRotation"
+import {
+  FOOTWORK, getTechniqueModule, moduleLevel, techniqueCard, type RouteFeel, type TechniqueModule,
+} from "@/utils/techniqueModules"
+import {
+  atSessionStart, getModuleProgress, logSession, revealFor, routeColour, routePasses, sessionKind, sessionLevel,
+  sessionOutcome, type ModuleSessionKind, type RouteLog,
+} from "@/utils/techniqueProgress"
+import {
+  BREAK_OPTIONS, checkLines, colourRoute, FEEL_OPTIONS, levelTitle, moduleSessionLog, outcomeText, passLine, pickChip,
+  resumeStep, routeLine, routeLogs, sprayNotes,
+  type ModuleAnswerData, type ModuleResultData, type ModuleRouteData,
+} from "@/utils/techniqueSession"
+import { clockText } from "@/utils/timerDial"
+import { Ionicons } from "@expo/vector-icons"
+import * as Haptics from "expo-haptics"
+import React, { useEffect, useMemo, useState } from "react"
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+
+// A technique module session (docs/technique-modules.md), the warm-up of a
+// Technique plan's odd workouts. Built so a beginner can go through it alone,
+// with no coach there to explain (Federico 2026-12-05):
+//
+//   first time on this phone: the module's intro slides with the demo video
+//   (Federico 2026-11-28: the first thing they see; new → name → why → how)
+//   → block intro: today's rule, how it works, what unlocks the next level
+//   → spray wall, 10 min (pausable): explore with the rule
+//   → each route: climb it normally → again with the rule → two taps
+//   → one question → what they found, and what it did to their level.
+//
+// The level and colour come from the athlete's progress when they tap Start
+// (contexts/TechniqueProgressContext.tsx), never from the workout, so a
+// workout built weeks ago is never out of date. Every step is logged on the
+// workout's attempts (utils/techniqueSession.ts), so a reopened block picks
+// up where it was and the session history shows it.
+
+type Step =
+  | { at: "welcome" }
+  | { at: "intro" }
+  | { at: "spray" }
+  | { at: "normal"; route: number }
+  | { at: "rule"; route: number }
+  | { at: "log"; route: number }
+  | { at: "question" }
+  | { at: "reveal" }
+
+interface Setup { kind: ModuleSessionKind; level: number; colour: string }
+
+interface Props {
+  block: any
+  attempts: Attempt[] // this block's
+  logAttempt: (attempt: Omit<Attempt, "blockIndex" | "type" | "timestamp">) => void
+  goToNextBlock: () => void
+  goToPreviousBlock?: () => void
+}
+
+const INTRO_SEEN = (id: string) => `feature-intro-seen:technique-${id}`
+
+export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBlock, goToPreviousBlock }: Props) {
+  const module: TechniqueModule = getTechniqueModule(block?.moduleId) ?? FOOTWORK
+  const C = useC()
+  const t = usePaper()
+  const nextLabel = useNextBlockLabel("Next block")
+  const userId = useAuth().User?.$id ?? null
+  const plan = useOptionalActivePlan()
+  const { progress, current, updateModule } = useTechniqueProgress()
+  const [today] = useState(() => localDateStr(new Date()))
+
+  const log = moduleSessionLog(attempts)
+  const [resume] = useState(() => resumeStep(log, module.routesPerSession))
+  const p = getModuleProgress(progress, module.id)
+
+  // ── Session setup ──────────────────────────────────────────────────────────
+  // A level up nobody answered since an earlier day unlocks as this session
+  // starts (and again once the progress loads, if it wasn't yet).
+  useEffect(() => {
+    updateModule(module.id, (q) => atSessionStart(q, module, today))
+  }, [progress, module, today, updateModule])
+
+  // The flash colour (routes are one below it). Only needed before the first
+  // route; the shared own-row read is reused for a minute.
+  const [flash, setFlash] = useState<string | null>(null)
+  useEffect(() => {
+    if (!userId || resume.at !== "intro") return
+    let alive = true
+    getOwnUserRow(userId).then((row: any) => { if (alive) setFlash(row?.flashLevel ?? null) }).catch(() => {})
+    return () => { alive = false }
+  }, [userId, resume.at])
+
+  const finalWeek = plan ? isFinalPlanWeek(plan, today) : false
+  const live: Setup = useMemo(() => {
+    const kind = sessionKind(p, { finalWeek, planStart: plan?.windowStart })
+    const colour = kind === "retest" && p.startCheck?.colour
+      ? p.startCheck.colour
+      : routeColour(flash, kind === "level" ? p.colourStep : 0)
+    return { kind, level: sessionLevel(p, kind), colour }
+  }, [p, finalWeek, plan?.windowStart, flash])
+  // Fixed when they tap Start (or by what's already logged): logging routes
+  // changes the progress, and the session must keep the rule it started with.
+  const [frozen, setFrozen] = useState<Setup | null>(() => {
+    const first = log.routes[0] ?? log.result
+    return first ? { kind: first.session, level: first.level, colour: first.colour } : null
+  })
+  const setup = frozen ?? live
+  const level = moduleLevel(module, setup.level)
+
+  // Phone-only marks: the intro was seen; the level last shown (for "New level").
+  const [introSeen, markIntroSeen] = useStoredValue(INTRO_SEEN(module.id))
+  const [levelSeen, saveLevelSeen] = useStoredValue(`technique-level-seen:${userId ?? "-"}:${module.id}`)
+  const newLevel = setup.kind !== "start_check" && levelSeen != null && Number(levelSeen) < setup.level
+
+  // ── Where we are ───────────────────────────────────────────────────────────
+  const [step, setStep] = useState<Step | null>(() => (resume.at === "intro" ? null : resume.at === "normal" ? { at: "normal", route: resume.route } : { at: resume.at }))
+  // A fresh session waits for the "intro seen" mark: the first time, the
+  // intro slides come before anything else.
+  useEffect(() => {
+    if (step === null && introSeen !== undefined) setStep(introSeen === "1" ? { at: "intro" } : { at: "welcome" })
+  }, [step, introSeen])
+
+  const [breaks, setBreaks] = useState<number | null>(null)
+  const [feel, setFeel] = useState<RouteFeel | null>(null)
+  const [chips, setChips] = useState<string[]>([])
+  // Saved this session, until the attempts come back with them.
+  const [localResult, setLocalResult] = useState<ModuleResultData | null>(null)
+  const [localAnswer, setLocalAnswer] = useState<ModuleAnswerData | null>(null)
+  const result = log.result ?? localResult
+  const answer = log.answer ?? localAnswer
+
+  const [demoOpen, setDemoOpen] = useState(false)
+  const [introOpen, setIntroOpen] = useState(false)
+
+  const spray = useCountdown(module.sprayMinutes, step?.at === "spray", `${module.name} · spray wall`, () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
+    setStep({ at: "normal", route: 1 })
+  })
+
+  // ── Slides (first time, "See the intro again", "Watch the example") ───────
+  const demo = techniqueDemo(module.id)
+  const slides: Slide[] = module.intro
+    .filter((s) => !s.demo || demo != null)
+    .map((s) => ({
+      poster: s.poster, icon: s.icon as Slide["icon"], title: s.title, text: s.text,
+      media: s.demo && demo != null ? <DemoVideo source={demo} label={`${module.name} example`} /> : undefined,
+    }))
+  const demoSlides = slides.filter((s) => s.media)
+  const popups = (
+    <>
+      <Slides visible={introOpen} label={`${module.name} module`} slides={slides} finishLabel="Got it" onClose={() => setIntroOpen(false)} />
+      <Slides visible={demoOpen} label={`${module.name} · example`} slides={demoSlides} finishLabel="Got it" onClose={() => setDemoOpen(false)} />
+    </>
+  )
+  const watchButton = demoSlides.length > 0 && (
+    <GhostButton icon="play" label="Watch the example" onPress={() => setDemoOpen(true)} style={{ alignSelf: "flex-start", marginTop: 14 }} />
+  )
+
+  // ── Actions ────────────────────────────────────────────────────────────────
+  function start() {
+    setFrozen(live)
+    saveLevelSeen(String(live.level))
+    setStep({ at: "spray" })
+  }
+
+  // The routes are done (or the athlete stops early): count them on the
+  // progress, once, and keep what it led to on the attempts.
+  function finishRoutes(routes: RouteLog[]): ModuleResultData {
+    const before = getModuleProgress(current(), module.id)
+    const after = logSession(before, module, routes, today, setup.kind, setup.colour)
+    updateModule(module.id, (q) => logSession(q, module, routes, today, setup.kind, setup.colour))
+    const o = sessionOutcome(before, after)
+    const r: ModuleResultData = {
+      kind: "result", session: setup.kind, level: setup.level, colour: setup.colour,
+      outcome: o.outcome, streak: o.streak, nextLevel: o.nextLevel,
+      nextColour: o.outcome === "colour_up" ? shiftColour(setup.colour, 1) : null,
+    }
+    logAttempt({ success: true, technique: r })
+    setLocalResult(r)
+    setStep({ at: "question" })
+    return r
+  }
+
+  function saveRoute(route: number) {
+    if (breaks == null || feel == null) return
+    const entry: ModuleRouteData = { kind: "route", route, session: setup.kind, level: setup.level, colour: setup.colour, breaks, feel }
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
+    logAttempt({ success: routePasses(module, entry), technique: entry })
+    setBreaks(null)
+    setFeel(null)
+    if (route >= module.routesPerSession) finishRoutes([...routeLogs(log), { breaks: entry.breaks, feel: entry.feel }])
+    else setStep({ at: "normal", route: route + 1 })
+  }
+
+  function submitAnswer() {
+    if (chips.length === 0) return
+    // Routes logged but never counted (the app closed in between): count them now.
+    if (!result && log.routes.length > 0) finishRoutes(routeLogs(log))
+    const found = getModuleProgress(current(), module.id).found
+    const r = revealFor(module, chips, found)
+    if (r.fresh.length > 0) {
+      updateModule(module.id, (q) => {
+        const next = revealFor(module, chips, q.found)
+        return next.fresh.length > 0 ? { ...q, found: next.found } : q
+      })
+    }
+    const a: ModuleAnswerData = { kind: "answer", chips, cards: r.cards, fresh: r.fresh }
+    logAttempt({ success: true, technique: a })
+    setLocalAnswer(a)
+    setStep({ at: "reveal" })
+  }
+
+  // ── Screens ────────────────────────────────────────────────────────────────
+  if (step === null) return <View style={{ flex: 1 }} />
+
+  if (step.at === "welcome") {
+    const done = () => { markIntroSeen("1"); setStep({ at: "intro" }) }
+    return <SlidesBody label={`${module.name} module`} slides={slides} finishLabel="Let's start" onFinish={done} onClose={done} />
+  }
+
+  if (step.at === "intro") {
+    return (
+      <>
+        <BlockIntro
+          title={module.name}
+          onBack={goToPreviousBlock}
+          facts={[`Level ${level.number} of ${module.levels.length}`, level.name, `${colourLabel(setup.colour)} routes`, `${module.sessionMinutes} min`]}
+          startLabel="Start"
+          startSub={`Spray wall · ${module.sprayMinutes} min`}
+          onStart={start}
+        >
+          {newLevel && (
+            <Card eyebrow="New level">
+              <CardTitle size={24}>{levelTitle(level)}</CardTitle>
+              <Body muted style={styles.cardText}>You moved up. The rule changed: read it below before you climb.</Body>
+            </Card>
+          )}
+          {setup.kind === "start_check" && (
+            <Card eyebrow="Session 1 · your starting point">
+              <Body style={styles.cardText}>{module.startCheck}</Body>
+            </Card>
+          )}
+          {setup.kind === "retest" && (
+            <Card eyebrow="Retest">
+              <Body style={styles.cardText}>{module.retest}</Body>
+            </Card>
+          )}
+          <Card eyebrow={`Today's rule · ${levelTitle(level)}`}>
+            <Body size={17} style={styles.ruleText}>{level.rule}</Body>
+            {watchButton}
+          </Card>
+          <Card eyebrow="How it works">
+            <Numbered steps={module.howItWorks} />
+            <Body muted style={[styles.cardText, { marginTop: 14 }]}>{passLine(module, setup.kind === "start_check" ? { ...p, level: 1 } : p)}</Body>
+          </Card>
+          <TextButton label="See the intro again" onPress={() => setIntroOpen(true)} style={styles.link} />
+        </BlockIntro>
+        {popups}
+      </>
+    )
+  }
+
+  if (step.at === "spray") {
+    const total = module.sprayMinutes * 60
+    return (
+      <ActiveScreen
+        title="Spray wall"
+        meta={`${clockText(total)} total`}
+        onBack={() => setStep({ at: "intro" })}
+        notes={sprayNotes(module, setup.level)}
+        ring={{
+          fill: ringFill(total, spray.left),
+          color: timerColor(C, "work"),
+          title: "Explore · left",
+          seconds: spray.left,
+          text: clockText(spray.left),
+          glow: spray.left > 0,
+          paused: spray.paused,
+          onTogglePause: spray.toggle,
+        }}
+        action={{ label: "Done", next: "Route 1", onPress: () => setStep({ at: "normal", route: 1 }) }}
+      />
+    )
+  }
+
+  if (step.at === "normal") {
+    const n = step.route
+    const colour = colourLabel(setup.colour).toLowerCase()
+    return (
+      <>
+        <BlockIntro
+          title={`Route ${n}`}
+          onBack={n === 1 ? () => setStep({ at: "spray" }) : undefined}
+          facts={[`Route ${n} of ${module.routesPerSession}`, "The normal way"]}
+          startLabel="Done"
+          startSub="Next · same route with the rule"
+          startIcon="checkmark"
+          onStart={() => setStep({ at: "rule", route: n })}
+        >
+          <ColourPill colour={setup.colour} />
+          <Card eyebrow="What to do">
+            <Body size={17} style={styles.ruleText}>
+              {n === 1 ? `Pick ${colourRoute(setup.colour)} you can climb.` : `Pick another ${colour} route.`} Climb it once the normal way, without the rule. Notice how it feels.
+            </Body>
+          </Card>
+          {n > 1 && log.routes.length > 0 && (
+            <TextButton
+              label={`Out of time? Finish with ${log.routes.length} route${log.routes.length === 1 ? "" : "s"}`}
+              onPress={() => finishRoutes(routeLogs(log))}
+              style={styles.link}
+            />
+          )}
+        </BlockIntro>
+        {popups}
+      </>
+    )
+  }
+
+  if (step.at === "rule") {
+    const n = step.route
+    return (
+      <>
+        <BlockIntro
+          title="With the rule"
+          onBack={() => setStep({ at: "normal", route: n })}
+          facts={[`Route ${n}`, levelTitle(level)]}
+          startLabel="Done"
+          startSub="Next · two taps"
+          startIcon="checkmark"
+          onStart={() => setStep({ at: "log", route: n })}
+        >
+          <Card eyebrow={`The rule · ${levelTitle(level)}`}>
+            <Body size={17} style={styles.ruleText}>{level.rule}</Body>
+            <Body muted style={[styles.cardText, { marginTop: 10 }]}>{module.ruleTip}</Body>
+            {watchButton}
+          </Card>
+          <Body muted style={styles.cardText}>{"Same route again. Count the times you forget the rule: you'll tap it next."}</Body>
+        </BlockIntro>
+        {popups}
+      </>
+    )
+  }
+
+  if (step.at === "log") {
+    const n = step.route
+    const last = n >= module.routesPerSession
+    return (
+      <StepScreen
+        title={`Route ${n} · with the rule`}
+        onBack={() => setStep({ at: "rule", route: n })}
+        action={{ label: "Save", next: last ? "one question" : `route ${n + 1}`, icon: "checkmark", disabled: breaks == null || feel == null, onPress: () => saveRoute(n) }}
+      >
+        <Card eyebrow="1 · Times you broke the rule">
+          <Body muted style={styles.cardText}>{module.breakHint}</Body>
+          <View style={styles.choiceRow}>
+            {BREAK_OPTIONS.map((o) => (
+              <Choice key={o.breaks} label={o.label} on={breaks === o.breaks} onPress={() => setBreaks(o.breaks)} wide />
+            ))}
+          </View>
+        </Card>
+        <Card eyebrow="2 · How did it feel with the rule?">
+          <View style={styles.choiceRow}>
+            {FEEL_OPTIONS.map((o) => (
+              <Choice key={o.feel} label={o.label} on={feel === o.feel} onPress={() => setFeel(o.feel)} wide />
+            ))}
+          </View>
+        </Card>
+        <Mono style={styles.hint}>{"Be honest: it's for your own progress."}</Mono>
+      </StepScreen>
+    )
+  }
+
+  if (step.at === "question") {
+    return (
+      <StepScreen
+        title="One question"
+        action={{ label: "See what you found", next: "your result", icon: "eye", disabled: chips.length === 0, onPress: submitAnswer }}
+      >
+        <CardTitle size={30}>{module.reflection.question}</CardTitle>
+        <Mono style={styles.hint}>Think of the hardest moves · pick up to {module.reflection.maxPicks}</Mono>
+        <View style={{ gap: 10 }}>
+          {module.reflection.chips.map((c) => (
+            <Choice key={c.id} label={c.label} on={chips.includes(c.id)} onPress={() => setChips((prev) => pickChip(module, prev, c.id))} row />
+          ))}
+        </View>
+      </StepScreen>
+    )
+  }
+
+  // ── What they found ────────────────────────────────────────────────────────
+  const outcome = result ? outcomeText(module, result) : null
+  const todayRoutes = routeLogs(log)
+  const extra = result ? checkLines(module, result.session, p.startCheck, todayRoutes) : []
+  const foundSoFar = p.found.map((id) => techniqueCard(module, id)?.name).filter(Boolean)
+  return (
+    <>
+      <StepScreen title="What you found" action={{ label: nextLabel, icon: "arrow-forward", onPress: goToNextBlock }}>
+        {(answer?.cards ?? []).map((id) => {
+          const card = techniqueCard(module, id)
+          if (!card) return null
+          return (
+            <Card key={id} eyebrow={answer?.fresh.includes(id) ? "New for you" : "You found it again"}>
+              <CardTitle size={30}>{card.name}</CardTitle>
+              <Body style={[styles.cardText, { marginTop: 8 }]}>{card.note}</Body>
+            </Card>
+          )
+        })}
+        {answer && answer.cards.length === 0 && (
+          <Card eyebrow="Keep looking">
+            <CardTitle size={26}>Not sure yet</CardTitle>
+            <Body style={[styles.cardText, { marginTop: 8 }]}>{"That's fine. Next time, watch your free leg on your hardest move: is it pressing on the wall, out to the side, or swinging?"}</Body>
+            {watchButton}
+          </Card>
+        )}
+        {outcome && result && (
+          <Card eyebrow={levelTitle(moduleLevel(module, result.level))}>
+            <CardTitle size={26}>{outcome.title}</CardTitle>
+            <Body style={[styles.cardText, { marginTop: 8 }]}>{outcome.text}</Body>
+            {extra.map((line, i) => <Body key={i} muted style={[styles.cardText, { marginTop: 8 }]}>{line}</Body>)}
+          </Card>
+        )}
+        {log.routes.length > 0 && (
+          <View style={{ gap: 6 }}>
+            {log.routes.map((r) => <Mono key={r.route}>Route {r.route} · {routeLine(module, r)}</Mono>)}
+          </View>
+        )}
+        {foundSoFar.length > 0 && <Mono style={{ color: t.mintText }}>Found so far · {foundSoFar.join(" · ")}</Mono>}
+      </StepScreen>
+      {popups}
+    </>
+  )
+}
+
+// ─── Pieces ───────────────────────────────────────────────────────────────────
+
+// The log / question / result screens: a title row (like ActiveScreen's),
+// the content scrolling, and the ink bar at the bottom.
+function StepScreen({ title, onBack, action, children }: {
+  title: string
+  onBack?: () => void
+  action: { label: string; next?: string; icon?: React.ComponentProps<typeof Ionicons>["name"]; disabled?: boolean; onPress: () => void }
+  children: React.ReactNode
+}) {
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={styles.titleRow}>
+        {onBack && <IconButton icon="chevron-back" label="Back" size={40} onPress={onBack} />}
+        <CardTitle size={22} numberOfLines={1} style={{ flex: 1 }}>{title}</CardTitle>
+      </View>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {children}
+      </ScrollView>
+      <View style={styles.footer}>
+        <StartBar
+          offset
+          label={action.label}
+          sub={action.next ? `Next · ${action.next}` : undefined}
+          icon={action.icon ?? "checkmark"}
+          disabled={action.disabled}
+          onPress={action.onPress}
+        />
+      </View>
+    </View>
+  )
+}
+
+// A tap answer: mint when picked. `wide` shares a row equally; `row` is a
+// full-width line (long answers) with a tick.
+function Choice({ label, on, onPress, wide, row }: { label: string; on: boolean; onPress: () => void; wide?: boolean; row?: boolean }) {
+  const t = usePaper()
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      accessibilityLabel={label}
+      style={({ pressed }) => [
+        styles.choice,
+        {
+          borderColor: on ? t.ink : t.ghostBorder,
+          backgroundColor: on ? t.mint : pressed ? t.inputFill : "transparent",
+        },
+        wide && { flex: 1 },
+        row && styles.choiceLine,
+      ]}
+    >
+      <Text style={[styles.choiceText, { color: on ? t.onMint : t.ink }, row && { flex: 1, textAlign: "left" }]}>{label}</Text>
+      {row && <Ionicons name={on ? "checkmark-circle" : "ellipse-outline"} size={22} color={on ? t.onMint : t.ghostBorder} />}
+    </Pressable>
+  )
+}
+
+// The route colour, as a swatch pill.
+function ColourPill({ colour }: { colour: string }) {
+  const t = usePaper()
+  const opt = BoulderLevelOptions.find((o) => o.value === colour)
+  return (
+    <View style={[styles.colourPill, { borderColor: t.ink }]}>
+      <View style={[styles.colourDot, { backgroundColor: opt?.color ?? t.ink }]} />
+      <Text style={[styles.choiceText, { color: t.ink }]}>{colourLabel(colour)} routes today</Text>
+    </View>
+  )
+}
+
+// How it works: numbered steps in ink circles.
+function Numbered({ steps }: { steps: string[] }) {
+  const t = usePaper()
+  return (
+    <View style={{ gap: 12 }}>
+      {steps.map((s, i) => (
+        <View key={i} style={styles.numRow}>
+          <View style={[styles.num, { backgroundColor: t.ink }]}>
+            <Text style={[styles.numText, { color: t.paper }]}>{i + 1}</Text>
+          </View>
+          <Body style={[styles.cardText, { flex: 1 }]}>{s}</Body>
+        </View>
+      ))}
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  titleRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 50, paddingHorizontal: 16, paddingTop: 10 },
+  content: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 16, gap: 14 },
+  footer: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 },
+  cardText: { lineHeight: 21 },
+  ruleText: { lineHeight: 24 },
+  link: { alignSelf: "flex-start" },
+  hint: { lineHeight: 16 },
+  choiceRow: { flexDirection: "row", gap: 8, marginTop: 12 },
+  choice: { minHeight: 50, paddingHorizontal: 14, borderRadius: 25, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  choiceLine: { flexDirection: "row", gap: 10, paddingHorizontal: 18, borderRadius: 18 },
+  choiceText: { fontFamily: font.bold, fontSize: 16 },
+  colourPill: { flexDirection: "row", alignItems: "center", gap: 10, alignSelf: "flex-start", height: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1.5 },
+  colourDot: { width: 16, height: 16, borderRadius: 8 },
+  numRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  num: { width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center", marginTop: -1 },
+  numText: { fontFamily: font.bold, fontSize: 12 },
+})

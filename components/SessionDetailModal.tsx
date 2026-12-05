@@ -25,6 +25,8 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context"
 import { isSprayBlock } from "@/utils/sprayBlocks"
 import { reviewLogLine, type ScReviewLog } from "@/utils/scReview"
 import { withoutRedoneRounds } from "@/utils/scRedo"
+import { FOOTWORK, getTechniqueModule } from "@/utils/techniqueModules"
+import { moduleSessionSummary } from "@/utils/techniqueSession"
 
 const WALL_IMAGE = require("@/assets/images/spraywall.jpg")
 
@@ -452,6 +454,35 @@ function FreeSessionBlockView({ block, attempts }: { block: any; attempts: any[]
           <Text style={styles.attemptNotes}>{a.notes}</Text>
         </View>
       ))}
+    </View>
+  )
+}
+
+// ─── Technique module view ────────────────────────────────────────────────────
+
+// A technique module session (utils/techniqueSession.ts): the level, colour
+// and kind of session, each route's breaks and feel, the answer to its
+// question and what it led to (e.g. "Level 2 ready").
+function TechniqueModuleBlockView({ block, attempts }: { block: any; attempts: any[] }) {
+  const styles = useSheet(stylesSheet)
+  const sum = moduleSessionSummary(getTechniqueModule(block?.moduleId) ?? FOOTWORK, attempts)
+  if (!sum) return <Text style={styles.blockStats}>Nothing logged</Text>
+  return (
+    <View style={{ gap: 6, marginTop: 8 }}>
+      <Text style={styles.blockStats}>{sum.head}</Text>
+      {sum.routes.length > 0 && (
+        <View style={styles.attemptList}>
+          {sum.routes.map((line, i) => (
+            <View key={i} style={[styles.attemptRow, i === sum.routes.length - 1 && { borderBottomWidth: 0 }]}>
+              <View style={styles.attemptBody}>
+                <Text style={styles.attemptLabel}>{line}</Text>
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
+      {!!sum.answer && <Text style={styles.attemptLabel}>{sum.answer}</Text>}
+      {!!sum.result && <Text style={styles.blockStats}>{sum.result}</Text>}
     </View>
   )
 }
@@ -908,6 +939,8 @@ export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdat
                           <FreeSessionBlockView block={block.block} attempts={blockAttempts} />
                         ) : block.blockType === "route_exploration" ? (
                           <ExplorationBlockView attempts={blockAttempts} />
+                        ) : block.blockType === "technique_module" ? (
+                          <TechniqueModuleBlockView block={block.block} attempts={blockAttempts} />
                         ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => a.pbv === PROJECT_V2) ? (
                           <ProjectBlockView attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
                         ) : block.blockType !== "constraint_warmup" && (
@@ -1006,7 +1039,12 @@ export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdat
                           <Text style={styles.durationUnit}>min</Text>
                         </View>
 
-                        {eb.blockType !== "constraint_warmup" && (
+                        {/* A technique module's taps keep their own shape (and feed the
+                            athlete's level), so they're shown, not edited. */}
+                        {eb.blockType === "technique_module" && (
+                          <TechniqueModuleBlockView block={eb.block} attempts={blockAttempts} />
+                        )}
+                        {eb.blockType !== "constraint_warmup" && eb.blockType !== "technique_module" && (
                           <>
                             {eb.blockType !== "free_session" && (
                               <Text style={styles.blockStats}>

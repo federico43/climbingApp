@@ -14,7 +14,10 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context"
 // Full-screen Paper Mint slides that introduce something: a poster word, then a
 // card with an icon, a title and a short text; dots, Next / Back. First used by
 // Conditioning basics (coach 2026-11-11), shared with the next-session tasks
-// intro. It waits its turn behind any other pop-up (utils/popupTurn.ts).
+// intro and the technique modules' first-time intro. It waits its turn behind
+// any other pop-up (utils/popupTurn.ts).
+// A slide with `media` (e.g. a demo video) shows it in the poster's place,
+// as big as the room above the card allows.
 
 type IconName = React.ComponentProps<typeof Ionicons>["name"]
 
@@ -23,6 +26,7 @@ export interface Slide {
   icon: IconName
   title: string
   text: string
+  media?: React.ReactNode // shown instead of the poster (components/DemoVideo.tsx)
 }
 
 // The slides themselves, for a screen that is already full screen (the
@@ -48,12 +52,16 @@ export function SlidesBody({ label, slides, finishLabel, onFinish, onClose }: {
         <IconButton icon="close" label="Close" onPress={onClose} />
       </View>
 
-      <View style={{ marginTop: 28 }}>
-        <Melt top={20} height={380} />
-        <PosterHeadline>{slide.poster}</PosterHeadline>
-      </View>
+      {slide.media ? (
+        <View style={{ flex: 1, marginTop: 12, marginBottom: 16 }}>{slide.media}</View>
+      ) : (
+        <View style={{ marginTop: 28 }}>
+          <Melt top={20} height={380} />
+          <PosterHeadline>{slide.poster}</PosterHeadline>
+        </View>
+      )}
 
-      <View style={{ flex: 1, justifyContent: "flex-end", paddingBottom: 20 }}>
+      <View style={slide.media ? { paddingBottom: 20 } : { flex: 1, justifyContent: "flex-end", paddingBottom: 20 }}>
         <Card>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 12 }}>
             <IconCircle icon={slide.icon} size={40} />
