@@ -7,7 +7,7 @@ import { FOOTWORK, getTechniqueModule, moduleLevel, techniqueCard, TECHNIQUE_MOD
 import {
   atSessionStart, confirmLevelUp, EMPTY_PROGRESS, freshModuleProgress, getModuleProgress, HISTORY_MAX, holdLevelUp, logSession,
   newerProgress, parseTechniqueProgress, progressLabel, revealFor, routeColour, routePasses, serializeTechniqueProgress,
-  sessionKind, sessionLevel, setLevel, withModuleProgress,
+  sessionKind, sessionLevel, sessionOutcome, setLevel, withModuleProgress,
   type ModuleProgress, type RouteLog,
 } from "@/utils/techniqueProgress"
 
@@ -30,6 +30,19 @@ assert.deepEqual(M.levels.map((l) => l.name), ["Free foot", "Opposite foot", "Sa
 assert.equal(moduleLevel(M, 0).number, 1)
 assert.equal(moduleLevel(M, 9).number, 3)
 assert.ok(M.howItWorks.length <= 4, "How it works: at most 4 steps")
+// First-time intro (Federico 2026-11-28): new → name → why → how, in that
+// order, every step there; the name slide says the module's name; one slide
+// shows the demo video, and it's a "how" one.
+const ORDER = ["new", "name", "why", "how"]
+const steps = M.intro.map((s) => s.step)
+assert.deepEqual([...new Set(steps)], ORDER, `intro order: ${steps.join(" → ")}`)
+assert.ok(steps.every((s, i) => i === 0 || ORDER.indexOf(s) >= ORDER.indexOf(steps[i - 1])), "intro steps out of order")
+assert.equal(M.intro.find((s) => s.step === "name")?.poster, M.name)
+assert.deepEqual(M.intro.filter((s) => s.demo).map((s) => s.step), ["how"])
+// the beginner's texts never name a technique either (Experiment first)
+for (const text of [...M.intro.map((s) => s.text), ...M.howItWorks, ...M.spraySteps, M.ruleTip, M.breakHint]) {
+  for (const t of M.techniques) assert.ok(!text.toLowerCase().includes(t.name.toLowerCase()), `"${text}" names ${t.name}`)
+}
 // Experiment before Identify: no rule or cue names a technique
 for (const l of M.levels) {
   for (const t of M.techniques) {
@@ -66,6 +79,14 @@ assert.equal(sessionKind(afterStart, { finalWeek: true }), "retest")
 const afterRetest = logSession({ ...afterStart, level: 3 }, M, [ok], D3, "retest")
 assert.deepEqual(afterRetest.retest, { on: D3, level: 3, routes: [ok] })
 assert.equal(sessionKind(afterRetest, { finalWeek: true }), "level")
+// one retest per plan: a retest from an earlier plan doesn't count
+assert.equal(sessionKind(afterRetest, { finalWeek: true, planStart: D3 }), "level")
+assert.equal(sessionKind(afterRetest, { finalWeek: true, planStart: "2027-01-04" }), "retest")
+assert.equal(sessionKind(afterRetest, { finalWeek: false, planStart: "2027-01-04" }), "level")
+// the check keeps the routes' colour when given (the retest uses the same one)
+assert.equal(logSession(fresh, M, [ok], D1, "start_check", "blue").startCheck?.colour, "blue")
+assert.equal(logSession(fresh, M, [ok], D1, "start_check", "pink").startCheck?.colour, undefined)
+assert.equal(logSession(afterStart, M, [ok], D2, "level", "blue").startCheck, afterStart.startCheck)
 assert.equal(sessionLevel({ ...fresh, level: 2 }, "start_check"), 1)
 assert.equal(sessionLevel({ ...fresh, level: 2 }, "level"), 2)
 
@@ -110,6 +131,18 @@ assert.equal(p.mastered, true)
 assert.equal(p.level, 3)
 assert.equal(p.pending, null)
 assert.equal(logSession(p, M, [ok, ok], D3).mastered, true)
+
+// ─── What a session did ───────────────────────────────────────────────────────
+
+const outcome = (before: ModuleProgress, routes: RouteLog[]) => sessionOutcome(before, logSession(before, M, routes, D2))
+assert.deepEqual(outcome(afterStart, [ok, ok]), { outcome: "level_up", streak: 0, nextLevel: 2 })
+assert.deepEqual(outcome(afterStart, [easy, easy]), { outcome: "colour_up", streak: 0, nextLevel: null })
+assert.deepEqual(outcome({ ...afterStart, level: 3 }, [ok, ok]), { outcome: "mastered", streak: 0, nextLevel: null })
+assert.deepEqual(outcome(afterStart, [hard, ok]), { outcome: "streak", streak: 1, nextLevel: null })
+assert.deepEqual(outcome(afterStart, [ok, hard]), { outcome: "not_yet", streak: 0, nextLevel: null })
+assert.deepEqual(outcome(afterStart, []), { outcome: "not_yet", streak: 0, nextLevel: null })
+assert.deepEqual(outcome(logSession(afterStart, M, [ok, ok], D1), [ok, ok]), { outcome: "waiting", streak: 0, nextLevel: 2 })
+assert.deepEqual(outcome({ ...afterStart, level: 3, mastered: true }, [ok, ok]), { outcome: "done_before", streak: 0, nextLevel: null })
 
 // ─── The coach ────────────────────────────────────────────────────────────────
 
@@ -200,6 +233,9 @@ assert.deepEqual(jm.found, ["smear"])
 assert.equal(jm.pending, null)
 assert.deepEqual(jm.history, [{ level: 2, on: D1, by: "coach" }])
 assert.deepEqual(jm.startCheck?.routes, [ok])
+// a check's colour must be one of the scale's
+assert.equal(parseTechniqueProgress({ modules: { footwork: { startCheck: { on: D1, colour: "blue", routes: [] } } } }).modules.footwork?.startCheck?.colour, "blue")
+assert.equal(parseTechniqueProgress({ modules: { footwork: { startCheck: { on: D1, colour: "pink", routes: [] } } } }).modules.footwork?.startCheck?.colour, undefined)
 // breaks clamped to the tap's range
 assert.deepEqual(parseTechniqueProgress({ modules: { footwork: { startCheck: { on: D1, routes: [{ breaks: 7, feel: "ok" }] } } } }).modules.footwork?.startCheck?.routes, [{ breaks: 3, feel: "ok" }])
 // newer copy wins, ties keep the first

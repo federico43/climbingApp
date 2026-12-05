@@ -10,6 +10,11 @@
 //   level.cue       → Cue: one line on the running screen.
 //   technique.note  → Coach notes on the reveal card (Identify), shown only
 //                     after the athlete's answer points to it.
+//   module.intro    → the first-time slides, before anything else of the
+//                     module (Federico 2026-11-28): new → name → why → how.
+//
+// Written for a beginner on their own, with no coach there to explain
+// (Federico 2026-12-05): every screen says what to do next in plain words.
 
 export type TechniqueModuleId = "footwork"
 
@@ -46,13 +51,33 @@ export interface PassRule {
 
 export type RouteFeel = "hard" | "ok" | "easy"
 
+// One first-time slide. `step` keeps Federico's order for feature intros
+// (2026-11-28): there's something new → its name → why → how to use it.
+export type IntroStep = "new" | "name" | "why" | "how"
+
+export interface ModuleSlide {
+  step: IntroStep
+  poster: string
+  icon: string // an Ionicons name
+  title: string
+  text: string
+  demo?: boolean // shows the module's demo video (components/techniqueDemo.ts)
+}
+
 export interface TechniqueModule {
   id: TechniqueModuleId
   name: string
   goal: string
   levels: ModuleLevel[]
   techniques: TechniqueCard[]
+  intro: ModuleSlide[]
   howItWorks: string[]
+  // The spray wall's running screen, after the level's cue.
+  spraySteps: string[]
+  // How to keep the rule, on the "with the rule" screen.
+  ruleTip: string
+  // What counts as a rule break, on the two-tap log.
+  breakHint: string
   reflection: { question: string; chips: ReflectionChip[]; maxPicks: number }
   startCheck: string
   retest: string
@@ -115,12 +140,46 @@ export const FOOTWORK: TechniqueModule = {
       note: "Swinging the free leg to build momentum, then driving off the standing foot to reach the next hold.",
     },
   ],
-  howItWorks: [
-    "Spray wall: pick a sequence and climb it with the rule. Find two ways to do the hardest move.",
-    "Route: climb it once normally, then again with the rule.",
-    "After each route, tap how many times you broke the rule and how it felt.",
-    "Answer one question to see what you found.",
+  intro: [
+    {
+      step: "new", poster: "New", icon: "sparkles",
+      title: "New in your plan",
+      text: "Once a week, your warm-up is a footwork course. It runs through the six weeks of your plan, at your own pace.",
+    },
+    {
+      step: "name", poster: "Footwork", icon: "footsteps",
+      title: "The footwork module",
+      text: "One rule, three levels: every time a hand moves, one foot presses flat on the bare wall. Show you can do a level and the next one unlocks.",
+    },
+    {
+      step: "why", poster: "Why", icon: "battery-charging",
+      title: "Climb with less effort",
+      text: "New climbers pull with their arms and tire fast. The rule makes your legs hold your balance, so every move costs less energy.",
+    },
+    {
+      step: "how", poster: "How", icon: "play", demo: true,
+      title: "Watch the rule",
+      text: "Each time a hand goes to a new hold, one foot is pressed flat on the wall, not on a hold.",
+    },
+    {
+      step: "how", poster: "How", icon: "list",
+      title: "Each session, 20 min",
+      text: "10 min on the spray wall to explore. Then 2 routes: once the normal way, once with the rule. Two taps after each route and one question at the end. The app takes you through every step.",
+    },
   ],
+  howItWorks: [
+    "Spray wall, 10 min: climb low on any holds, with the rule.",
+    "Then 2 routes: climb each one the normal way, then again with the rule.",
+    "After each route, tap how many times you broke the rule and how it felt.",
+    "One question at the end shows you what your legs were doing.",
+  ],
+  spraySteps: [
+    "Stay low, so you can step off any time.",
+    "Find two ways to do your hardest move.",
+    "No spray wall? Any easy wall with lots of holds works.",
+  ],
+  ruleTip: "Go slow: press the foot on the wall first, then move the hand.",
+  breakHint: "A break: a hand moved without the right foot flat on the bare wall.",
   reflection: {
     question: "What did your free leg do most?",
     maxPicks: 2,
@@ -132,7 +191,7 @@ export const FOOTWORK: TechniqueModule = {
       { id: "unsure", label: "Not sure", technique: null },
     ],
   },
-  startCheck: "This is your starting point. Climb the route once normally, then again with the Level 1 rule.",
+  startCheck: "Today the app keeps how your routes go, so you can compare in your plan's last week. Just climb as well as you can.",
   retest: "Same colour as your first session. Climb a route once normally, then again with your level's rule, and compare with your start.",
   sprayMinutes: 10,
   routesPerSession: 2,

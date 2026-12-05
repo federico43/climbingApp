@@ -249,8 +249,14 @@ export function planWeek(windowStart: string, dateStr: string, pauses?: PlanPaus
 }
 
 // The plan's last week (week 6 for a standard plan).
-function lastWeek(plan: PlanShape): number {
+function lastWeek(plan: Pick<PlanShape, "windowStart" | "windowEnd" | "pauses">): number {
   return planWeek(plan.windowStart, plan.windowEnd, plan.pauses)
+}
+
+// Whether `today` is in the plan's last week (or past it): a technique
+// module's retest (docs/technique-modules.md).
+export function isFinalPlanWeek(plan: Pick<PlanShape, "windowStart" | "windowEnd" | "pauses">, today: string): boolean {
+  return planWeek(plan.windowStart, today, plan.pauses) >= lastWeek(plan)
 }
 
 // ─── Rotation ────────────────────────────────────────────────────────────────

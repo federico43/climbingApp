@@ -4,7 +4,7 @@
 //   node --import ./scripts/progression-tests/alias-hook.mjs scripts/progression-tests/techniqueRotation.test.ts
 
 import assert from "node:assert/strict"
-import { planEndFor, planTechniqueModule, swappedWarmup, workoutSpec, type PlanShape } from "@/utils/planRotation"
+import { addDays, isFinalPlanWeek, planEndFor, planTechniqueModule, swappedWarmup, workoutSpec, type PlanShape } from "@/utils/planRotation"
 import { buildPlanWorkout, techniqueModuleDraft } from "@/utils/planWorkout"
 import { summarizeBlocks, summarizeSpec } from "@/utils/workoutSummary"
 import { taskInsertIndex } from "@/utils/sessionTasks"
@@ -85,5 +85,16 @@ assert.equal(stand.blockName, "Footwork module")
 assert.equal(stand.timeLimit, 20)
 assert.equal(stand.notePrompt, FOOTWORK.reflection.question)
 assert.ok(stand.description.includes(FOOTWORK.levels[0].rule))
+
+// ── the plan's last week (the module's retest) ──
+assert.equal(isFinalPlanWeek(withModule, start), false)
+assert.equal(isFinalPlanWeek(withModule, addDays(start, 34)), false) // last day of week 5
+assert.equal(isFinalPlanWeek(withModule, addDays(start, 35)), true)  // first day of week 6
+assert.equal(isFinalPlanWeek(withModule, withModule.windowEnd), true)
+// a paused week moves the last week along
+const pauses = [{ start: addDays(start, 7), end: addDays(start, 13) }]
+const paused: PlanShape = { ...withModule, pauses, windowEnd: planEndFor(start, pauses) }
+assert.equal(isFinalPlanWeek(paused, addDays(start, 35)), false)
+assert.equal(isFinalPlanWeek(paused, addDays(start, 42)), true)
 
 console.log("techniqueRotation: all tests passed")

@@ -14,7 +14,7 @@
 //   when that session starts.
 // - Passing the last level marks the module mastered; they stay on it.
 
-import { shiftColour } from "@/utils/boulderColours"
+import { colourIndex, shiftColour } from "@/utils/boulderColours"
 import {
   MAX_BREAKS_TAP, moduleLevel, type RouteFeel, type TechniqueId, type TechniqueModule,
   type TechniqueModuleId, isTechniqueModuleId,
@@ -39,11 +39,13 @@ export interface PendingLevelUp {
   since: string // the session day it was earned
 }
 
-// The start check / retest result: what the athlete logged on those days.
+// The start check / retest result: what the athlete logged on those days,
+// and the routes' colour (so the retest can use the same one).
 export interface CheckResult {
   on: string
   level: number
   routes: RouteLog[]
+  colour?: string
 }
 
 export interface ModuleProgress {
@@ -94,7 +96,9 @@ function parseRoute(v: any): RouteLog | null {
 function parseCheck(v: any): CheckResult | null {
   if (!v || typeof v !== "object" || !isDay(v.on)) return null
   const routes = Array.isArray(v.routes) ? v.routes.map(parseRoute).filter((r: RouteLog | null): r is RouteLog => !!r) : []
-  return { on: v.on, level: int(v.level, 1, 99, 1), routes }
+  const check: CheckResult = { on: v.on, level: int(v.level, 1, 99, 1), routes }
+  if (colourIndex(v.colour) >= 0) check.colour = v.colour
+  return check
 }
 
 function parseModule(v: any): ModuleProgress {
@@ -174,10 +178,11 @@ export function atSessionStart(p: ModuleProgress, module: TechniqueModule, today
 export type ModuleSessionKind = "start_check" | "level" | "retest"
 
 // Which session this is: the very first one is the start check; the first
-// session in the plan's last week (finalWeek) is the retest, once.
-export function sessionKind(p: ModuleProgress, opts: { finalWeek: boolean }): ModuleSessionKind {
+// session in the plan's last week (finalWeek) is the retest, once per plan
+// (a retest from before `planStart` belongs to an earlier plan).
+export function sessionKind(p: ModuleProgress, opts: { finalWeek: boolean; planStart?: string | null }): ModuleSessionKind {
   if (!p.startCheck) return "start_check"
-  if (opts.finalWeek && !p.retest) return "retest"
+  if (opts.finalWeek && (!p.retest || (!!opts.planStart && p.retest.on < opts.planStart))) return "retest"
   return "level"
 }
 
@@ -203,17 +208,19 @@ const tooEasy = (r: RouteLog) => r.breaks === 0 && r.feel === "easy"
 
 // Applies a session's routes, in the order climbed. Routes after a level up
 // is earned (or the module is mastered) don't count. A start check or retest
-// also saves its routes as that check's result.
+// also saves its routes (and their colour, when given) as that check's result.
 export function logSession(
   p: ModuleProgress,
   module: TechniqueModule,
   routes: RouteLog[],
   today: string,
   kind: ModuleSessionKind = "level",
+  colour?: string,
 ): ModuleProgress {
   const rule = module.passRule
   let next: ModuleProgress = { ...p, sessions: p.sessions + 1 }
   const check: CheckResult = { on: today, level: sessionLevel(p, kind), routes }
+  if (colour && colourIndex(colour) >= 0) check.colour = colour
   if (kind === "start_check") next.startCheck = check
   if (kind === "retest") next.retest = check
 
@@ -237,6 +244,27 @@ export function logSession(
     }
   }
   return next
+}
+
+// What a session's routes did to the athlete's progress (before → after
+// logSession), for the athlete's last screen and the session history:
+// - level_up: earned the next level (waits on the coach, or the next session)
+// - colour_up: too easy, next time one colour up at the same level
+// - mastered: passed the last level
+// - streak: passing routes in a row so far, not enough yet
+// - not_yet: the run is at 0 (the last route didn't pass)
+// - waiting: a level up already waited, so today's routes didn't count
+// - done_before: the module was already mastered (practice)
+export type SessionOutcome = "level_up" | "colour_up" | "mastered" | "streak" | "not_yet" | "waiting" | "done_before"
+
+export function sessionOutcome(before: ModuleProgress, after: ModuleProgress): { outcome: SessionOutcome; streak: number; nextLevel: number | null } {
+  const nextLevel = after.pending?.level ?? null
+  if (before.mastered) return { outcome: "done_before", streak: 0, nextLevel: null }
+  if (before.pending) return { outcome: "waiting", streak: 0, nextLevel: before.pending.level }
+  if (after.pending) return { outcome: "level_up", streak: 0, nextLevel }
+  if (after.mastered) return { outcome: "mastered", streak: 0, nextLevel: null }
+  if (after.colourStep > before.colourStep) return { outcome: "colour_up", streak: 0, nextLevel: null }
+  return after.streak > 0 ? { outcome: "streak", streak: after.streak, nextLevel: null } : { outcome: "not_yet", streak: 0, nextLevel: null }
 }
 
 // ─── The coach ────────────────────────────────────────────────────────────────
