@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict"
 import { buildStatusMessages, durationLabel, highlightParts, lastClimb, NUDGE_AFTER_DAYS } from "@/utils/homeStatus"
-import { avgTries, explorationDays, segmentsOf, topsDelta } from "@/utils/explorationStats"
+import { avgTries, explorationDays, pointsDelta, segmentsOf, topsDelta } from "@/utils/explorationStats"
 
 const at = (iso: string) => new Date(iso).getTime()
 const session = (iso: string, blocks: any[], durations: Record<number, number>, attempts: any[] = []) => ({
@@ -78,6 +78,10 @@ const ex = (iso: string, routes: [string, string, boolean, number][]) => ({
   assert.deepEqual(segmentsOf(last, "wall"), [{ key: "placa1", count: 1 }, { key: "slab", count: 2 }])
   assert.equal(avgTries(last.triesByColour.blue), "1.5")
   assert.deepEqual(last.triedColours, ["blue", "green", "yellow"])
+  // Blue 1st go 1, blue 2nd go 0.9, green 3rd go 2×0.8 = 1.6 → 3.5.
+  assert.equal(last.points, 3.5)
+  assert.deepEqual(last.sent.map((r) => `${r.colour}/${r.wall}`), ["blue/placa1", "blue/slab", "green/slab"])
+  assert.equal(pointsDelta(days), 2.5)
 }
 assert.equal(topsDelta([]), null)
 
