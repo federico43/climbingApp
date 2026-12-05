@@ -1,6 +1,6 @@
 import { Mono, usePaper } from "@/components/paper"
 import { hexAlpha } from "@/components/paper/Cards"
-import { useClassSchedule } from "@/utils/classScheduleStore"
+import { useClassSchedule, type PackageInfo } from "@/utils/classScheduleStore"
 import { font, radius, space } from "@/theme/paper/tokens"
 import { Text, View } from "react-native"
 
@@ -12,9 +12,12 @@ const MAX_SQUARES = 16
 const COLUMNS = 4
 const SQUARE = 24
 
-export function ClassesCard() {
+// `pkg`: show this package instead of the signed-in user's (the coach's view
+// of an athlete's home passes theirs; null = no package).
+export function ClassesCard({ pkg: given }: { pkg?: PackageInfo | null } = {}) {
   const t = usePaper()
-  const { pkg } = useClassSchedule()
+  const own = useClassSchedule().pkg
+  const pkg = given === undefined ? own : given
   if (!pkg) return null
   const total = Math.min(Math.max(pkg.total, pkg.left), MAX_SQUARES)
   const left = Math.min(Math.max(pkg.left, 0), total)
