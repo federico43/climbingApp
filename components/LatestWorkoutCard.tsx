@@ -33,7 +33,7 @@ function blockTitle(b: Block): string {
 }
 
 // "Workout 5 of 12 · Power endurance" for a workout built from a plan.
-function planTag(p: ProtocolRow): string | null {
+export function planTag(p: ProtocolRow): string | null {
   if (!p.planId || !p.planIndex) return null
   // No climbing block (a conditioning plan's): the name already says it.
   if (!hasBuiltMainBlock(p.blocks)) return `Workout ${p.planIndex} of ${PLAN_WORKOUTS}`

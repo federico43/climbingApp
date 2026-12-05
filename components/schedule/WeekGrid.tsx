@@ -35,7 +35,7 @@ const DragDay = createContext<(day: number | null) => void>(() => {})
 const ColumnDay = createContext(0)
 const HourHeight = createContext(HOUR_HEIGHT)
 
-// One week, Google-Calendar style: 7 day columns, 6:00 to 20:00.
+// One week, Google-Calendar style: 7 day columns, 6:00 to 21:00.
 export function WeekGrid({
   dates,
   today = -1,

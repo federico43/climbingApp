@@ -9,7 +9,7 @@ export const CLASSES_PER_DAY = 2
 export const MAX_CLASSES_PER_DAY = 3
 export const MAX_BIG_DAYS = 2
 export const GRID_START = 6
-export const GRID_END = 20
+export const GRID_END = 21
 // Missed sessions an athlete can move to a later week, per package.
 export const MAX_CARRY = 2
 export const LOW_SESSIONS = 2

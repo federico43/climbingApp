@@ -85,8 +85,42 @@ export function TitleGlow({ width, height, variant = "header", top = 0 }: { widt
   )
 }
 
+// Home's full-height melt (Federico's mock-up 2026-12-05): mint on the left,
+// blue and violet on the right, running down to the bottom of the screen
+// instead of stopping past the middle. Fixed behind the scrolling content.
+// Drawn on a 100x100 box stretched to the screen, so it fits any phone.
+const FULL_MELT: { cx: number; cy: number; rx: number; ry: number; color: string; a: number }[] = [
+  { cx: 0, cy: 24, rx: 46, ry: 22, color: "#6FDC98", a: 0.85 },
+  { cx: 8, cy: 62, rx: 50, ry: 24, color: "#6FDC98", a: 0.7 },
+  { cx: 100, cy: 30, rx: 40, ry: 20, color: "#3A46FF", a: 0.55 },
+  { cx: 100, cy: 56, rx: 46, ry: 24, color: "#7A2BD8", a: 0.45 },
+  { cx: 78, cy: 96, rx: 80, ry: 26, color: "#4B3CFF", a: 0.7 },
+  { cx: 12, cy: 100, rx: 50, ry: 20, color: "#6FDC98", a: 0.6 },
+]
+
+export function FullMelt() {
+  const t = usePaper()
+  const boost = t.mode === "dark" ? 0.8 : 1
+  return (
+    <Svg pointerEvents="none" style={StyleSheet.absoluteFill} width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <Defs>
+        {FULL_MELT.map((g, i) => (
+          <RadialGradient key={i} id={`fm-${i}`} cx="50%" cy="50%" rx="50%" ry="50%">
+            <Stop offset="0" stopColor={g.color} stopOpacity={g.a * boost} />
+            <Stop offset="0.5" stopColor={g.color} stopOpacity={g.a * boost * 0.4} />
+            <Stop offset="1" stopColor={g.color} stopOpacity={0} />
+          </RadialGradient>
+        ))}
+      </Defs>
+      {FULL_MELT.map((g, i) => (
+        <Ellipse key={i} cx={g.cx} cy={g.cy} rx={g.rx} ry={g.ry} fill={`url(#fm-${i})`} />
+      ))}
+    </Svg>
+  )
+}
+
 /** Paper background (+ the dark mode glow at the top) with grain on top of the children. */
-export function PaperBackground({ children, style }: { children?: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+export function PaperBackground({ children, style, grainBehind, under }: { children?: React.ReactNode; style?: StyleProp<ViewStyle>; grainBehind?: boolean; under?: React.ReactNode }) {
   const t = usePaper()
   return (
     <View style={[{ flex: 1, backgroundColor: t.paper }, style]}>
@@ -101,8 +135,11 @@ export function PaperBackground({ children, style }: { children?: React.ReactNod
           <Rect x="0" y="0" width="100%" height="100%" fill="url(#glow)" />
         </Svg>
       )}
+      {/* grainBehind: the grain sits on the paper and melt, under the cards (Home). */}
+      {under}
+      {grainBehind && <Grain />}
       {children}
-      <Grain />
+      {!grainBehind && <Grain />}
     </View>
   )
 }
@@ -120,14 +157,16 @@ type ScreenProps = {
   scroll?: boolean
   /** Scroll rail on the right edge; top = where it starts, just below the headline. */
   rail?: { top?: number }
+  /** Full-height melt fixed behind the content (Home), instead of a Melt in the scroll. */
+  fullMelt?: boolean
 }
 
 /** A full Paper Mint screen: paper, safe area, scrolling content, grain on top. */
-export function PaperScreen({ children, header, footer, scrollProps, bottomPad = space.bottomPad, scroll = true, rail }: ScreenProps) {
+export function PaperScreen({ children, header, footer, scrollProps, bottomPad = space.bottomPad, scroll = true, rail, fullMelt }: ScreenProps) {
   usePaperStatusBar()
   const r = useScrollRail()
   return (
-    <PaperBackground>
+    <PaperBackground grainBehind={fullMelt} under={fullMelt ? <FullMelt /> : undefined}>
       <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
         {header}
         {scroll ? (

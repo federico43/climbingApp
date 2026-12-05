@@ -1,8 +1,20 @@
 import { K as C, KF, WIDE } from "@/components/schedule/calTheme"
-import React from "react"
+import React, { useEffect, useState } from "react"
 import { Ionicons } from "@expo/vector-icons"
-import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native"
+import { Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
+
+// Height of the on-screen keyboard (0 when closed), so a sheet can sit above it.
+function useKeyboardHeight() {
+  const [h, setH] = useState(0)
+  useEffect(() => {
+    const ios = Platform.OS === "ios"
+    const show = Keyboard.addListener(ios ? "keyboardWillChangeFrame" : "keyboardDidShow", (e) => setH(e.endCoordinates.height))
+    const hide = Keyboard.addListener(ios ? "keyboardWillHide" : "keyboardDidHide", () => setH(0))
+    return () => { show.remove(); hide.remove() }
+  }, [])
+  return h
+}
 
 // Bottom sheet for the class screens. Hidden when `visible` is false.
 export function Sheet({
@@ -13,6 +25,7 @@ export function Sheet({
   poster,
   onClose,
   children,
+  footer,
 }: {
   visible: boolean
   title: string
@@ -21,16 +34,23 @@ export function Sheet({
   poster?: string   // big condensed headline, e.g. "WED 7:00"
   onClose: () => void
   children?: React.ReactNode
+  footer?: React.ReactNode  // pinned under the scrolling list (e.g. a confirm button)
 }) {
   const insets = useSafeAreaInsets()
   // Big screens: a panel on the right, so the calendar stays in view.
-  const wide = useWindowDimensions().width >= WIDE
+  const { width, height } = useWindowDimensions()
+  const wide = width >= WIDE
+  // With the keyboard open the sheet rises above it and shrinks to fit, so the
+  // list stays visible and tappable (the Modal isn't resized by the keyboard).
+  const kb = useKeyboardHeight()
+  const lifted = !wide && kb > 0
+  const liftStyle = lifted ? { marginBottom: kb, maxHeight: height - kb - insets.top - 8, paddingBottom: 12 } : null
   return (
     <Modal visible={visible} animationType={wide ? "fade" : "slide"} transparent onRequestClose={onClose}>
       <Pressable style={[s.scrim, wide && s.scrimWide]} onPress={onClose} />
       <View style={wide
         ? [s.sheet, s.side, { paddingTop: 20 + insets.top, paddingBottom: 20 + insets.bottom }]
-        : [s.sheet, { paddingBottom: 20 + insets.bottom }]}>
+        : [s.sheet, { paddingBottom: 20 + insets.bottom }, liftStyle]}>
         {!wide && <View style={s.grab} />}
         {eyebrow ? <Text style={s.eyebrow}>{eyebrow.toUpperCase()}</Text> : null}
         {poster ? <Text style={s.poster}>{poster}</Text> : null}
@@ -42,9 +62,15 @@ export function Sheet({
         </View>
         {subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}
         {/* Long lists (e.g. every athlete's package) scroll inside the sheet. */}
-        <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 12 }} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          style={{ flexGrow: 0, flexShrink: 1 }}
+          contentContainerStyle={{ gap: 12 }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
           {children}
         </ScrollView>
+        {footer}
       </View>
     </Modal>
   )
