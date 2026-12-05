@@ -15,9 +15,13 @@ import { Pressable, Text, View } from "react-native"
 // design system's mint, blue, violet and ink (no red or yellow chrome).
 
 const BAR_MAX = 104
-const WALL_COLOUR = (t: PaperTheme): Record<string, string> => ({
-  placa1: t.mintDeep, placa2: t.blockBlue, desplome: "#7A2BD8", slab: t.mode === "dark" ? "#CFC7DA" : "#121014",
-})
+// Walls get shades of ink, never a colour: on this card a colour always
+// means a route colour (Federico 2026-12-05). Each piece also carries the
+// wall's initial.
+const WALL_SHADE: Record<string, number> = { placa1: 1, placa2: 0.62, desplome: 0.36, slab: 0.16 }
+const WALL_COLOUR = (t: PaperTheme): Record<string, string> =>
+  Object.fromEntries(Object.entries(WALL_SHADE).map(([k, a]) => [k, hexAlpha(t.mode === "dark" ? "#F1ECE4" : "#121014", a)]))
+export const WALL_INITIAL: Record<string, string> = { placa1: "P1", placa2: "P2", desplome: "D", slab: "S" }
 
 function colourOf(t: PaperTheme, colour: string): string {
   const hex = BoulderLevelOptions.find((o) => o.value === colour)?.color ?? t.label
@@ -101,9 +105,18 @@ function Bar({ day, by, peak, latest, colourFor }: { day: ExplorationDay; by: "c
       <Text style={{ fontFamily: font.title, fontSize: 17, color: t.ink, marginBottom: 4 }}>{day.tops}</Text>
       <View style={[{ alignSelf: "stretch", padding: latest ? 3 : 0, borderRadius: 14, borderWidth: latest ? 2.5 : 0, borderColor: t.ink }]}>
         <View style={{ height: h, borderRadius: latest ? 9 : 11, overflow: "hidden", flexDirection: "column-reverse", backgroundColor: day.tops === 0 ? t.hairline : undefined }}>
-          {segs.map((s) => (
-            <View key={s.key} style={{ flex: s.count, backgroundColor: colourFor(s.key), borderTopWidth: 1.5, borderTopColor: t.mode === "dark" ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.7)" }} />
-          ))}
+          {segs.map((s) => {
+            const pieceH = (h * s.count) / Math.max(day.tops, 1)
+            const label = by === "wall" && pieceH >= 16 ? WALL_INITIAL[s.key] : null
+            const darkPiece = by === "wall" && (WALL_SHADE[s.key] ?? 0) >= 0.5
+            return (
+              <View key={s.key} style={{ flex: s.count, backgroundColor: colourFor(s.key), borderTopWidth: 1.5, borderTopColor: t.mode === "dark" ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.7)", alignItems: "center", justifyContent: "center" }}>
+                {label && (
+                  <Text style={{ fontFamily: font.mono, fontSize: 10, color: darkPiece ? t.paper : t.ink }}>{label}</Text>
+                )}
+              </View>
+            )
+          })}
         </View>
       </View>
       <Mono size={9.5} color={latest ? t.ink : t.label} style={{ marginTop: 6 }} numberOfLines={1}>{shortDay(day.day)}</Mono>
@@ -138,7 +151,7 @@ function Legend({ days, by, colourFor }: { days: ExplorationDay[]; by: "colour" 
     for (const d of days) for (const [w, n] of Object.entries(d.byWall)) tops.set(w, (tops.get(w) ?? 0) + n)
     items = [...WALLS.map((w) => w.key as string), ...[...tops.keys()].filter((k) => !WALLS.some((w) => w.key === k))]
       .filter((k) => tops.has(k))
-      .map((k) => ({ key: k, name: wallLabel(k), note: `${tops.get(k)} top${tops.get(k) === 1 ? "" : "s"}` }))
+      .map((k) => ({ key: k, name: WALL_INITIAL[k] ? `${WALL_INITIAL[k]} · ${wallLabel(k)}` : wallLabel(k), note: `${tops.get(k)} top${tops.get(k) === 1 ? "" : "s"}` }))
   }
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 16, rowGap: 8 }}>
