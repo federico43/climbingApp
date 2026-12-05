@@ -120,7 +120,7 @@ export function FullMelt() {
 }
 
 /** Paper background (+ the dark mode glow at the top) with grain on top of the children. */
-export function PaperBackground({ children, style }: { children?: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+export function PaperBackground({ children, style, grainBehind, under }: { children?: React.ReactNode; style?: StyleProp<ViewStyle>; grainBehind?: boolean; under?: React.ReactNode }) {
   const t = usePaper()
   return (
     <View style={[{ flex: 1, backgroundColor: t.paper }, style]}>
@@ -135,8 +135,11 @@ export function PaperBackground({ children, style }: { children?: React.ReactNod
           <Rect x="0" y="0" width="100%" height="100%" fill="url(#glow)" />
         </Svg>
       )}
+      {/* grainBehind: the grain sits on the paper and melt, under the cards (Home). */}
+      {under}
+      {grainBehind && <Grain />}
       {children}
-      <Grain />
+      {!grainBehind && <Grain />}
     </View>
   )
 }
@@ -163,8 +166,7 @@ export function PaperScreen({ children, header, footer, scrollProps, bottomPad =
   usePaperStatusBar()
   const r = useScrollRail()
   return (
-    <PaperBackground>
-      {fullMelt && <FullMelt />}
+    <PaperBackground grainBehind={fullMelt} under={fullMelt ? <FullMelt /> : undefined}>
       <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
         {header}
         {scroll ? (

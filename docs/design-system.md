@@ -64,7 +64,7 @@ The look: a poster on paper, inspired by grainy, gradient-heavy illustration. Hu
 
 ## 4. Texture & gradient
 
-- **Grain:** greyscale fractal-noise tile (~220px). Light: multiply @ 9%. Dark: overlay @ 6% (halved after feedback, 2026-11-11). On top of everything, never intercepts touches.
+- **Grain:** greyscale fractal-noise tile (~220px). Light: multiply @ 4.5%. Dark: overlay @ 3% (halved 2026-11-11, halved again 2026-12-05). On Home it sits behind the cards. On top of everything, never intercepts touches.
 - **Melt:** two tall rounded pills (≈120×300, radius 60) in mint and blue, rotated ±8–12°, starting just under the headline, flowing into a wide pool (mint left, blue right, violet bottom). Blur 26–30px. Dark mode: opacity .85 so it glows.
 - Lower content sits on plain paper; don't repeat the melt further down.
 - **Home exception (2026-12-05):** the two Home slides use a full-height melt (`PaperScreen fullMelt`): mint on the left, blue and violet on the right, running to the bottom of the screen and fixed behind the scrolling content. Light paper is a neutral off-white (`#F2F1F0`), no longer khaki.
