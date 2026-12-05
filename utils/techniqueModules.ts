@@ -192,7 +192,7 @@ export const FOOTWORK: TechniqueModule = {
     ],
   },
   startCheck: "Today the app keeps how your routes go, so you can compare in your plan's last week. Just climb as well as you can.",
-  retest: "Same colour as your first session. Climb a route once normally, then again with your level's rule, and compare with your start.",
+  retest: "Your plan's last week: same colour as your first session, same steps as always. At the end you see today next to your first session.",
   sprayMinutes: 10,
   routesPerSession: 2,
   sessionMinutes: 20,
@@ -217,20 +217,6 @@ export function getTechniqueModule(id: string | null | undefined): TechniqueModu
 export function moduleLevel(module: TechniqueModule, level: number): ModuleLevel {
   const i = Math.max(1, Math.min(module.levels.length, Math.round(level))) - 1
   return module.levels[i]
-}
-
-// Until the module screen exists (PR 4 of docs/technique-modules.md), the
-// block runs as a free session: the goal and the Level 1 rule, the session's
-// minutes, and the chip question as the notes prompt.
-export function moduleStandIn(module: TechniqueModule, blockName?: string) {
-  const level = module.levels[0]
-  return {
-    type: "free_session" as const,
-    blockName: blockName || moduleBlockName(module),
-    description: `${module.goal}\n\nLevel ${level.number} · ${level.name}: ${level.rule}`,
-    timeLimit: module.sessionMinutes,
-    notePrompt: module.reflection.question,
-  }
 }
 
 // The block's name in workouts and summaries: "Footwork module".

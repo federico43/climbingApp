@@ -8,7 +8,7 @@ import { addDays, isFinalPlanWeek, planEndFor, planTechniqueModule, swappedWarmu
 import { buildPlanWorkout, techniqueModuleDraft } from "@/utils/planWorkout"
 import { summarizeBlocks, summarizeSpec } from "@/utils/workoutSummary"
 import { taskInsertIndex } from "@/utils/sessionTasks"
-import { FOOTWORK, moduleStandIn } from "@/utils/techniqueModules"
+import { FOOTWORK } from "@/utils/techniqueModules"
 
 const start = "2026-12-07"
 const base: PlanShape = {
@@ -77,14 +77,6 @@ assert.deepEqual(built.phases.map((p) => [p.key, p.title]), [["warmup", "Footwor
 
 // ── next-session tasks go after the module, like after the constraints ──
 assert.equal(taskInsertIndex([{ type: "strength_conditioning" }, techniqueModuleDraft(FOOTWORK), { type: "project_bouldering" }]), 2)
-
-// ── stand-in runner until the module screen exists ──
-const stand = moduleStandIn(FOOTWORK)
-assert.equal(stand.type, "free_session")
-assert.equal(stand.blockName, "Footwork module")
-assert.equal(stand.timeLimit, 20)
-assert.equal(stand.notePrompt, FOOTWORK.reflection.question)
-assert.ok(stand.description.includes(FOOTWORK.levels[0].rule))
 
 // ── the plan's last week (the module's retest) ──
 assert.equal(isFinalPlanWeek(withModule, start), false)

@@ -10,7 +10,7 @@ import { FreeSessionBlock } from "@/components/FreeSessionBlock"
 import { ProjectBoulderingBlock } from "@/components/ProjectBoulderingBlock"
 import { SprayBlock } from "@/components/SprayBlock"
 import { isSprayBlock } from "@/utils/sprayBlocks"
-import { FOOTWORK, getTechniqueModule, moduleStandIn } from "@/utils/techniqueModules"
+import { TechniqueModuleBlock } from "@/components/TechniqueModuleBlock"
 import { BoulderLevelOptions } from "@/components/ProjectPickerModal"
 import { SequenceBlock } from "@/components/SequenceBlock"
 import { StrengthConditioningBlock } from "@/components/StrengthConditioningBlock"
@@ -171,10 +171,14 @@ export function BlockRenderer({
         />
       )
 
+    // Technique module (components/TechniqueModuleBlock.tsx): spray wall,
+    // routes with the level's rule, two taps, a question, what they found.
     case "technique_module":
       return (
-        <FreeSessionBlock
-          block={moduleStandIn(getTechniqueModule((block as any).moduleId) ?? FOOTWORK, block.blockName)}
+        <TechniqueModuleBlock
+          key={currentBlockIndex}
+          block={block}
+          attempts={blockAttempts}
           logAttempt={logAttempt}
           goToNextBlock={goToNextBlock}
           goToPreviousBlock={onPrevBlock}
