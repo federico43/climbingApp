@@ -5,7 +5,7 @@ export type PaperMode = "light" | "dark"
 
 const light = {
   mode: "light" as PaperMode,
-  paper: "#ECE7DE",
+  paper: "#F2F1F0",
   paperGlow: null as string | null, // dark mode only: radial glow at the top
   ink: "#121014",
   mint: "#8AD6A2",
@@ -17,11 +17,11 @@ const light = {
   textMuted: "#3D3644",
   label: "#4A3F55",
   hairline: "rgba(18,16,20,0.12)",
-  card: "rgba(247,244,238,0.84)",
+  card: "rgba(250,250,252,0.84)",
   cardBorder: "rgba(255,255,255,0.75)",
   iconCircle: "#121014",
-  tabBar: "rgba(236,231,222,0.94)",
-  grainOpacity: 0.09,
+  tabBar: "rgba(242,241,240,0.94)",
+  grainOpacity: 0.045,
   meltOpacity: 1,
   // Component-level derived colours
   ghostBorder: "rgba(18,16,20,0.35)",
@@ -57,7 +57,7 @@ const dark: PaperTheme = {
   cardBorder: "rgba(255,255,255,0.09)",
   iconCircle: "#1D3527",
   tabBar: "rgba(14,12,18,0.92)",
-  grainOpacity: 0.06,
+  grainOpacity: 0.03,
   meltOpacity: 0.85,
   ghostBorder: "rgba(255,255,255,0.30)",
   inputFill: "rgba(0,0,0,0.35)",
