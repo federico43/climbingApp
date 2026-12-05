@@ -11,7 +11,7 @@ import { useRouter } from "expo-router"
 
 const AVATAR = 48
 
-export function HomeHeader({ day, weekLabel, initial }: { day: string; weekLabel: string | null; initial: string }) {
+export function HomeHeader({ day, weekLabel, initial, inert }: { day: string; weekLabel: string | null; initial: string; inert?: boolean }) {
   const t = usePaper()
   const router = useRouter()
   const { width } = useWindowDimensions()
@@ -42,6 +42,8 @@ export function HomeHeader({ day, weekLabel, initial }: { day: string; weekLabel
       ) : null}
       <View style={{ flex: 1 }} />
       <Pressable
+        // inert: the coach's view of an athlete's home, nothing to open.
+        disabled={inert}
         onPress={() => router.push("/(tabs)/(buttonTabs)/settings" as any)}
         accessibilityRole="button"
         accessibilityLabel="Settings"

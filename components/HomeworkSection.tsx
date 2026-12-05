@@ -210,6 +210,44 @@ function statusChip(hw: ProtocolRow, status: HomeworkStatus, today: string): str
   }
 }
 
+// Read-only homework rows for the coach's view of an athlete's home: the same
+// look as the athlete's compact rows, nothing to tap, and none of the side
+// effects (reminders, the "You've got homework" prompt) that run on the
+// athlete's phone.
+export function HomeworkPreview({ homework, sessions }: { homework: ProtocolRow[]; sessions: SessionRow[] }) {
+  const t = usePaper()
+  const today = localDateStr(new Date())
+  const items = homework
+    .map((hw) => ({ hw, status: homeworkStatus(hw, sessions, today) }))
+    .filter(({ hw, status }) => status.state !== "done"
+      && (status.state !== "overdue" || today <= addDays(dueByOf(hw), OVERDUE_SHOWN_DAYS)))
+    .sort((a, b) => dueByOf(a.hw).localeCompare(dueByOf(b.hw)))
+  if (items.length === 0) return null
+  return (
+    <View style={{ gap: 14 }}>
+      {items.map(({ hw, status }) => (
+        <View key={hw.$id}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8, gap: 10 }}>
+            <Mono color={t.pink} size={11}>Homework</Mono>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1 }}>
+              <Ionicons name="time-outline" size={14} color={t.pink} />
+              <Mono color={t.pink} size={11} numberOfLines={1}>{statusChip(hw, status, today)}</Mono>
+            </View>
+          </View>
+          <View style={{ borderWidth: 1.5, borderColor: hexAlpha(t.pink, 0.7), borderRadius: 22, backgroundColor: t.card, flexDirection: "row", alignItems: "center", gap: 14, padding: 16 }}>
+            <Ionicons name="school-outline" size={26} color={t.pink} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: font.bold, fontSize: 21, color: t.ink }} numberOfLines={2}>{hw.name}</Text>
+              <Text style={{ fontFamily: font.body, fontSize: 15, color: t.textMuted, marginTop: 1 }}>{extraSessionOf(hw) ? "On your own" : "From your coach"}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={t.ink} />
+          </View>
+        </View>
+      ))}
+    </View>
+  )
+}
+
 function CompactHomework({ hw, status, today, onPick, onDecline, onStart }: {
   hw: ProtocolRow; status: HomeworkStatus; today: string
   onPick: () => void; onDecline: () => void; onStart: () => void
