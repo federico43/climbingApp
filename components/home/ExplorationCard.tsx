@@ -1,33 +1,24 @@
+import { ExplorationDetail, colourOf, shortDay } from "@/components/home/ExplorationDetail"
 import { Mono, usePaper } from "@/components/paper"
 import { hexAlpha } from "@/components/paper/Cards"
-import { BoulderLevelOptions, colourLabel } from "@/utils/boulderColours"
+import { colourLabel } from "@/utils/boulderColours"
 import { explorationDays, hardestTop, pointsDelta, wallsTopped, type ExplorationDay } from "@/utils/explorationStats"
 import { formatPoints, WALLS } from "@/utils/routeExploration"
 import type { SessionRow } from "@/services/BoulderGraphService"
-import { font, radius, space, type PaperTheme } from "@/theme/paper/tokens"
+import { font, radius, space } from "@/theme/paper/tokens"
 import { Ionicons } from "@expo/vector-icons"
-import { useMemo } from "react"
-import { Text, View } from "react-native"
+import { useMemo, useState } from "react"
+import { Pressable, Text, View } from "react-native"
 
 // Route exploration on the athlete's home. Federico picked option B of the
 // options board on 2026-12-05 (https://claude.ai/artifact/VHqo2shdeQXxmVTRL7JCzo):
 // one number (the last session's points) and how it moved, the points of each
 // session as plain bars with the latest in mint, and three facts about the
 // last session: tops, hardest colour, walls. One chart answers one question;
-// a colour here only ever means a route colour.
+// a colour here only ever means a route colour. "See colours and walls" opens
+// the colour pyramid and the walls grid (ExplorationDetail).
 
 const BAR_MAX = 96
-
-function colourOf(t: PaperTheme, colour: string): string {
-  const hex = BoulderLevelOptions.find((o) => o.value === colour)?.color ?? t.label
-  // A black route disappears on the dark paper.
-  return colour === "black" && t.mode === "dark" ? "#8A8A92" : hex
-}
-
-const shortDay = (day: string) => {
-  const [y, m, d] = day.split("-").map(Number)
-  return `${d} ${new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short" })}`
-}
 
 const ptsLabel = (n: number) => `${formatPoints(n)} pt${n === 1 ? "" : "s"}`
 
@@ -35,6 +26,7 @@ export function ExplorationCard({ sessions }: { sessions: SessionRow[] }) {
   const t = usePaper()
   const days = useMemo(() => explorationDays(sessions), [sessions])
   const last = days.length ? days[days.length - 1] : null
+  const [open, setOpen] = useState(false)
 
   return (
     <View style={{ backgroundColor: t.card, borderRadius: radius.card, borderWidth: 1, borderColor: t.cardBorder, padding: space.cardPad + 2 }}>
@@ -56,6 +48,26 @@ export function ExplorationCard({ sessions }: { sessions: SessionRow[] }) {
           <DeltaChip delta={pointsDelta(days)} />
           {days.length > 1 && <PointsBars days={days} />}
           <Facts day={last} />
+          <Pressable
+            onPress={() => setOpen(true)}
+            accessibilityRole="button"
+            style={({ pressed }) => ({
+              marginTop: 16,
+              height: 44,
+              paddingHorizontal: 14,
+              borderRadius: radius.input,
+              borderWidth: 1.5,
+              borderColor: t.ghostBorder,
+              backgroundColor: pressed ? t.inputFill : "transparent",
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+            })}
+          >
+            <Text style={{ fontFamily: font.bold, fontSize: 15, color: t.ink }}>See colours and walls</Text>
+            <Ionicons name="chevron-forward" size={18} color={t.ink} />
+          </Pressable>
+          <ExplorationDetail days={days} visible={open} onClose={() => setOpen(false)} />
         </>
       )}
     </View>
