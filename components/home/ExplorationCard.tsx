@@ -1,6 +1,6 @@
 import { Mono, usePaper } from "@/components/paper"
 import { hexAlpha } from "@/components/paper/Cards"
-import { BoulderLevelOptions, colourLabel } from "@/utils/boulderColours"
+import { BoulderLevelOptions, colourIndex, colourLabel } from "@/utils/boulderColours"
 import { avgTries, explorationDays, segmentsOf, topsDelta, type ExplorationDay } from "@/utils/explorationStats"
 import { wallLabel, WALLS } from "@/utils/routeExploration"
 import type { SessionRow } from "@/services/BoulderGraphService"
@@ -35,7 +35,6 @@ export function ExplorationCard({ sessions }: { sessions: SessionRow[] }) {
   const [by, setBy] = useState<"colour" | "wall">("colour")
   const days = useMemo(() => explorationDays(sessions), [sessions])
   const delta = topsDelta(days)
-  const last = days[days.length - 1]
   const peak = Math.max(1, ...days.map((d) => d.tops))
   const wallColours = WALL_COLOUR(t)
   const keyColour = (key: string) => (by === "colour" ? colourOf(t, key) : wallColours[key] ?? t.label)
@@ -43,14 +42,20 @@ export function ExplorationCard({ sessions }: { sessions: SessionRow[] }) {
   return (
     <View style={{ backgroundColor: t.card, borderRadius: radius.card, borderWidth: 1, borderColor: t.cardBorder, padding: space.cardPad + 2 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <Mono color={t.label}>Route exploration · tops</Mono>
+        <Mono color={t.label}>Route exploration</Mono>
         {delta != null && delta !== 0 && (
           <View style={{ backgroundColor: hexAlpha(t.mint, t.mode === "dark" ? 0.25 : 0.45), borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, flexDirection: "row", alignItems: "center", gap: 4 }}>
             <Ionicons name={delta > 0 ? "caret-up" : "caret-down"} size={11} color={t.mintText} />
-            <Mono color={t.mintText} size={12}>{String(Math.abs(delta))}</Mono>
+            <Mono color={t.mintText} size={11}>{`${Math.abs(delta)} vs last time`}</Mono>
           </View>
         )}
       </View>
+
+      {days.length > 0 && (
+        <Text style={{ fontFamily: font.bodyBold, fontSize: 15, color: t.ink, marginTop: 8, lineHeight: 20 }}>
+          Routes you sent in each session
+        </Text>
+      )}
 
       {days.length === 0 ? (
         <Text style={{ fontFamily: font.bodyBold, fontSize: 15, color: t.textMuted, marginTop: 14, lineHeight: 21 }}>
@@ -80,7 +85,7 @@ export function ExplorationCard({ sessions }: { sessions: SessionRow[] }) {
           </View>
 
           <View style={{ height: 1, backgroundColor: t.hairline, marginTop: 14, marginBottom: 12 }} />
-          <Legend day={last} by={by} colourFor={keyColour} />
+          <Legend days={days} by={by} colourFor={keyColour} />
         </>
       )}
     </View>
@@ -106,17 +111,35 @@ function Bar({ day, by, peak, latest, colourFor }: { day: ExplorationDay; by: "c
   )
 }
 
-// Under the chart, for the newest session: per colour, the average goes a
-// top took ("Blue 1.5 tries") or "no tops yet"; per wall, its tops.
-function Legend({ day, by, colourFor }: { day: ExplorationDay; by: "colour" | "wall"; colourFor: (key: string) => string }) {
+// Under the chart: every colour (or wall) that shows up in the bars, so each
+// bar can be read. Per colour, the average goes a top took over these
+// sessions ("Blue 1.5 tries"); per wall, its tops over these sessions.
+function Legend({ days, by, colourFor }: { days: ExplorationDay[]; by: "colour" | "wall"; colourFor: (key: string) => string }) {
   const t = usePaper()
-  const items: { key: string; name: string; note: string }[] =
-    by === "colour"
-      ? day.triedColours.map((c) => {
-          const tr = day.triesByColour[c]
-          return { key: c, name: colourLabel(c), note: tr ? `${avgTries(tr)} ${avgTries(tr) === "1" ? "try" : "tries"}` : "no tops yet" }
-        })
-      : WALLS.filter((w) => day.byWall[w.key] != null).map((w) => ({ key: w.key, name: wallLabel(w.key), note: `${day.byWall[w.key]} top${day.byWall[w.key] === 1 ? "" : "s"}` }))
+  let items: { key: string; name: string; note: string }[]
+  if (by === "colour") {
+    const tries = new Map<string, { sent: number; goes: number }>()
+    for (const d of days) {
+      for (const [c, tr] of Object.entries(d.triesByColour)) {
+        const acc = tries.get(c) ?? { sent: 0, goes: 0 }
+        acc.sent += tr.sent
+        acc.goes += tr.goes
+        tries.set(c, acc)
+      }
+    }
+    items = [...tries.entries()]
+      .sort((a, b) => colourIndex(a[0]) - colourIndex(b[0]))
+      .map(([c, tr]) => {
+        const avg = avgTries(tr)
+        return { key: c, name: colourLabel(c), note: `${avg} ${avg === "1" ? "try" : "tries"}` }
+      })
+  } else {
+    const tops = new Map<string, number>()
+    for (const d of days) for (const [w, n] of Object.entries(d.byWall)) tops.set(w, (tops.get(w) ?? 0) + n)
+    items = [...WALLS.map((w) => w.key as string), ...[...tops.keys()].filter((k) => !WALLS.some((w) => w.key === k))]
+      .filter((k) => tops.has(k))
+      .map((k) => ({ key: k, name: wallLabel(k), note: `${tops.get(k)} top${tops.get(k) === 1 ? "" : "s"}` }))
+  }
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 16, rowGap: 8 }}>
       {items.map((it) => (
