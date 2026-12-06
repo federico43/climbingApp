@@ -3,7 +3,7 @@ import type { BlockRow, ExerciseRow, SessionRow } from "@/services/BoulderGraphS
 import { suggestWarmup, warmupCandidates, warmupPillarFor, warmupUsage, type WarmupPick } from "@/utils/progression/constraintWarmup"
 import { INTERVALS_RULES } from "@/utils/progression/profiles"
 import { EXPLORATION_BREATHING_MIN, EXPLORATION_DEFAULT_DESCRIPTION, EXPLORATION_PART_MIN, EXPLORATION_WARMUP_MIN, explorationStartColour } from "@/utils/routeExploration"
-import { EXPLORATION_BLOCK, MAIN_BLOCK_COPIES, MAIN_COMPANION_BLOCK, mainBlockRun, TEST_BLOCK, WARMUP_INTERVALS_BLOCK, type LibraryBlockRef, type PlanShape, type WorkoutSpec } from "@/utils/planRotation"
+import { EXPLORATION_BLOCK, MAIN_BLOCK_COPIES, MAIN_BLOCKS, MAIN_COMPANION_BLOCK, mainBlockRun, TEST_BLOCK, WARMUP_INTERVALS_BLOCK, type LibraryBlockRef, type PlanShape, type WorkoutSpec } from "@/utils/planRotation"
 import { buildScBlocks, type ScBlockDraft } from "@/utils/scPlanBuilder"
 import { benchmarkBlockDraft, benchmarkComparison } from "@/utils/benchmark"
 import type { SavedPullupTest } from "@/utils/pullupAssessment"
@@ -169,6 +169,59 @@ export function buildPlanWorkout(
   if (companion) libraryBlock(companion, mainBlockRun(companion).copies, blocks, mainBlockRun(companion).timeLimit)
 
   return { blocks, homework, warnings }
+}
+
+// ─── Swaps in the builder (Edit details) ────────────────────────────────────
+// The plan card's focus and ⇄ Swaps also work once the workout is open in
+// the builder (coach 2026-12-06): only the changed part's blocks are
+// replaced, so the coach's edits to the rest stay. A plan workout's parts,
+// from its blocks:
+export type PlanPart = "sc" | "warmup" | "main"
+
+type PartBlock = { type: string; blockName?: string; kind?: string }
+
+const isLibraryRef = (b: PartBlock, ref: LibraryBlockRef) => b.type === ref.type && !!b.blockName && sameName(b.blockName, ref.name)
+const MAIN_PART_REFS: LibraryBlockRef[] = [
+  ...Object.values(MAIN_BLOCKS).flat(),
+  ...Object.values(MAIN_COMPANION_BLOCK).filter((r): r is LibraryBlockRef => !!r),
+]
+
+export function planPartOf(b: PartBlock): PlanPart | null {
+  if (b.type === "strength_conditioning") return "sc"
+  if (b.type === "constraint_warmup" || b.type === "route_exploration") return "warmup"
+  if (b.type === "intervals" && (b.kind === "warmup" || isLibraryRef(b, WARMUP_INTERVALS_BLOCK))) return "warmup"
+  if (MAIN_PART_REFS.some((ref) => isLibraryRef(b, ref))) return "main"
+  return null
+}
+
+// `current` with each of `parts` replaced by that part's blocks in
+// `generated` (the workout rebuilt with the changed spec), where the old ones
+// were. Where there were none: route exploration first, other warm-ups before
+// the main block, S&C at the start (after the exploration), main at the end.
+export function replacePlanParts<T extends PartBlock>(current: T[], generated: T[], parts: PlanPart[]): T[] {
+  let out = [...current]
+  for (const part of parts) {
+    const fresh = generated.filter((b) => planPartOf(b) === part)
+    const first = out.findIndex((b) => planPartOf(b) === part)
+    const wasExploration = out.some((b) => b.type === "route_exploration")
+    out = out.filter((b) => planPartOf(b) !== part)
+    const isExploration = fresh.some((b) => b.type === "route_exploration")
+    let at: number
+    if (part === "warmup" && (isExploration || wasExploration || first < 0)) {
+      // Exploration goes before everything; the other warm-ups after S&C.
+      const main = out.findIndex((b) => planPartOf(b) === "main")
+      at = isExploration ? 0 : main >= 0 ? main : out.length
+    } else if (first >= 0) {
+      at = first
+    } else if (part === "sc") {
+      at = out.findIndex((b) => b.type !== "route_exploration")
+      if (at < 0) at = out.length
+    } else {
+      at = out.length
+    }
+    out.splice(at, 0, ...fresh)
+  }
+  return out
 }
 
 // What the coach's Plan card lists under the next workout's lines: each S&C
