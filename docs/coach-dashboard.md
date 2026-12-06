@@ -185,6 +185,14 @@ Edit / Start a plan / Start a new plan (`TrainingPlanModal`), the
 (`donePlanWorkouts`, `doneThisWeek` from `utils/planProgress.ts` — the same
 numbers the athlete sees).
 
+Focus and swaps (2026-12-06): a **Focus** row on the next workout picks its
+main type (Strength / Power endurance / Power) for that workout only; the
+main block and S&C focus follow it (`specWithType` in
+`utils/planRotation.ts`), the rest of the rotation doesn't change. The same
+Focus row and ⇄ Swaps show in **Edit details** ("From the plan" panel);
+there a change rebuilds only that part of the workout
+(`replacePlanParts` in `utils/planWorkout.ts`), so other edits stay.
+
 Data: `getActiveTrainingPlan(athleteId)`, `listPlanWorkouts(planId)`,
 `getSessionsByUserId(athleteId)` (full history: needed by Edit details / Create and by
 `donePlanWorkouts`'s block-id matching of older sessions).

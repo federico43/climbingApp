@@ -12,14 +12,14 @@ import { MOVEMENT_TYPE_LABEL } from "@/utils/movementTypes"
 import { donePlanWorkouts, doneThisWeek } from "@/utils/planProgress"
 import { pauseOn } from "@/utils/planPauses"
 import {
-  alternateMainBlock, canRotate, isConditioningOnly, localDateStr, MAIN_BLOCK_COPIES, MAIN_COMPANION_BLOCK, mainBlockRun, mainTypeLabel, nextPlanIndex, planIsOver, planWeek, workoutSpec,
+  alternateMainBlock, canRotate, isConditioningOnly, localDateStr, MAIN_BLOCK_COPIES, MAIN_COMPANION_BLOCK, MAIN_CYCLE, mainBlockRun, mainTypeLabel, nextPlanIndex, planIsOver, planWeek, specWithType, workoutSpec,
   PLAN_FOCUS_LABEL, PLAN_WEEKS, PLAN_WORKOUTS, WORKOUTS_PER_WEEK,
-  type BuiltPlanWorkout, type PlanShape, type WorkoutSpec,
+  type BuiltPlanWorkout, type MainType, type PlanShape, type WorkoutSpec,
 } from "@/utils/planRotation"
 import { defaultDueBy, homeworkName, shortDay } from "@/utils/homework"
 import { benchmarkComparison, benchmarkTryLabel } from "@/utils/benchmark"
-import { parsePullupTest } from "@/utils/pullupAssessment"
-import { buildPlanWorkout, withUpcomingWorkouts, workoutPreview, type PlanWorkout } from "@/utils/planWorkout"
+import { parsePullupTest, type SavedPullupTest } from "@/utils/pullupAssessment"
+import { buildPlanWorkout, planPartOf, replacePlanParts, withUpcomingWorkouts, workoutPreview, type PlanPart, type PlanWorkout } from "@/utils/planWorkout"
 import { FOCUS_LABEL, FOCUSES, type Focus } from "@/utils/scProgression"
 import {
   AppUser,
@@ -42,10 +42,20 @@ import { useEffect, useState } from "react"
 import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native"
 import { freshReads } from "@/utils/readCache"
 
-// What the coach can ⇄ Swap on the next workout, and which workout it's for.
-type GeneratedWorkout = PlanWorkout & { name: string; slot: { planId: string; planIndex: number } }
+// What Edit details / Create generate from: fresh reads of both libraries,
+// the athlete's sessions (with built, undone workouts) and pull-up test.
+type GenerationData = { blocks: BlockRow[]; exercises: ExerciseRow[]; sessions: SessionRow[]; pullup: SavedPullupTest | null }
+type GeneratedWorkout = PlanWorkout & { name: string; slot: { planId: string; planIndex: number }; data: GenerationData }
 
-type SpecSwaps = { index: number } & Partial<Pick<WorkoutSpec, "mainBlock" | "warmup" | "scFocus">>
+// What the coach can change on the next workout (its focus, and a ⇄ Swap on
+// each line), and which workout it's for.
+type SpecChange = Partial<Pick<WorkoutSpec, "mainType" | "mainBlock" | "warmup" | "scFocus">>
+type SpecSwaps = { index: number } & SpecChange
+// A change from the card or from the builder; the parts of the workout it
+// rebuilds there.
+type OnChange = (change: SpecChange, parts: PlanPart[]) => void
+// What the builder lets the plan's panel change (Edit details).
+type BuilderEdit = { setBlocks: (f: (prev: Block[]) => Block[]) => void; setName: (f: (prev: string) => string) => void }
 
 // S&C focus swap: Max force → Hypertrophy → Explosiveness → Max force.
 // The coach's manual swap only cycles through the focuses the plan has on.
@@ -98,7 +108,7 @@ export function PlanCard({
   // The plan workout Create just saved, for the "sent" line.
   const [created, setCreated] = useState<number | null>(null)
   const [draftWorkout, setDraftWorkout] = useState<{
-    name: string; blocks: Block[]; homeworkIds: string[]; plan: { planId: string; planIndex: number }
+    name: string; blocks: Block[]; homeworkIds: string[]; plan: { planId: string; planIndex: number }; data: GenerationData
   } | null>(null)
   // The coach's ⇄ Swaps on the next workout (S&C focus, warm-up, main
   // block), for that workout only — dropped once the card moves on.
@@ -163,11 +173,45 @@ export function PlanCard({
     ])
     onSessions(fresh)
     onPlanWorkouts(built)
+    const data: GenerationData = {
+      blocks: blockRows, exercises: exerciseRows, sessions: withUpcomingWorkouts(fresh, built), pullup: parsePullupTest(((me ?? athlete) as any).pullupTest),
+    }
     return {
-      // Conditioning plans: named after the day's S&C focus (swaps included).
-      name: `Workout ${nextSpec.index} · ${conditioning && nextSpec.scFocus ? FOCUS_LABEL[nextSpec.scFocus] : mainTypeLabel(nextSpec.mainType)}`,
+      name: workoutName(nextSpec),
       slot: { planId: plan.$id, planIndex: nextSpec.index },
-      ...buildPlanWorkout(planShape, nextSpec, blockRows, exerciseRows, withUpcomingWorkouts(fresh, built), flashLevel, parsePullupTest(((me ?? athlete) as any).pullupTest)),
+      data,
+      ...buildPlanWorkout(planShape, nextSpec, data.blocks, data.exercises, data.sessions, flashLevel, data.pullup),
+    }
+  }
+
+  // Conditioning plans: named after the day's S&C focus (swaps included).
+  function workoutName(spec: WorkoutSpec) {
+    return `Workout ${spec.index} · ${conditioning && spec.scFocus ? FOCUS_LABEL[spec.scFocus] : mainTypeLabel(spec.mainType)}`
+  }
+
+  // A change on the card: the next workout's spec, for this workout only.
+  const changeOnCard: OnChange = (change) => swap(change)
+
+  // The same change inside Edit details: the card follows it, and the
+  // builder's workout gets only the changed parts rebuilt (from the data it
+  // was opened with) — the coach's edits to the rest stay. A name still as
+  // generated follows a new focus.
+  function changeInBuilder(edit: BuilderEdit): OnChange {
+    return (change, parts) => {
+      if (!planShape || !nextSpec || !draftWorkout) return
+      const spec: WorkoutSpec = { ...nextSpec, ...change }
+      swap(change)
+      const { data } = draftWorkout
+      const rebuilt = buildPlanWorkout(planShape, spec, data.blocks, data.exercises, data.sessions, flashLevel, data.pullup)
+      const fresh = injectLocalIds(rebuilt.blocks)
+      edit.setBlocks((prev) => replacePlanParts(prev, fresh, parts))
+      const before = workoutName(nextSpec)
+      const after = workoutName(spec)
+      if (before !== after) edit.setName((prev) => (prev.trim() === before ? after : prev))
+      // A part that couldn't be built (a library block missing): say why.
+      if (rebuilt.warnings.length > 0 && parts.some((p) => !fresh.some((b) => planPartOf(b) === p))) {
+        Alert.alert("Check this workout", rebuilt.warnings.join("\n\n"))
+      }
     }
   }
 
@@ -181,6 +225,7 @@ export function PlanCard({
       blocks: withIds,
       homeworkIds: withIds.slice(0, next.homework.length).map((b) => b.id),
       plan: next.slot,
+      data: next.data,
     })
   }
 
@@ -358,8 +403,17 @@ export function PlanCard({
   }
   const companion = nextSpec ? MAIN_COMPANION_BLOCK[nextSpec.mainType] : undefined
 
-  const nextRows = (t: Look) => plan && nextSpec && (
+  const nextRows = (t: Look, change: OnChange) => plan && nextSpec && rotationSpec && (
     <>
+      {/* The workout's focus (its main type), climbing plans only: a
+          conditioning plan's focus is its S&C line's. */}
+      {!conditioning && nextSpec.mainBlock && (
+        <FocusRow
+          value={nextSpec.mainType}
+          planned={rotationSpec.mainType}
+          onChange={(type) => change(specWithType(rotationSpec, type, plan, builtWorkouts), ["main", "sc"])}
+        />
+      )}
       {nextSpec.scFocus && (plan.scPatterns.length === 0 && plan.hasMobility
         ? <PickRow color={ADAPTATION_COLOR.conditioning} text="S&C · Mobility only" />
         : (
@@ -367,7 +421,7 @@ export function PlanCard({
             color={ADAPTATION_COLOR.conditioning}
             text={`S&C · ${FOCUS_LABEL[nextSpec.scFocus]}`}
             detail={P ? preview?.sc.flat().join(" · ") : undefined}
-            onSwap={() => swap({ scFocus: nextFocus(nextSpec.scFocus!, plan.scFocuses) })}
+            onSwap={() => change({ scFocus: nextFocus(nextSpec.scFocus!, plan.scFocuses) }, ["sc"])}
           />
         ))}
       {!P && nextSpec.scFocus && preview?.sc.map((names, i) => <ExerciseChips key={i} names={names} />)}
@@ -380,18 +434,18 @@ export function PlanCard({
               ? "First · Route exploration (new routes)"
               : "Warm-up · 1 on 1 off"}
           detail={P && nextSpec.warmup === "constraints" ? preview?.warmup.join(" · ") : undefined}
-          onSwap={() => swap({
+          onSwap={() => change({
             warmup: nextSpec.warmup !== "one_on_one_off"
               ? "one_on_one_off"
               : plan.focus === "fear_management" ? "exploration" : "constraints",
-          })}
+          }, ["warmup"])}
         />
         {!P && nextSpec.warmup === "constraints" && !!preview?.warmup.length && <ExerciseChips names={preview.warmup} />}
         {nextSpec.mainBlock && (
           <PickRow
             color={ADAPTATION_COLOR[nextSpec.mainType]}
             text={`${mainTypeLabel(nextSpec.mainType)} · ${nextSpec.mainBlock.name} ${runLabel(nextSpec.mainBlock)}${companion ? ` + ${companion.name} ${runLabel(companion, MAIN_BLOCK_COPIES)}` : ""}`}
-            onSwap={swapTo ? () => swap({ mainBlock: swapTo }) : undefined}
+            onSwap={swapTo ? () => change({ mainBlock: swapTo }, ["main"]) : undefined}
           />
         )}
       </>)}
@@ -439,6 +493,10 @@ export function PlanCard({
             initialHomeworkIds={draftWorkout.homeworkIds}
             plan={draftWorkout.plan}
             focusLabel={plan?.focus ? PLAN_FOCUS_LABEL[plan.focus] : null}
+            // The card's focus and ⇄ Swaps, while it's still the next workout.
+            planPanel={nextSpec?.index === draftWorkout.plan.planIndex ? (edit) => (
+              <BuilderPlanPanel>{nextRows(look, changeInBuilder(edit))}</BuilderPlanPanel>
+            ) : undefined}
             onSaved={() => {
               if (plan) listPlanWorkouts(plan.$id).then(onPlanWorkouts).catch(console.error)
               onHomeworkChanged()
@@ -493,8 +551,8 @@ export function PlanCard({
               <Text style={styles.planEyebrow}>Week {Math.max(1, planWeek(plan!.windowStart, today, plan!.pauses))} of {PLAN_WEEKS}</Text>
             </View>
             {nextStatus(look)}
-            <View style={styles.nextRows}>{nextRows(look)}</View>
-            <Text style={card.sub}>Swap only changes this workout. Create sends it to {athlete.username || "the athlete"} as it is.</Text>
+            <View style={styles.nextRows}>{nextRows(look, changeOnCard)}</View>
+            <Text style={card.sub}>Focus and Swap only change this workout. Create sends it to {athlete.username || "the athlete"} as it is.</Text>
             {nextActions(look)}
           </View>
         )}
@@ -517,7 +575,7 @@ export function PlanCard({
           <Text style={styles.nextTitle}>
             Next: workout {nextSpec.index} · week {Math.max(1, planWeek(plan!.windowStart, today, plan!.pauses))}
           </Text>
-          {nextRows(look)}
+          {nextRows(look, changeOnCard)}
           {nextActions(look)}
         </View>
       )}
@@ -599,6 +657,55 @@ function PickRow({ color, text, detail, onSwap }: { color: string; text: string;
   )
 }
 
+// The workout's focus: Strength / Power endurance / Power, the current one
+// filled. Picking another changes this workout only (coach 2026-12-06).
+function FocusRow({ value, planned, onChange }: { value: MainType; planned: MainType; onChange: (type: MainType) => void }) {
+  const styles = useSheet(stylesSheet)
+  const card = useSheet(cardSheet)
+  const P = usePaperScope()
+  return (
+    <View style={P ? styles.nextRow : styles.pickRow}>
+      <View style={{ flexGrow: 1, flexShrink: 1, gap: 3 }}>
+        <Text style={P ? styles.nextRowLabel : styles.pickText}>Focus</Text>
+        {value !== planned && <Text style={card.sub}>The plan had {PLAN_FOCUS_LABEL[planned]} here.</Text>}
+      </View>
+      <View style={styles.focusPills}>
+        {MAIN_CYCLE.map((type) => {
+          const on = type === value
+          return (
+            <Pressable
+              key={type}
+              onPress={on ? undefined : () => onChange(type)}
+              hitSlop={4}
+              style={[styles.focusPill, on && styles.focusPillOn]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              accessibilityLabel={`Focus: ${PLAN_FOCUS_LABEL[type]}`}
+            >
+              <Text style={[styles.focusPillText, on && styles.focusPillTextOn]}>{PLAN_FOCUS_LABEL[type]}</Text>
+            </Pressable>
+          )
+        })}
+      </View>
+    </View>
+  )
+}
+
+// The plan's lines inside Edit details: Focus and ⇄ Swap rebuild only that
+// part of the workout there, so the coach's other edits stay.
+function BuilderPlanPanel({ children }: { children: React.ReactNode }) {
+  const styles = useSheet(stylesSheet)
+  const card = useSheet(cardSheet)
+  const P = usePaperScope()
+  return (
+    <View style={styles.builderPanel}>
+      <Text style={[card.title, P && { color: P.mintText }]}>From the plan</Text>
+      <View style={styles.nextRows}>{children}</View>
+      <Text style={card.sub}>Focus and Swap rebuild only that part. Your other changes stay.</Text>
+    </View>
+  )
+}
+
 // One block's exercises, together, under its line.
 function ExerciseChips({ names }: { names: string[] }) {
   const styles = useSheet(stylesSheet)
@@ -630,6 +737,16 @@ const stylesSheet = paperSheet((C, P) => StyleSheet.create({
   nextRowTitle: { fontSize: 16, fontWeight: "800", color: C.textPrimary },
   swapBtn: P ? { borderWidth: 1.5, borderColor: P.ink, borderRadius: 999, paddingHorizontal: 12, minHeight: 34, justifyContent: "center" } : {},
   swapText: { fontSize: 13, fontWeight: "800", color: C.textPrimary },
+  focusPills: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 6, flexShrink: 1 },
+  focusPill: P
+    ? { borderWidth: 1.5, borderColor: P.ink, borderRadius: 999, paddingHorizontal: 12, minHeight: 34, justifyContent: "center" }
+    : { backgroundColor: C.surface, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  focusPillOn: P ? { backgroundColor: P.ink } : { backgroundColor: C.green },
+  focusPillText: { fontSize: 13, fontWeight: "800", color: C.textPrimary },
+  focusPillTextOn: P ? { color: P.paper } : { color: C.bg },
+  builderPanel: P
+    ? { borderWidth: 2, borderColor: P.ink, borderRadius: 28, padding: 18, gap: 8, marginTop: 14, backgroundColor: P.mode === "light" ? "#FBF9F5" : P.card }
+    : { backgroundColor: C.surfaceHigh, borderRadius: 12, padding: 12, gap: 8, marginBottom: 8 },
   bigStats: { flexDirection: "row", gap: 16, flexWrap: "wrap" },
   bigStat: { flex: 1, minWidth: 110, gap: 4 },
   bigStatLabel: { fontSize: 10.5, fontWeight: "600", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 1.3 },
