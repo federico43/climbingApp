@@ -3,7 +3,7 @@
 // workouts (from their blocks) and upcoming ones (from the rotation).
 
 import { EXPLORATION_PART_MIN } from "@/utils/routeExploration"
-import { isBenchmarkBlock } from "@/utils/benchmark"
+import { benchmarkBlockDraft, isBenchmarkBlock } from "@/utils/benchmark"
 import type { BlockRow } from "@/services/BoulderGraphService"
 import { type Adaptation, resolveAdaptation } from "@/utils/adaptations"
 import { findLibraryBlock, techniqueModuleDraft } from "@/utils/planWorkout"
@@ -202,7 +202,8 @@ function summarizeGroup(key: PhaseKey, blocks: any[], minutes: number): PhaseSum
     }
   }
   if (key === "test") {
-    return { ...base, adaptation: "test", title: first.blockName || "Test", detail: first.timeLimit ? `${first.timeLimit} min` : "" }
+    const detail = first.timeLimit ? `${first.timeLimit} min` : first.targetAttempts ? plural(first.targetAttempts, "attempt") : ""
+    return { ...base, adaptation: "test", title: first.blockName || "Test", detail }
   }
   const names = [...new Set(blocks.map((b) => b.blockName || "Block"))]
   const times = (n: string) => {
@@ -299,7 +300,6 @@ export function summarizeSpec(
     })
   }
 
-  // The Density test isn't in the workout — it's homework (§8).
   if (spec.warmup === "constraints" && plan.focus) {
     const one = { type: "constraint_warmup", blockName: "", targetAttempts: 3 }
     phases.push({
@@ -320,6 +320,12 @@ export function summarizeSpec(
 
   // Conditioning plans: S&C only.
   if (!spec.mainBlock) return { phases, minutes: phases.reduce((t, p) => t + p.minutes, 0) }
+  // Test days: the Benchmark sequence after the warm-up (Federico
+  // 2026-12-07). The Density test isn't in the workout — it's homework (§8).
+  if (spec.withTest) {
+    const bench = benchmarkBlockDraft(null)
+    phases.push(summarizeGroup("test", [bench], toMinutes(estimateBlockSeconds(bench, history))))
+  }
   const main = fromLibrary(spec.mainBlock)
   const run = mainBlockRun(spec.mainBlock)
   const mainBlocks = Array.from({ length: run.copies }, () => ({

@@ -1,9 +1,10 @@
 // The plan's Benchmark (coach 2026-11-11): a spray-wall sequence the athlete
 // picks on the plan's first test day and tries again on its last one, to
-// see how the block went. It goes out as homework next to the Density test
-// on the plan's test days (workoutSpec.withTest): workout 1 and the first
-// workout built in the last week. The retry is pinned to the sequence of
-// the first try, so the athlete goes straight to it.
+// see how the block went. It goes in the workout on the plan's test days
+// (workoutSpec.withTest: workout 1 and the first workout built in the last
+// week), after the warm-up (Federico 2026-12-07; before, it went out as
+// homework next to the Density test). The retry is pinned to the sequence
+// of the first try, so the athlete goes straight to it.
 // It runs like the other spray blocks (utils/sprayBlocks.ts, SprayBlock):
 // a number of attempts, Top / Fell, rest between.
 // Pure — no fetching or UI.
@@ -99,7 +100,7 @@ export function benchmarkTryLabel(t: BenchmarkTry): string {
 }
 
 // Whether a set of homework blocks is the plan's test day (Density test +
-// Benchmark). Used for its name.
+// Benchmark, as built before 2026-12-07). Used for its name.
 export function isBenchmark(blocks: { type?: string; blockName?: string }[]): boolean {
   return blocks.some((b) => isBenchmarkBlock(b)) &&
     blocks.every((b) => isBenchmarkBlock(b) || (b.type === "exploration_session" && sameName(b.blockName, "Density test")))

@@ -48,9 +48,11 @@ const library: any[] = [
 ]
 const types = (w: { blocks: any[] }) => w.blocks.map((b) => b.type)
 
+// (workout 1 is a test day: the Benchmark goes after the module, before the main block)
 let w = buildPlanWorkout(withModule, workoutSpec(withModule, 1, [], start), library, [], [], "green")
 assert.deepEqual(w.warnings, [])
-assert.deepEqual(types(w), ["technique_module", "project_bouldering", "project_bouldering"])
+assert.deepEqual(types(w), ["technique_module", "sequence", "project_bouldering", "project_bouldering"])
+assert.equal((w.blocks[1] as any).blockName, "Benchmark")
 assert.deepEqual(w.blocks[0], {
   type: "technique_module", blockName: "Footwork module", description: FOOTWORK.goal,
   moduleId: "footwork", timeLimit: 20, adaptation: "technique",
@@ -60,7 +62,7 @@ w = buildPlanWorkout(withModule, workoutSpec(withModule, 2, [], start), library,
 assert.deepEqual(types(w), ["intervals", "four_by_four", "four_by_four"])
 // no module → the 3 constraints, as before
 w = buildPlanWorkout(base, workoutSpec(base, 1, [], start), library, [], [], "green")
-assert.deepEqual(types(w), ["constraint_warmup", "constraint_warmup", "constraint_warmup", "project_bouldering", "project_bouldering"])
+assert.deepEqual(types(w), ["constraint_warmup", "constraint_warmup", "constraint_warmup", "sequence", "project_bouldering", "project_bouldering"])
 // a "module" warm-up on a plan without one falls back to the constraints, with a warning
 w = buildPlanWorkout(base, { ...workoutSpec(base, 1, [], start), warmup: "module" }, library, [], [], "green")
 assert.equal(types(w).filter((t) => t === "constraint_warmup").length, 3)
@@ -70,7 +72,8 @@ assert.equal(w.warnings.length, 1)
 const empty = new Map<string, number[]>()
 const spec1 = workoutSpec(withModule, 1, [], start)
 const up = summarizeSpec(spec1, withModule, library, empty)
-assert.deepEqual(up.phases.map((p) => [p.key, p.title, p.minutes]), [["warmup", "Footwork module", 20], ["main", "Project Bouldering ×2", 40]])
+assert.deepEqual(up.phases.map((p) => [p.key, p.title, p.minutes]), [["warmup", "Footwork module", 20], ["test", "Benchmark", 20], ["main", "Project Bouldering ×2", 40]])
+assert.equal(up.phases[1].detail, "5 attempts")
 assert.equal(up.phases[0].adaptation, "technique")
 const built = summarizeBlocks([techniqueModuleDraft(FOOTWORK), { type: "project_bouldering", blockName: "Project Bouldering", timeLimit: 20 }], empty)
 assert.deepEqual(built.phases.map((p) => [p.key, p.title]), [["warmup", "Footwork module"], ["main", "Project Bouldering"]])
