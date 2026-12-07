@@ -8,7 +8,7 @@ import { loadWeightUnit, saveWeightUnit, WeightUnit } from "@/utils/weightUnit"
 import { getSessions, getUsers, setBandCombos, setEdgeLiftMax, setHangMax, setPullupTest, type ExerciseRow as LibraryExercise, type SessionRow } from "@/services/BoulderGraphService"
 import { currentMax, EDGE_WARMUP, isEdgeLift, needsWarmup, warmupRamp, type WarmupSet } from "@/utils/edgeWarmup"
 import { forceLabel, ScaleCard, ScaleHold, ScaleHoldDone, type ScaleHoldResult } from "@/components/scale/ScaleViews"
-import { scaleSupported, useScale, useScaleSession } from "@/services/scale"
+import { scaleSupported, useScaleEnabled, useScaleSession } from "@/services/scale"
 import { bestTry, roundForce, type MaxTry } from "@/utils/scale/hold"
 import { loadCachedEdgeMax, saveCachedEdgeMax } from "@/utils/edgeMaxCache"
 import {
@@ -280,7 +280,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
   // choice is on the device; while it's on, the scale is looked for for the
   // whole block, so it's found by the time Edge Lifts come up.
   const scaleOffered = scaleSupported()
-  const scaleOn = useScale().enabled
+  const scaleOn = useScaleEnabled()
   const hasEdgeLift = block.exercises.some((ex) => ex.type !== "7/3s" && isEdgeLift(ex))
   useScaleSession(scaleOffered && scaleOn && hasEdgeLift && phase !== "review")
   // Band-assisted exercises (utils/bands.ts): the athlete's band per focus
@@ -2351,7 +2351,7 @@ function LoggedExerciseUI({
   // holds run on the scale's force instead of the plain timer, and what was
   // pulled is kept per side for the log.
   const scaleShown = !!scaleOffered && isTimed
-  const scaleEnabled = useScale().enabled
+  const scaleEnabled = useScaleEnabled()
   const onScale = scaleShown && scaleEnabled
   const toKg = (w: number) => (weightUnit === "kg" ? w : convertWeight(w, weightUnit, "kg"))
   const [forces, setForces] = useState<Partial<Record<Side, ScaleHoldResult>>>({})
@@ -3128,7 +3128,7 @@ function MaxTestUI({ exercise, scaleOffered, userId, currentMaxKg, weightUnit, o
   const secs = EDGE_WARMUP.testHoldSecs
   // On the portable scale: max pulls of the test's length; the best
   // average force becomes the max (utils/scale/hold.ts).
-  const scaleEnabled = useScale().enabled
+  const scaleEnabled = useScaleEnabled()
   const onScale = !!scaleOffered && scaleEnabled
   const [tries, setTries] = useState<MaxTry[]>([])
   const [pulling, setPulling] = useState(true)

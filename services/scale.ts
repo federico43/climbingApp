@@ -39,6 +39,7 @@ export interface ScaleSnapshot {
   demo: boolean
   deviceName: string | null
   rawHex: string | null   // the last packet, to check the format on a real scale
+  rate: number            // readings per second lately (what the scale and phone manage)
   error: string | null
 }
 
@@ -51,7 +52,7 @@ const SWITCH_MS = 5000
 const STOP_AFTER_MS = 15000
 
 let snap: ScaleSnapshot = {
-  enabled: false, status: "off", kg: null, at: 0, searchingSince: 0, demo: false, deviceName: null, rawHex: null, error: null,
+  enabled: false, status: "off", kg: null, at: 0, searchingSince: 0, demo: false, deviceName: null, rawHex: null, rate: 0, error: null,
 }
 const listeners = new Set<() => void>()
 const sampleListeners = new Set<(t: number, kg: number) => void>()
@@ -68,8 +69,16 @@ function subscribe(l: () => void) {
 }
 const getSnapshot = () => snap
 
+// Everything, re-rendering on every reading: only for the screens that show it.
 export function useScale(): ScaleSnapshot {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+}
+
+// Just whether the athlete uses the scale: re-renders only when that changes
+// (the workout screens around the scale mustn't re-render on every reading).
+const getEnabled = () => snap.enabled
+export function useScaleEnabled(): boolean {
+  return useSyncExternalStore(subscribe, getEnabled, getEnabled)
 }
 
 // Every reading as it comes (time ms, kg) — for a hold, which mustn't miss any.
@@ -128,11 +137,17 @@ export function zeroScale() {
   emit({ kg: 0 })
 }
 
+// When the last readings came, for the rate.
+const RATE_WINDOW_MS = 2000
+const recent: number[] = []
+
 function reading(raw: number, hex: string | null, name: string | null) {
   lastRaw = raw
   const now = Date.now()
+  recent.push(now)
+  while (recent.length && now - recent[0] > RATE_WINDOW_MS) recent.shift()
   const kg = Math.round((raw - zero) * 100) / 100
-  emit({ status: "ready", kg, at: now, rawHex: hex, deviceName: name ?? snap.deviceName, error: null })
+  emit({ status: "ready", kg, at: now, rawHex: hex, deviceName: name ?? snap.deviceName, rate: recent.length / (RATE_WINDOW_MS / 1000), error: null })
   sampleListeners.forEach((fn) => fn(now, kg))
 }
 
@@ -141,6 +156,10 @@ function reading(raw: number, hex: string | null, name: string | null) {
 let manager: any = null
 let stateSub: { remove: () => void } | null = null
 let scanning = false
+// Android quietly turns a scan running over 30 min into one that hears
+// almost nothing: start it afresh before that (a long S&C block).
+const RESCAN_MS = 20 * 60 * 1000
+let rescanTimer: ReturnType<typeof setTimeout> | null = null
 let lockedId: string | null = null
 let lockedAt = 0
 let deviceLoaded = false
@@ -179,6 +198,9 @@ function onAdvert(id: string, name: string | null, b64: string | null) {
 function startScan() {
   if (scanning || !manager) return
   scanning = true
+  if (Platform.OS === "android") {
+    rescanTimer = setTimeout(() => { rescanTimer = null; if (scanning) { stopScan(); startScan() } }, RESCAN_MS)
+  }
   if (snap.status !== "ready") emit({ status: "searching", searchingSince: Date.now() })
   manager.startDeviceScan(
     null,
@@ -202,6 +224,7 @@ function startScan() {
 }
 
 function stopScan() {
+  if (rescanTimer) { clearTimeout(rescanTimer); rescanTimer = null }
   if (!scanning) return
   scanning = false
   try { manager?.stopDeviceScan()?.catch?.(() => {}) } catch { /* already stopped */ }

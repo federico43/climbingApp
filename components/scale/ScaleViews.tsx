@@ -21,7 +21,7 @@ import { Ionicons } from "@expo/vector-icons"
 import { Audio } from "expo-av"
 import * as Haptics from "expo-haptics"
 import React, { useEffect, useRef, useState } from "react"
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native"
+import { ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from "react-native"
 
 // ─── First-time intro ───────────────────────────────────────────────────────
 
@@ -147,7 +147,7 @@ function ScaleStatusLine({ s, now, unit }: { s: ScaleSnapshot; now: number; unit
           <Text style={styles.cardTitle}>{s.demo ? "Demo scale ready" : "Scale ready"}</Text>
           <Text style={styles.liveKg}>{fmtKg(s.kg ?? 0, unit)} {unit}</Text>
         </Pressable>
-        {raw && <Text style={styles.raw}>{s.deviceName ?? "no name"} · {s.rawHex ?? "no packet"}</Text>}
+        {raw && <Text style={styles.raw}>{s.deviceName ?? "no name"} · {s.rate.toFixed(1)} readings/s · {s.rawHex ?? "no packet"}</Text>}
         <Text style={styles.cardText}>
           Pull on it to check the number moves. Not 0 with nothing on it? Tap Zero.
         </Text>
@@ -333,6 +333,8 @@ export function ScaleHold({ mode, unit, label, onDone, wayOut = true }: {
 
   const words = !live ? (s.at > 0 ? "Lost the scale: keep it on and close" : "Looking for your scale…")
     : paused ? "Paused"
+    // Still pulling from the last hold (the other side): it starts on a new pull.
+    : h.phase === "waiting" && !h.armed ? "Let go of the scale first, then pull"
     : mode.kind === "max"
       ? holding ? "Keep pulling, as hard as you can" : "Pull as hard as you can: the clock starts by itself"
       : holding
@@ -349,11 +351,7 @@ export function ScaleHold({ mode, unit, label, onDone, wayOut = true }: {
         {target != null && <Text style={styles.forceTarget}>target {fmtKg(target, unit)}</Text>}
         {mode.kind === "max" && h.peak > 0 && <Text style={styles.forceTarget}>peak {fmtKg(h.peak, unit)}</Text>}
       </View>
-      <View style={styles.gauge}>
-        {targetAt != null && <View style={[styles.gaugeZone, { left: `${targetAt * 95}%` }]} />}
-        <View style={[styles.gaugeFill, { width: `${fill * 100}%`, backgroundColor: zone === "on" ? C.green : C.textSecondary }]} />
-        {targetAt != null && <View style={[styles.gaugeMark, { left: `${targetAt * 100}%` }]} />}
-      </View>
+      <Gauge fill={fill} color={zone === "on" ? C.green : C.textSecondary} targetAt={targetAt} />
       <Text style={styles.words}>{words}</Text>
 
       <View style={styles.clockRow}>
@@ -392,6 +390,33 @@ export function ScaleHold({ mode, unit, label, onDone, wayOut = true }: {
           <Text style={styles.mutedLink}>Use weights instead</Text>
         </Pressable>
       )}
+    </View>
+  )
+}
+
+// The force bar. The scale sends a few readings a second; the bar glides
+// from one to the next (native driver) instead of jumping.
+const GLIDE_MS = 200
+
+function Gauge({ fill, color, targetAt }: { fill: number; color: string; targetAt: number | null }) {
+  const styles = useSheet(sheet)
+  const [width, setWidth] = useState(0)
+  const [anim] = useState(() => new Animated.Value(0))
+  useEffect(() => {
+    Animated.timing(anim, { toValue: fill, duration: GLIDE_MS, easing: Easing.out(Easing.quad), useNativeDriver: true }).start()
+  }, [anim, fill])
+  return (
+    <View style={styles.gauge} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+      {targetAt != null && <View style={[styles.gaugeZone, { left: `${targetAt * 95}%` }]} />}
+      {width > 0 && (
+        <Animated.View
+          style={[styles.gaugeFill, {
+            width, backgroundColor: color,
+            transform: [{ translateX: anim.interpolate({ inputRange: [0, 1], outputRange: [-width, 0] }) }],
+          }]}
+        />
+      )}
+      {targetAt != null && <View style={[styles.gaugeMark, { left: `${targetAt * 100}%` }]} />}
     </View>
   )
 }
