@@ -255,11 +255,19 @@ function resultLabel(module: TechniqueModule, r: ModuleResultData): string {
 }
 
 // The block in session history (coach and athlete): what was climbed, the
-// answer and what it led to. null when nothing was logged.
-export function moduleSessionSummary(module: TechniqueModule, attempts: { technique?: unknown }[]): {
-  head: string; routes: string[]; answer: string | null; result: string | null
+// answer and what it led to. null when nothing was logged. Each route keeps
+// the video id of its clip (filmed with the rule, for the coach to watch).
+export interface ModuleSummaryRoute { text: string; clip: string | null }
+
+export function moduleSessionSummary(module: TechniqueModule, attempts: { technique?: unknown; videoId?: unknown }[]): {
+  head: string; routes: ModuleSummaryRoute[]; answer: string | null; result: string | null
 } | null {
   const log = moduleSessionLog(attempts)
+  const clips = new Map<number, string>()
+  for (const a of attempts) {
+    const t = a?.technique as { kind?: unknown; route?: unknown } | undefined
+    if (t?.kind === "route" && typeof t.route === "number" && typeof a.videoId === "string" && a.videoId) clips.set(Math.round(t.route), a.videoId)
+  }
   const first = log.routes[0] ?? log.result
   if (!first && !log.answer) return null
   const parts = first
@@ -268,7 +276,10 @@ export function moduleSessionSummary(module: TechniqueModule, attempts: { techni
   const labels = log.answer?.chips.map((id) => module.reflection.chips.find((c) => c.id === id)?.label).filter(Boolean) ?? []
   return {
     head: parts.filter(Boolean).join(" · "),
-    routes: log.routes.map((r) => `Route ${r.route} · ${routeLine(module, r)}`),
+    routes: log.routes.map((r) => {
+      const clip = clips.get(r.route) ?? null
+      return { text: `Route ${r.route} · ${routeLine(module, r)}${clip ? " · filmed" : ""}`, clip }
+    }),
     answer: log.answer ? `${module.reflection.question} ${labels.join(", ") || "—"}` : null,
     result: log.result ? resultLabel(module, log.result) : null,
   }

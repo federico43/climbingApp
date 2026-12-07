@@ -122,10 +122,14 @@ assert.equal(moduleSessionSummary(M, []), null)
 const sum = moduleSessionSummary(M, [route(1, 1, "ok"), route(2, 0, "easy"), result, { technique: { kind: "answer", chips: ["wall", "swing"], cards: ["smear", "pogo"], fresh: [] } }])
 assert.deepEqual(sum, {
   head: "Session · Level 1 · Free foot · Orange",
-  routes: ["Route 1 · 1 break · OK · passed", "Route 2 · 0 breaks · Easy · passed"],
+  routes: [{ text: "Route 1 · 1 break · OK · passed", clip: null }, { text: "Route 2 · 0 breaks · Easy · passed", clip: null }],
   answer: "What did your free leg do most? Pressed on the bare wall, Swung to give me a push",
   result: "Level 2 ready for the coach",
 })
+// the route filmed with the rule keeps its clip, for the coach to watch
+const filmed = moduleSessionSummary(M, [{ ...route(1, 0, "ok"), videoId: "vid1" }, { ...result, videoId: "x" }, { technique: null, videoId: "y" }])
+assert.deepEqual(filmed?.routes, [{ text: "Route 1 · 0 breaks · OK · passed · filmed", clip: "vid1" }])
+assert.equal(moduleSessionSummary(M, [{ ...route(1, 0, "ok"), videoId: "" }])?.routes[0].clip, null)
 assert.equal(moduleSessionSummary(M, [{ technique: { ...result.technique, outcome: "waiting" } }])?.result, "Level 2 waiting for the coach")
 const startSum = moduleSessionSummary(M, [{ technique: { ...route(1, 2, "hard").technique, session: "start_check" } }])
 assert.equal(startSum?.head, "Start check · Level 1 · Free foot · Orange")

@@ -7,6 +7,7 @@ import {
 } from "@/components/paper"
 import { useAuth } from "@/components/auth-context"
 import { techniqueDemo } from "@/components/techniqueDemo"
+import VideoRecorder from "@/components/VideoRecorder"
 import { useOptionalActivePlan } from "@/contexts/ActivePlanContext"
 import { useTechniqueProgress } from "@/contexts/TechniqueProgressContext"
 import { useCountdown } from "@/hooks/useCountdown"
@@ -18,6 +19,7 @@ import { font } from "@/theme/paper/tokens"
 import { useNextBlockLabel } from "@/utils/blockNav"
 import { BoulderLevelOptions, colourLabel, shiftColour } from "@/utils/boulderColours"
 import { isFinalPlanWeek, localDateStr } from "@/utils/planRotation"
+import { saveVideoLocally } from "@/utils/saveVideo"
 import {
   FOOTWORK, getTechniqueModule, moduleLevel, techniqueCard, type RouteFeel, type TechniqueModule,
 } from "@/utils/techniqueModules"
@@ -32,6 +34,7 @@ import {
 } from "@/utils/techniqueSession"
 import { clockText } from "@/utils/timerDial"
 import { Ionicons } from "@expo/vector-icons"
+import { ID } from "appwrite"
 import * as Haptics from "expo-haptics"
 import React, { useEffect, useMemo, useState } from "react"
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
@@ -44,12 +47,14 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 //   (Federico 2026-11-28: the first thing they see; new → name → why → how)
 //   → block intro: today's rule, how it works, what unlocks the next level
 //   → spray wall, 10 min (pausable): explore with the rule
-//   → each route (Footwork: 1): climb it normally → again with the rule
-//     → two taps
+//   → each route (Footwork: 1): climb it normally → again with the rule,
+//     filmed for the coach → two taps
 //   → one question → what they found, and what it did to their level.
 //
-// A level up waits for the coach (Federico 2026-12-07): it never unlocks on
-// its own.
+// A level up waits for the coach, who watches the video (Federico
+// 2026-12-07): the clip goes to the coach like any workout clip (Library +
+// "New video" push) and the route's attempt keeps its videoId, so the
+// session history can play it.
 //
 // The level and colour come from the athlete's progress when they tap Start
 // (contexts/TechniqueProgressContext.tsx), never from the workout, so a
@@ -145,6 +150,14 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
 
   const [demoOpen, setDemoOpen] = useState(false)
   const [introOpen, setIntroOpen] = useState(false)
+
+  // Filming the route with the rule (same recorder and save as Spray wall and
+  // Project bouldering): the clip is saved when the camera closes and goes to
+  // the coach; Save on the two taps links it to the route's attempt.
+  const [showCamera, setShowCamera] = useState(false)
+  const [clipId, setClipId] = useState<string | null>(null)
+  const [filmedHere, setFilmedHere] = useState(false)
+  const filmed = filmedHere || attempts.some((a) => !!a.videoId)
   const one = module.routesPerSession === 1
 
   const spray = useCountdown(module.sprayMinutes, step?.at === "spray", `${module.name} · spray wall`, () => {
@@ -196,11 +209,23 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
     return r
   }
 
+  function onVideo(uri: string) {
+    setShowCamera(false)
+    const rowId = ID.unique()
+    saveVideoLocally(uri, block.type, {
+      projectName: `${module.name} module · ${levelTitle(level)} · with the rule`,
+      rowId,
+    })
+    setClipId(rowId)
+  }
+
   function saveRoute(route: number) {
     if (breaks == null || feel == null) return
     const entry: ModuleRouteData = { kind: "route", route, session: setup.kind, level: setup.level, colour: setup.colour, breaks, feel }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
-    logAttempt({ success: routePasses(module, entry), technique: entry })
+    logAttempt({ success: routePasses(module, entry), technique: entry, ...(clipId ? { videoId: clipId } : {}) })
+    if (clipId) setFilmedHere(true)
+    setClipId(null)
     setBreaks(null)
     setFeel(null)
     if (route >= module.routesPerSession) finishRoutes([...routeLogs(log), { breaks: entry.breaks, feel: entry.feel }])
@@ -334,7 +359,7 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
   if (step.at === "rule") {
     const n = step.route
     return (
-      <>
+      <View style={{ flex: 1 }}>
         <BlockIntro
           title="With the rule"
           onBack={() => setStep({ at: "normal", route: n })}
@@ -349,10 +374,33 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
             <Body muted style={[styles.cardText, { marginTop: 10 }]}>{module.ruleTip}</Body>
             {watchButton}
           </Card>
+          <Card eyebrow="Film it for your coach">
+            {clipId ? (
+              <>
+                <View style={styles.clipRow}>
+                  <Ionicons name="checkmark-circle" size={22} color={t.mintText} />
+                  <Body style={[styles.cardText, { flex: 1 }]}>Video saved. It goes to your coach.</Body>
+                </View>
+                <TextButton label="Film again" onPress={() => setShowCamera(true)} style={[styles.link, { marginTop: 6 }]} />
+              </>
+            ) : (
+              <>
+                <Body muted style={styles.cardText}>
+                  Your coach watches it to move you up a level. Lean your phone somewhere it sees your whole body, or ask a friend. Tap Film it, start recording, then climb.
+                </Body>
+                <GhostButton icon="videocam" label="Film it" onPress={() => setShowCamera(true)} style={{ alignSelf: "flex-start", marginTop: 14 }} />
+              </>
+            )}
+          </Card>
           <Body muted style={styles.cardText}>{"Same route again. Count the times you forget the rule: you'll tap it next."}</Body>
         </BlockIntro>
         {popups}
-      </>
+        {showCamera && (
+          <View style={styles.cameraOverlay}>
+            <VideoRecorder onFinish={onVideo} onClose={() => setShowCamera(false)} />
+          </View>
+        )}
+      </View>
     )
   }
 
@@ -432,6 +480,12 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
             <CardTitle size={26}>{outcome.title}</CardTitle>
             <Body style={[styles.cardText, { marginTop: 8 }]}>{outcome.text}</Body>
             {extra.map((line, i) => <Body key={i} muted style={[styles.cardText, { marginTop: 8 }]}>{line}</Body>)}
+            <View style={[styles.clipRow, { marginTop: 12 }]}>
+              <Ionicons name={filmed ? "videocam" : "videocam-outline"} size={18} color={filmed ? t.mintText : t.textMuted} />
+              <Body muted style={[styles.cardText, { flex: 1 }]}>
+                {filmed ? "Your video goes to your coach." : "No video today. Next time, film the climb with the rule: your coach needs it to move you up."}
+              </Body>
+            </View>
           </Card>
         )}
         {log.routes.length > 0 && (
@@ -551,4 +605,6 @@ const styles = StyleSheet.create({
   numRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   num: { width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center", marginTop: -1 },
   numText: { fontFamily: font.bold, fontSize: 12 },
+  clipRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  cameraOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 10, backgroundColor: "#000" },
 })
