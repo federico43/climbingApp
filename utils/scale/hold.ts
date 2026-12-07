@@ -5,6 +5,9 @@
 // - Target hold (warm-up sets, main sets): the clock starts by itself when
 //   the pull reaches the target, and counts only while it stays near it.
 //   Done at the target's seconds; letting go for a moment ends it early.
+// - Either way a hold only starts after the scale has read low once (let go):
+//   at the end of the left side the athlete is still pulling, and the right
+//   side's hold mustn't start (and end on the switch) on that pull.
 // - Max pull (the max test): the clock starts when the pull starts and runs
 //   the test's seconds; the max is the average force over it (the first
 //   second, the ramp up, left out) — what they could hold the whole time,
@@ -29,6 +32,7 @@ export type HoldMode =
 
 export interface HoldState {
   phase: "waiting" | "holding" | "done"
+  armed: boolean             // the scale read low since this hold began, so a pull can start it
   startedAt: number | null   // first reading of the hold
   heldMs: number             // time counted on the clock
   last: { t: number; kg: number } | null
@@ -40,7 +44,7 @@ export interface HoldState {
 }
 
 export function newHold(): HoldState {
-  return { phase: "waiting", startedAt: null, heldMs: 0, last: null, lowSince: null, sum: 0, count: 0, peak: 0, endedEarly: false }
+  return { phase: "waiting", armed: false, startedAt: null, heldMs: 0, last: null, lowSince: null, sum: 0, count: 0, peak: 0, endedEarly: false }
 }
 
 function letGoKg(mode: HoldMode): number {
@@ -52,6 +56,7 @@ export function holdStep(s: HoldState, mode: HoldMode, t: number, kg: number): H
   if (s.phase === "done") return s
   const goalMs = mode.secs * 1000
   if (s.phase === "waiting") {
+    if (!s.armed) return { ...s, armed: kg < letGoKg(mode), last: { t, kg } }
     const startKg = mode.kind === "target" ? mode.targetKg * HOLD.startPct : HOLD.maxStartKg
     if (kg < startKg) return { ...s, last: { t, kg } }
     const counted = mode.kind === "target"
@@ -93,7 +98,7 @@ export function holdStep(s: HoldState, mode: HoldMode, t: number, kg: number): H
 // effort.
 export function holdPaused(s: HoldState, mode: HoldMode): HoldState {
   if (s.phase === "done") return s
-  if (mode.kind === "max") return newHold()
+  if (mode.kind === "max") return { ...newHold(), armed: s.armed }
   return { ...s, last: null, lowSince: null }
 }
 

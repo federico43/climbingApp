@@ -45,6 +45,8 @@ assert.equal(namedLikeWhC06("Polar H10"), false)
 // ─── Target hold ───
 const run = (mode: HoldMode, readings: [number, number][], from: HoldState = newHold()) =>
   readings.reduce((s, [t, kg]) => holdStep(s, mode, t, kg), from)
+// A hold that has seen the scale low (armed), as when the athlete isn't pulling yet.
+const ready = (mode: HoldMode) => run(mode, [[-100, 0]])
 const t30: HoldMode = { kind: "target", targetKg: 30, secs: 4 }
 
 // under the target: the clock waits
@@ -73,21 +75,21 @@ assert.ok(Math.abs(holdAverage(s)! - (28.6 + 30 + 31 + 25.6 + 30 * 5) / 9) < 1e-
 assert.equal(holdStep(s, t30, 6000, 0), s)
 
 // a long gap between readings counts at most 1 s
-s = run(t30, [[0, 30], [5000, 30]])
+s = run(t30, [[0, 30], [5000, 30]], ready(t30))
 assert.equal(s.heldMs, 1000)
 
 // letting go: under 50 % for 1.5 s ends the hold early, keeping the time held
-s = run(t30, [[0, 30], [1000, 30], [2000, 30], [2200, 5], [3000, 4], [3800, 3]])
+s = run(t30, [[0, 30], [1000, 30], [2000, 30], [2200, 5], [3000, 4], [3800, 3]], ready(t30))
 assert.equal(s.phase, "done")
 assert.equal(s.endedEarly, true)
 assert.equal(holdSecs(s), 2)
 // a short slip isn't a let-go
-s = run(t30, [[0, 30], [1000, 30], [1200, 5], [1800, 30], [2600, 30]])
+s = run(t30, [[0, 30], [1000, 30], [1200, 5], [1800, 30], [2600, 30]], ready(t30))
 assert.equal(s.phase, "holding")
 assert.equal(s.lowSince, null)
 
 // pause: the gap isn't counted
-s = run(t30, [[0, 30], [1000, 30]])
+s = run(t30, [[0, 30], [1000, 30]], ready(t30))
 s = holdPaused(s, t30)
 s = run(t30, [[9000, 30], [9500, 30]], s)
 assert.equal(s.heldMs, 1500)
@@ -96,7 +98,7 @@ assert.equal(holdStopped(s).phase, "done")
 assert.equal(holdSecs(holdStopped(s)), 1)
 
 // the clock between readings
-s = run(t30, [[0, 30], [1000, 30]])
+s = run(t30, [[0, 30], [1000, 30]], ready(t30))
 assert.equal(holdShownMs(s, t30, 1400), 1400)
 assert.equal(holdShownMs(s, t30, 9000), 2000)   // at most a gap's worth
 s = run(t30, [[1200, 10]], s)
@@ -117,13 +119,32 @@ assert.equal(s.peak, 55)
 const avg = holdAverage(s)!
 assert.ok(avg > 48 && avg < 52, `avg ${avg}`)
 // the clock is wall time once started
-s = run(max10, [[0, 30]])
+s = run(max10, [[0, 30]], ready(max10))
 assert.equal(holdShownMs(s, max10, 2500), 2500)
 assert.equal(holdShownMs(s, max10, 20000), 10000)
 // letting go ends the try early; pausing starts it over
-s = run(max10, [[0, 30], [1000, 30], [1500, 2], [3100, 1]])
+s = run(max10, [[0, 30], [1000, 30], [1500, 2], [3100, 1]], ready(max10))
 assert.equal(s.endedEarly, true)
-assert.deepEqual(holdPaused(run(max10, [[0, 30]]), max10), newHold())
+assert.deepEqual(holdPaused(run(max10, [[0, 30]], ready(max10)), max10), { ...newHold(), armed: true })
+
+// ─── Switching sides: still pulling when the next hold starts ───
+// The right side's hold opens while the left hand still pulls at 30 kg: it
+// doesn't start on that pull, nor end when the athlete lets go to switch.
+s = run(t30, [[0, 31], [300, 30], [600, 29]])
+assert.equal(s.phase, "waiting")
+assert.equal(s.armed, false)
+s = run(t30, [[900, 12], [1200, 3], [3500, 0]], s)   // lets go, switches hands
+assert.equal(s.phase, "waiting")
+assert.equal(s.armed, true)
+s = run(t30, [[4000, 20], [4300, 29], [5300, 30], [6300, 30]], s)   // pulls with the right hand
+assert.equal(s.phase, "holding")
+assert.equal(s.startedAt, 4300)
+assert.equal(s.heldMs, 2000)
+// a max pull the same way: no start until the scale read under 5 kg
+s = run(max10, [[0, 40], [500, 40]])
+assert.equal(s.phase, "waiting")
+s = run(max10, [[800, 1], [1500, 30]], s)
+assert.equal(s.phase, "holding")
 
 // ─── Helpers ───
 assert.equal(pullZone(29, 30, false), "on")
