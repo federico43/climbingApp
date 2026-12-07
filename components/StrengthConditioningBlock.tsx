@@ -1,9 +1,16 @@
-import { BlockNotes } from "@/components/BlockNotes"
+import { BlockIntro } from "@/components/BlockIntro"
+import { CardTitle, Mono, PosterHeadline, StartBar } from "@/components/paper"
+import { Ghost, Label, RepChips, EffortRow, ScSheet, TextLink } from "@/components/sc/parts"
+import { HoldFrame, ScHold, type HoldResult } from "@/components/sc/ScHold"
+import { ScExerciseList, ScHeld, ScLoadCard, ScRest, ScSetLogHero, ScTargetHead, type HeldNote } from "@/components/sc/ScScreens"
+import { ScStrip } from "@/components/sc/ScStrip"
+import { cue, preloadCues } from "@/services/scCues"
 import { Palette, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { ringFill, timerColor, TimerRing } from "@/components/IntervalVisuals"
-import { shared_stylesSheet, TopBar } from "@/utils/BlockStyles"
+import { shared_stylesSheet } from "@/utils/BlockStyles"
 import { amountLabel, ExerciseUnit, isTimedExercise } from "@/utils/exerciseUnit"
-import { useBlockTimer } from "@/utils/blockTimer"
+import { useBlockTimer, useReportBlockProgress } from "@/utils/blockTimer"
+import { adjustRest, loggedText, nextAfter, scBlockFraction } from "@/utils/scFlow"
 import { loadWeightUnit, saveWeightUnit, WeightUnit } from "@/utils/weightUnit"
 import { getSessions, getUsers, setBandCombos, setEdgeLiftMax, setHangMax, setPullupTest, type ExerciseRow as LibraryExercise, type SessionRow } from "@/services/BoulderGraphService"
 import { currentMax, EDGE_WARMUP, needsWarmup, warmupRamp, type WarmupSet } from "@/utils/edgeWarmup"
@@ -24,7 +31,7 @@ import {
   parsePullupTest, type PullupTestResult, type SavedPullupTest,
 } from "@/utils/pullupAssessment"
 import {
-  Direction, Effort, EFFORT_LABEL, effortToRpe, EFFORTS, Focus, FOCUSES, FOCUS_COLOR, FOCUS_CUE, FOCUS_LABEL, convertWeight, DEFAULT_LOAD_STEP, LevelStep, LoadMode, planRoundDrop, planRoundRaise, repChoices, targetFor, type RoundDrop, type Target,
+  Direction, Effort, EFFORT_LABEL, effortToRpe, EFFORTS, Focus, FOCUSES, FOCUS_CUE, FOCUS_LABEL, convertWeight, DEFAULT_LOAD_STEP, LevelStep, LoadMode, planRoundDrop, planRoundRaise, repChoices, targetFor, type RoundDrop, type Target,
 } from "@/utils/scProgression"
 import { readRound, setsAtFinalLoad } from "@/utils/scHistory"
 import { basisLine, planNextForFocus, type FocusEntry, type NextPlan } from "@/utils/scNext"
@@ -38,7 +45,6 @@ import { useRestNotification } from "@/hooks/useRestNotification"
 import { usePauseClock } from "@/hooks/usePauseClock"
 import { useAuth } from "@/components/auth-context"
 import { planForWorkout, swapExerciseInPlan } from "@/services/planSwap"
-import { Audio } from "expo-av"
 import * as Haptics from "expo-haptics"
 import React, { useEffect, useRef, useState } from "react"
 import {
@@ -64,8 +70,6 @@ import { AnimatedCircularProgress } from "react-native-circular-progress"
 import { useNextBlockLabel } from "@/utils/blockNav"
 import { ScReviewSlides } from "@/components/ScReviewSlides"
 import { reviewExercise, reviewLog, type ExerciseReview, type ReviewAnswers } from "@/utils/scReview"
-
-const SC_HERO = require("@/assets/images/SCPicture.jpeg")
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -202,11 +206,21 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     ? planPickFor(planPatterns, block.exercises[idx]?.exerciseId, chains[idx] ? chainIds(chains[idx]) : [])
     : undefined
   const canSwapInPlan = (idx: number) => !!planPickAt(idx)
-  const { height: winHeight } = useWindowDimensions()
   const [phase, setPhase] = useState<Phase>("intro")
   const [currentRound, setCurrentRound] = useState(0)
   const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0)
   const [logs, setLogs] = useState<ExerciseLog[]>([])
+  // The workout's bar moves set by set (docs/sc-block-ux.md, Phase 8).
+  useReportBlockProgress(phase === "intro" ? 0 : phase === "review" ? 1 : scBlockFraction(logs.length, block.rounds, block.exercises.length))
+  useEffect(() => { preloadCues() }, [])
+  // "Logged · 10 reps" with Undo in the strip for 5 s after Done. Undo
+  // reopens that set on its log screen with what was logged.
+  const [toast, setToast] = useState<{ text: string; idx: number; round: number } | null>(null)
+  useEffect(() => {
+    if (!toast) return
+    const id = setTimeout(() => setToast(null), 5000)
+    return () => clearTimeout(id)
+  }, [toast])
   // Remembered per device (utils/weightUnit) and switched from the weight
   // stepper itself, so blocks without weights never ask for it.
   const [weightUnit, setWeightUnitState] = useState<WeightUnit>("kg")
@@ -266,9 +280,6 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
   // sheet's content doesn't change while it slides away.
   const [pickerFor, setPickerFor] = useState<{ idx: number; reason: SwapReason } | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
-  // The full-screen "Switch sides" card (timed both-sides holds) is shown on
-  // the block's first switch only; after that the glow + haptic carry it.
-  const [switchCardSeen, setSwitchCardSeen] = useState(false)
   // The athlete's Edge Lifts max (kg; null = none yet, undefined = couldn't
   // read it, e.g. offline), read on mount — max force Edge Lifts start on
   // it, after a warm-up built from it (utils/edgeWarmup.ts).
@@ -379,6 +390,8 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     setRoundDrops((prev) => { const n = { ...prev }; delete n[idx]; return n })
   }
   const [restTimeRemaining, setRestTimeRemaining] = useState<number | null>(null)
+  // The rest's length, −15 / +15 s included (the dial's fill).
+  const [restTotal, setRestTotal] = useState(block.restBetweenRounds)
   const restTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const restEndTimeRef = useRef<number | null>(null)
   const [restEndsAt, setRestEndsAt] = useState<number | null>(null)
@@ -507,10 +520,17 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     const end = Date.now() + duration * 1000
     restEndTimeRef.current = end
     setRestTimeRemaining(duration)
+    setRestTotal(duration)
     setRestEndsAt(duration > 0 ? end : null)
 
+    // The last 3 s tick; the end beeps through useRestNotification.
+    let ticked = -1
     restTimerRef.current = setInterval(() => {
       const remaining = Math.ceil((restEndTimeRef.current! - restClock.now()) / 1000)
+      if (remaining >= 1 && remaining <= 3 && remaining !== ticked) {
+        ticked = remaining
+        cue.tick()
+      }
       if (remaining <= 0) {
         clearInterval(restTimerRef.current!)
         restTimerRef.current = null
@@ -521,6 +541,32 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
         setRestTimeRemaining(remaining)
       }
     }, 200)
+  }
+
+  // −15 / +15 s on the rest: moves its end (never under 1 s from now) and
+  // its length, so the dial's fill stays honest (utils/scFlow adjustRest).
+  function adjustRestBy(deltaSecs: number) {
+    if (restEndTimeRef.current == null || restTimerRef.current == null) return
+    const now = restClock.now()
+    const next = adjustRest(restEndTimeRef.current, now, restTotal, deltaSecs)
+    restEndTimeRef.current = next.endsAt
+    setRestTotal(next.total)
+    setRestEndsAt(next.endsAt)
+    setRestTimeRemaining(Math.max(1, Math.ceil((next.endsAt - now) / 1000)))
+  }
+
+  // The strip's Undo: back to the set just logged, on its log screen with
+  // what was logged (the redo replaces it). From the rest, the rest stops.
+  function undoLast() {
+    if (!toast) return
+    if (restTimerRef.current !== null) clearInterval(restTimerRef.current)
+    restTimerRef.current = null
+    setRestEndsAt(null)
+    restClock.reset()
+    setCurrentRound(toast.round)
+    setCurrentExerciseIndex(toast.idx)
+    setPhase("circuit")
+    setToast(null)
   }
 
   // The band the athlete used (or found in the test) becomes their band at
@@ -662,6 +708,12 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     const isLastExercise = currentExerciseIndex === block.exercises.length - 1
     const isLastRound = currentRound === block.rounds - 1
 
+    // A light tap, and "Logged · …" with Undo in the strip. Not after a max
+    // test (saved on its own) or the block's last set (the review is next).
+    cue.logged()
+    const maxTest = ex.type !== "7/3s" && !!ex.maxTest
+    setToast(maxTest || (isLastExercise && isLastRound) ? null : { text: loggedNote(ex, log), idx, round: currentRound })
+
     if (isLastExercise) {
       if (isLastRound) {
         setPhase("review")
@@ -680,111 +732,79 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
 
   // ── Intro ───────────────────────────────────────────────────────────────────
 
+  // An exercise as it'll be done: the level on its ladder (or the swap),
+  // and its load ("12 kg", "Green band"), for the intro list and Up next.
+  const plannedName = (idx: number) => lastLevels[idx]?.name || effectiveExercise(idx).name
+  function plannedLoad(idx: number): string | undefined {
+    const ex = effectiveExercise(idx)
+    if (ex.type === "7/3s" || ex.movementType === "mobility") return undefined
+    const bandIdx = lastBands[idx] ?? bandStarts[idx]
+    if (ex.focus && isBandAssisted(plannedName(idx)) && bandIdx != null && bandIdx >= 0) return comboLabel(BAND_LADDER[bandIdx])
+    const w = parseFloat(lastWeights[idx] ?? "")
+    return w > 0 ? `${w} ${weightUnit}` : undefined
+  }
+  const plannedDetail = (idx: number) => {
+    const { amount } = targetLine(effectiveExercise(idx), C)
+    const load = plannedLoad(idx)
+    return [amount, load].filter(Boolean).join(" · ")
+  }
+
   if (phase === "intro") {
     const blockTitle = (block as any).blockName || "Strength & conditioning"
+    const plural = (n: number, w: string) => `${n} ${w}${n !== 1 ? "s" : ""}`
     return (
-      <View style={shared_styles.screen}>
-        <TopBar title={blockTitle} onBack={goToPreviousBlock} />
-        <ScrollView
-                   contentContainerStyle={styles.introContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Full-bleed hero, fading into the background at the bottom */}
-          <View style={styles.hero}>
-            <Image source={SC_HERO} style={styles.heroImg} contentFit="cover" contentPosition={{ top: "25%" }} />
-            <LinearGradient colors={["transparent", C.bg]} style={styles.heroFade} pointerEvents="none" />
-          </View>
-
-          <View style={styles.introHead}>
-            <Text style={styles.exKicker}>Strength & conditioning</Text>
-            <Text style={styles.introTitle}>{blockTitle}</Text>
-            <Text style={styles.introMeta}>
-              {block.rounds} round{block.rounds !== 1 ? "s" : ""} · {block.exercises.length} exercise{block.exercises.length !== 1 ? "s" : ""}
-              {block.restBetweenRounds > 0 ? ` · ${formatRest(block.restBetweenRounds)} rest` : ""}
-            </Text>
-          </View>
-
-          <BlockNotes text={block.description} />
-
-          <View style={styles.exList}>
-            {block.exercises.map((ex, i) => <ExerciseRow key={i} exercise={ex} />)}
-          </View>
-        </ScrollView>
-        <View style={styles.screenFooter}>
-          {prefillReady ? (
-            <PillButton title="Start" icon="play" onPress={() => { blockTimer.start(); setPhase("circuit") }} />
-          ) : (
-            <View style={styles.prefillLoading}>
-              <ActivityIndicator color={C.green} />
-              <Text style={styles.prefillLoadingText}>Loading your last session…</Text>
-            </View>
-          )}
-        </View>
-      </View>
+      <BlockIntro
+        title={blockTitle}
+        onBack={goToPreviousBlock}
+        facts={[plural(block.rounds, "round"), plural(block.exercises.length, "exercise"), block.restBetweenRounds > 0 && `${formatRest(block.restBetweenRounds)} rest`]}
+        note={block.description}
+        startLabel={prefillReady ? "Start" : "Loading your last session…"}
+        startSub={block.exercises.length ? `Round 1 · ${plannedName(0)}` : undefined}
+        startDisabled={!prefillReady}
+        onStart={() => { blockTimer.start(); setPhase("circuit") }}
+      >
+        <ScExerciseList rows={block.exercises.map((_, i) => ({ name: plannedName(i), detail: plannedDetail(i) }))} />
+      </BlockIntro>
     )
   }
 
   // ── Rest between rounds ─────────────────────────────────────────────────────
 
-  if (phase === "rest") {
-    // Fills as the rest passes (the standard timer ring).
-    const fillPercent = ringFill(block.restBetweenRounds, restTimeRemaining ?? 0)
+  // The strip's "Logged · …" with Undo, while it's up.
+  const stripToast = toast ? { text: toast.text, onUndo: undoLast } : null
 
+  if (phase === "rest") {
     const skipRest = () => {
       if (restTimerRef.current !== null) clearInterval(restTimerRef.current)
+      restTimerRef.current = null
       setRestEndsAt(null)
       restClock.reset()
       setCurrentRound((r) => r + 1)
       setCurrentExerciseIndex(0)
       setPhase("circuit")
     }
-    const upNext = effectiveExercise(0)
-    // Ring sized to the screen, and smaller for each easier-round note, so
-    // the notes and "Up next" fit without scrolling on most phones. The
-    // content still scrolls if they don't.
-    const dropCount = Object.keys(roundDrops).length
-    const ringSize = Math.round(Math.max(150, Math.min(260, winHeight * 0.32) - dropCount * 40))
+    const first = effectiveExercise(0)
     return (
       <View style={shared_styles.screen}>
-        <ScrollView contentContainerStyle={styles.restContainer} showsVerticalScrollIndicator={false}>
-          <Text style={styles.exKicker}>Rest</Text>
-          <Text style={styles.introTitle}>Round {currentRound + 2} of {block.rounds} next</Text>
-          <View style={styles.restCircle}>
-            {(() => {
-              const t = restTimeRemaining ?? 0
-              return (
-                <TimerRing
-                  size={ringSize}
-                  fill={fillPercent}
-                  color={timerColor(C, t > 0 ? "rest" : "over")}
-                  title="Rest"
-                  seconds={t}
-                  text={t > 0 ? `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}` : "go!"}
-                  paused={restClock.paused}
-                  onTogglePause={t > 0 ? restClock.toggle : undefined}
-                />
-              )
-            })()}
-          </View>
-          {Object.entries(roundDrops).map(([i, d]) => (
-            <View key={i} style={styles.restDrop}>
-              <Ionicons name="arrow-down-circle" size={20} color={C.yellow} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.restDropName}>{effectiveExercise(Number(i))?.name}</Text>
-                <Text style={styles.restDropText}>{d.note}</Text>
-              </View>
-            </View>
-          ))}
-          {!!upNext && (
-            <>
-              <Text style={styles.sectionLabel}>Up next</Text>
-              <ExerciseRow exercise={upNext} />
-            </>
-          )}
-        </ScrollView>
+        <ScStrip left={`Round ${currentRound + 1} / ${block.rounds} done`} toast={stripToast} />
+        <ScRest
+          secsLeft={restTimeRemaining ?? 0}
+          total={restTotal}
+          paused={restClock.paused}
+          onTogglePause={restClock.toggle}
+          nextRound={`Round ${currentRound + 2} of ${block.rounds} next`}
+          // One line per exercise made easier (or harder) for the next round.
+          changes={Object.entries(roundDrops).map(([i, d]) => ({ name: plannedName(Number(i)), note: d.note, raise: d.raise }))}
+          upNext={first ? { name: plannedName(0), detail: plannedDetail(0), photoUri: first.photoUri } : undefined}
+          onAdjust={adjustRestBy}
+        />
         <View style={styles.screenFooter}>
-          <PillButton title="Skip rest" icon="play-skip-forward" variant="secondary" onPress={skipRest} />
+          <StartBar
+            label="Skip rest"
+            sub={first ? `Next · round ${currentRound + 2} · ${plannedName(0)}` : undefined}
+            icon="play-skip-forward"
+            onPress={skipRest}
+          />
         </View>
       </View>
     )
@@ -808,9 +828,16 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     // Round 2+ skips the brief (the athlete knows the exercise) unless the
     // load was just made easier or the exercise was just swapped.
     const justSwapped = !!swapped && !logs.some((l) => l.exerciseIndex === currentExerciseIndex && l.swappedTo === swapped.row.$id)
-    const startOnBrief = currentRound === 0 || !!roundDrops[currentExerciseIndex] || justSwapped
-    // Share of the block's exercises done so far, across all rounds.
-    const progress = (currentRound * block.exercises.length + currentExerciseIndex) / (block.rounds * block.exercises.length)
+    // A set already logged (Undo, or the Back arrow): it reopens on its log
+    // screen with what was logged, and Done replaces it.
+    const redoLog = logs.find((l) => l.exerciseIndex === currentExerciseIndex && l.round === currentRound)
+    const startOnBrief = !redoLog && (currentRound === 0 || !!roundDrops[currentExerciseIndex] || justSwapped)
+    // The Done bar's "Next · …": the next exercise, the rest or the review.
+    const nextIdx = currentExerciseIndex + 1
+    const doneNext = `Next · ${nextAfter({
+      exerciseIndex: currentExerciseIndex, exercises: block.exercises.length, round: currentRound, rounds: block.rounds,
+      restSecs: block.restBetweenRounds, nextName: nextIdx < block.exercises.length ? plannedName(nextIdx) : undefined,
+    })}`
 
     return (
       <KeyboardAvoidingView
@@ -818,9 +845,12 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={0}
       >
-        <TopBar
-          title={`Round ${currentRound + 1} of ${block.rounds}`}
+        <ScStrip
+          left={`Round ${currentRound + 1} / ${block.rounds}`}
+          right={`Exercise ${currentExerciseIndex + 1} / ${block.exercises.length}`}
+          toast={stripToast}
           onBack={() => {
+            setToast(null)
             if (currentExerciseIndex > 0) {
               setCurrentExerciseIndex((i) => i - 1)
             } else if (currentRound > 0) {
@@ -831,9 +861,6 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
             }
           }}
         />
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
-        </View>
         {exercise.type !== "7/3s" && exercise.maxTest && isMaxHang(exercise) ? (
           <HangTestUI
             key={roundKey}
@@ -862,8 +889,8 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
           <MobilityExerciseUI
             key={roundKey}
             exercise={exercise}
-            showSwitchCard={!switchCardSeen}
-            onSwitchCardShown={() => setSwitchCardSeen(true)}
+            initialLog={redoLog}
+            nextLabel={doneNext}
             onChangeExercise={changeExercise}
             swapNote={swapNote}
             onUndoSwap={undoCurrentSwap}
@@ -889,7 +916,8 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
             initialHardest={!!lastHardest[currentExerciseIndex]}
             suggestionNote={currentRound === 0 || justSwapped ? suggestionNotes[currentExerciseIndex] : undefined}
             suggestionDetail={currentRound === 0 || justSwapped ? suggestionDetails[currentExerciseIndex] : undefined}
-            roundDrop={roundDrops[currentExerciseIndex]}
+            // A redo keeps what that set was done at; a drop is for the next round.
+            roundDrop={redoLog ? undefined : roundDrops[currentExerciseIndex]}
             onPickEasier={pickEasier}
             onChangeExercise={changeExercise}
             swapNote={swapNote}
@@ -901,13 +929,16 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
               : undefined}
             noMax={currentRound === 0 && !swapped && ((edgeMax === null && needsWarmup(exercise)) || hangMaxOf(exercise) === null)}
             grip={isMaxHang(exercise) ? hangEdgeOf(exercise) : undefined}
-            showSwitchCard={!switchCardSeen}
-            onSwitchCardShown={() => setSwitchCardSeen(true)}
+            initialLog={redoLog}
+            nextLabel={doneNext}
             onDone={(log) => handleExerciseDone(log)}
           />
         ) : (
           <SevenThreesUI
+            key={roundKey}
             exercise={exercise}
+            initialLog={redoLog}
+            nextLabel={doneNext}
             onDone={(log) => handleExerciseDone(log)}
           />
         )}
@@ -1153,9 +1184,9 @@ function PullupTestUI({ exercise, name, onDone, onCancel }: {
         <Text style={styles.sectionLabel}>Your pull-ups</Text>
         {FOCUSES.map((f) => (
           <View key={f} style={styles.bandChipRow}>
-            <View style={[styles.exFocusDot, { backgroundColor: FOCUS_COLOR[f] }]} />
+            <View style={[styles.exFocusDot, { backgroundColor: C.textSecondary }]} />
             <Text style={styles.noMaxText}>
-              <Text style={{ color: FOCUS_COLOR[f] }}>{FOCUS_LABEL[f]}</Text> · {VARIATION_LABEL[plan[f]]}
+              <Text style={{ color: C.textPrimary }}>{FOCUS_LABEL[f]}</Text> · {VARIATION_LABEL[plan[f]]}
             </Text>
           </View>
         ))}
@@ -1355,6 +1386,16 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   })
 }
 
+// "Logged · 10 reps", "Logged · 9 left · 10 right", "Logged · 30 s each side", "Logged · 6 series".
+function loggedNote(ex: Exercise, log: Omit<ExerciseLog, "round">): string {
+  if (ex.type === "7/3s") return `Logged · ${log.seriesDone ?? 0} series`
+  const num = (v?: string) => { const n = parseFloat(v ?? ""); return Number.isFinite(n) ? n : null }
+  const timed = isTimedExercise(ex)
+  return log.repsLeft != null || log.repsRight != null
+    ? loggedText({ timed, left: num(log.repsLeft), right: num(log.repsRight) })
+    : loggedText({ timed, left: num(log.repsCompleted) })
+}
+
 // The prescribed amount may be a single value or a range ("10", "4-6"). Use the
 // largest number as the default "completed" value for the stepper.
 function targetNumber(s: string): number {
@@ -1442,32 +1483,16 @@ function TimedAmountControl({ target, onChange, fixed }: { target: number; onCha
   const [prep, setPrep] = useState(TIMED_PREP_SECS)
   const [completed, setCompleted] = useState(0)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const beepRef = useRef<Audio.Sound | null>(null)   // go / done cue
-  const tickRef = useRef<Audio.Sound | null>(null)   // last-3s ticks
   const lastSecRef = useRef(-1)
   // Pausable like every timer (get ready and the hold).
   const clock = usePauseClock()
 
+  // Sounds and taps, one meaning each (services/scCues.ts): tick on the
+  // last 3 s, go when the hold starts, stop when it ends.
   useEffect(() => {
-    Audio.setAudioModeAsync({ playsInSilentModeIOS: true })
-    async function load() {
-      try {
-        const { sound: b } = await Audio.Sound.createAsync(require("@/assets/images/sounds/beepExercise.mp3"))
-        const { sound: t } = await Audio.Sound.createAsync(require("@/assets/images/sounds/beepRest.mp3"))
-        beepRef.current = b
-        tickRef.current = t
-      } catch { /* sounds optional */ }
-    }
-    load()
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current)
-      beepRef.current?.unloadAsync()
-      tickRef.current?.unloadAsync()
-    }
+    preloadCues()
+    return () => { if (intervalRef.current) clearInterval(intervalRef.current) }
   }, [])
-  function play(ref: React.MutableRefObject<Audio.Sound | null>) {
-    ref.current?.replayAsync().catch(() => {})
-  }
   function clearTick() { if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null } }
 
   function startPrepare() {
@@ -1478,8 +1503,8 @@ function TimedAmountControl({ target, onChange, fixed }: { target: number; onCha
     const end = Date.now() + TIMED_PREP_SECS * 1000
     intervalRef.current = setInterval(() => {
       const r = Math.ceil((end - clock.now()) / 1000)
-      if (r !== lastSecRef.current) { lastSecRef.current = r; if (r >= 1 && r <= 3) play(tickRef) }
-      if (r <= 0) { clearTick(); play(beepRef); beginRun() } else setPrep(r)
+      if (r !== lastSecRef.current) { lastSecRef.current = r; if (r >= 1 && r <= 3) cue.tick() }
+      if (r <= 0) { clearTick(); cue.go(); beginRun() } else setPrep(r)
     }, 100)
   }
   function beginRun() {
@@ -1489,9 +1514,9 @@ function TimedAmountControl({ target, onChange, fixed }: { target: number; onCha
     const end = clock.now() + dur * 1000
     intervalRef.current = setInterval(() => {
       const r = Math.max(0, Math.ceil((end - clock.now()) / 1000))
-      if (r !== lastSecRef.current) { lastSecRef.current = r; if (r >= 1 && r <= 3) play(tickRef) }
+      if (r !== lastSecRef.current) { lastSecRef.current = r; if (r >= 1 && r <= 3) cue.tick() }
       setRemaining(r)
-      if (r <= 0) { clearTick(); play(beepRef); finish(dur) }
+      if (r <= 0) { clearTick(); cue.stop(); finish(dur) }
     }, 100)
   }
   function finish(secs: number) { setCompleted(secs); setPhase("done"); onChange(secs) }
@@ -1594,29 +1619,13 @@ function AmountInput({ target, value, onChange }: {
   )
 }
 
-// Effort in three words, optional; tapping the selected one clears it.
-function EffortChips({ value, onChange }: { value: Effort | null; onChange: (v: Effort | null) => void }) {
-  const styles = useSheet(sheet)
-  return (
-    <View style={styles.chipGrid}>
-      {EFFORTS.map((e) => {
-        const selected = value === e
-        return (
-          <Pressable key={e} style={[styles.repChip, styles.effortChip, selected && styles.repChipSelected]} onPress={() => onChange(selected ? null : e)}>
-            <Text style={[styles.repChipText, selected && styles.repChipTextSelected]}>{EFFORT_LABEL[e]}</Text>
-          </Pressable>
-        )
-      })}
-    </View>
-  )
-}
-
 // The load, as a line ("20 kg" / "Bodyweight") that opens the stepper and
 // the kg / lb switch only when tapped. Level mode shows the ladder instead.
 function LoadControl({
   weight, setWeight, weightUnit, onWeightUnitChange, weightStep,
-  levelChain, level, setLevel, weightWithLevel, suggestedLevelId, suggestionNote, suggestionDetail, prefix,
+  levelChain, level, setLevel, weightWithLevel, suggestedLevelId, suggestionNote, suggestionDetail, prefix, open,
 }: {
+  open?: boolean              // in the brief's load sheet: the stepper and kg / lb right away
   weightWithLevel?: boolean   // level mode on a weighted step: the ladder and the weight
   weight: number; setWeight: (v: number) => void; weightUnit: WeightUnit; weightStep: number
   onWeightUnitChange: (u: WeightUnit) => void
@@ -1629,7 +1638,7 @@ function LoadControl({
 }) {
   const C = useC()
   const styles = useSheet(sheet)
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(!!open)
   return (
     <View style={{ width: "100%", gap: 12 }}>
       {!!suggestionNote && (
@@ -1674,34 +1683,7 @@ function LoadControl({
   )
 }
 
-// ─── Easier-round banner ──────────────────────────────────────────────────────
-
-// Shown at the top of an exercise when its previous round came in under the
-// floor and this round was made one step easier (planRoundDrop). Undo puts
-// the load back; a note-only drop (nothing to lower) has no Undo.
-function RoundDropBanner({ drop, onUndo, onPickEasier }: { drop: RoundDrop; onUndo: () => void; onPickEasier?: () => void }) {
-  const C = useC()
-  const styles = useSheet(sheet)
-  return (
-    <View style={[styles.roundDropBanner, drop.raise && styles.roundRaiseBanner]}>
-      <View style={styles.roundDropTop}>
-        <Ionicons name={drop.raise ? "arrow-up-circle" : "arrow-down-circle"} size={20} color={drop.raise ? C.green : C.yellow} />
-        <Text style={styles.roundDropText}>{drop.note}</Text>
-        {!!drop.undo && (
-          <Pressable onPress={onUndo} hitSlop={8} style={styles.roundDropUndo}>
-            <Text style={styles.roundDropUndoText}>Undo</Text>
-          </Pressable>
-        )}
-      </View>
-      {drop.pickEasier && !!onPickEasier && (
-        <Pressable onPress={onPickEasier} style={styles.roundDropPick}>
-          <Ionicons name="swap-horizontal" size={16} color={C.onAccent} />
-          <Text style={styles.roundDropPickText}>Pick an easier exercise</Text>
-        </Pressable>
-      )}
-    </View>
-  )
-}
+// ─── Swap banner ──────────────────────────────────────────────────────────────
 
 // Shown while a block exercise is swapped for another one; Undo goes back.
 function SwapBanner({ note, onUndo }: { note: string; onUndo: () => void }) {
@@ -1879,7 +1861,9 @@ function adjustedFromFor(drop: RoundDrop | undefined, weight: number, level: Lev
 // exercise has one. Tapping still opens a larger view
 // (useful for reading the coach's notes, if any, or zooming in), but seeing
 // the photo itself no longer requires that tap.
-function ExercisePhotoBanner({ photoUri, notes }: { photoUri?: string; notes?: string }) {
+// `height`: a compact photo card instead (the brief, docs/sc-block-ux.md
+// Phase 8), so the target and load stay above the fold.
+function ExercisePhotoBanner({ photoUri, notes, height }: { photoUri?: string; notes?: string; height?: number }) {
   const C = useC()
   const styles = useSheet(sheet)
   // "sheet" = photo + coach's notes; "full" = photo alone, filling the screen
@@ -1922,7 +1906,12 @@ function ExercisePhotoBanner({ photoUri, notes }: { photoUri?: string; notes?: s
         // Nothing to read alongside the photo → skip the sheet and go straight
         // to fullscreen.
         onPress={() => setView(notes ? "sheet" : "full")}
-        style={({ pressed }) => [styles.exercisePhotoBanner, { maxHeight: heroMaxHeight }, pressed && { opacity: 0.9 }]}
+        accessibilityRole="button"
+        accessibilityLabel={notes ? "Show photo and notes" : "Show photo"}
+        style={({ pressed }) => [
+          height ? [styles.exercisePhotoCompact, { height }] : [styles.exercisePhotoBanner, { maxHeight: heroMaxHeight }],
+          pressed && { opacity: 0.9 },
+        ]}
       >
         <Image
           source={{ uri: photoUri }}
@@ -1954,10 +1943,18 @@ function ExercisePhotoBanner({ photoUri, notes }: { photoUri?: string; notes?: s
             )}
           </View>
         )}
-        <LinearGradient colors={["transparent", C.bg]} style={styles.exercisePhotoFade} pointerEvents="none" />
-        <View style={[styles.exercisePhotoExpandBadge, styles.exercisePhotoExpandBadgeHero]}>
-          <Ionicons name="expand" size={13} color={C.onAccent} />
-        </View>
+        {height ? (
+          <View style={styles.exercisePhotoExpand44}>
+            <Ionicons name="expand" size={20} color={C.textPrimary} />
+          </View>
+        ) : (
+          <>
+            <LinearGradient colors={["transparent", C.bg]} style={styles.exercisePhotoFade} pointerEvents="none" />
+            <View style={[styles.exercisePhotoExpandBadge, styles.exercisePhotoExpandBadgeHero]}>
+              <Ionicons name="expand" size={13} color={C.onAccent} />
+            </View>
+          </>
+        )}
       </Pressable>
       <Modal visible={view !== null} transparent animationType="fade" onRequestClose={close}>
         {view === "full" ? (
@@ -2037,34 +2034,17 @@ function ExerciseNotesIcon({ notes }: { notes?: string }) {
 
 // ─── Screen scaffolding (same look as Home / Plan) ───────────────────────────
 
-// The app's main action button: 52 high, radius 16, as on LatestWorkoutCard.
-// "secondary" is the quieter grey version (Skip rest).
-function PillButton({ title, onPress, icon, variant = "primary", disabled }: {
+// The screen's one action: the ink Start bar (Paper, docs/sc-block-ux.md
+// Phase 8), the same as every other block. `variant` is from the old pill
+// buttons ("secondary" was Skip rest); there's one bar style now.
+function PillButton({ title, onPress, icon, disabled }: {
   title: string
   onPress: () => void
   icon?: React.ComponentProps<typeof Ionicons>["name"]
   variant?: "primary" | "secondary"
   disabled?: boolean
 }) {
-  const C = useC()
-  const styles = useSheet(sheet)
-  const primary = variant === "primary"
-  const color = primary ? C.onAccent : C.textPrimary
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      style={({ pressed }) => [
-        styles.pillBtn,
-        !primary && styles.pillBtnSecondary,
-        pressed && { opacity: 0.8 },
-        disabled && { opacity: 0.4 },
-      ]}
-    >
-      {!!icon && <Ionicons name={icon} size={18} color={color} />}
-      <Text style={[styles.pillBtnText, { color }]}>{title}</Text>
-    </Pressable>
-  )
+  return <StartBar label={title} icon={icon ?? "arrow-forward"} onPress={onPress} disabled={disabled} />
 }
 
 // Scrolling content with the action pinned below it, so Done is always in
@@ -2125,32 +2105,9 @@ function sideAlign(side?: Side) {
   return side === "right" ? sheet.get(null).alignRight : undefined
 }
 
-// The moment athletes used to miss: switching sides. A full-screen card for
-// ~1.5 s (tap to skip), the glow already on the new side, so the change
-// can't go unnoticed. First switch of the block only — later switches get
-// the glow, the title and a haptic, without the wait.
-function SwitchSidesCard({ side, onDone }: { side: Side; onDone: () => void }) {
-  const C = useC()
-  const styles = useSheet(sheet)
-  useEffect(() => {
-    const t = setTimeout(onDone, 1500)
-    return () => clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- start the timer once on mount; a new onDone each render must not restart it
-  }, [])
-  return (
-    <Pressable style={styles.switchCard} onPress={onDone}>
-      <SideGlow side={side} strong />
-      <View style={{ gap: 10 }}>
-        <Ionicons name={side === "left" ? "arrow-back" : "arrow-forward"} size={40} color={C.side} />
-        <Text style={styles.switchCardKicker}>Switch sides</Text>
-        <Text style={styles.switchCardTitle}>{side === "left" ? "Left side" : "Right side"}</Text>
-      </View>
-    </Pressable>
-  )
-}
-
 // What to do, in one glance: the target paired with the trained quality —
-// "● Max force · 3–6 reps" — so the athlete knows why this rep range.
+// "● Max force · 3–6 reps" — so the athlete knows why this rep range. The
+// focus is a word, in the text colour (no red or yellow, docs/design-system.md).
 function targetLine(ex: Exercise, C: Palette): { label?: string; color?: string; amount: string } {
   if (ex.type === "7/3s") return { amount: `7s hang · 3s rest × ${ex.series} · ${ex.edge}` }
   // A mobility hold typed as "30s" on a reps exercise reads as seconds.
@@ -2159,8 +2116,16 @@ function targetLine(ex: Exercise, C: Palette): { label?: string; color?: string;
   const range = reps ? amountLabel(reps.replace(/\s*-\s*/, "–"), timed ? "seconds" : ex.unit) : ""
   const amount = ex.type === "both_sides" && range ? `${range} each side` : range
   if (ex.movementType === "mobility") return { label: "Mobility", color: C.textSecondary, amount }
-  if (ex.focus) return { label: FOCUS_LABEL[ex.focus], color: FOCUS_COLOR[ex.focus], amount }
+  if (ex.focus) return { label: FOCUS_LABEL[ex.focus], color: C.textSecondary, amount }
   return { amount }
+}
+
+// The target as the running screens show it: the number big ("8–12", "30")
+// and what it counts in words ("Reps · each side").
+function targetParts(ex: RepExercise | BothSidesExercise): { big: string; unit: string } {
+  const range = ex.reps.match(/\d+(\s*[-–]\s*\d+)?/)?.[0]
+  const big = range ? range.replace(/\s*[-–]\s*/, "–") : ex.reps.trim() || "—"
+  return { big, unit: `${isTimedExercise(ex) ? "Seconds" : "Reps"}${ex.type === "both_sides" ? " · each side" : ""}` }
 }
 
 // One exercise as a row (intro list, "Up next" on the rest screen): photo
@@ -2211,40 +2176,18 @@ function formatRest(secs: number): string {
   return r ? `${m}:${String(r).padStart(2, "0")}` : `${m} min`
 }
 
-// Kicker + name + target line, sitting right under the photo (overlapping
-// its fade) so photo and name read as one thing.
-function ExerciseHeader({ name, exercise }: { name: string; exercise: Exercise }) {
-  const C = useC()
-  const styles = useSheet(sheet)
-  const { label, color, amount } = targetLine(exercise, C)
-  return (
-    <View style={[styles.exHeader, !exercise.photoUri && { marginTop: 16 }]}>
-      <View style={styles.exNameRow}>
-        <Text style={styles.exName}>
-          {name}
-        </Text>
-        <ExerciseNotesIcon notes={exercise.notes} />
-      </View>
-      {(!!label || !!amount) && (
-        <View style={styles.exTargetRow}>
-          {!!label && <View style={[styles.exFocusDot, { backgroundColor: color }]} />}
-          {!!label && <Text style={[styles.exFocusLabel, { color }]}>{label}</Text>}
-          {!!label && !!amount && <Text style={styles.exTargetSep}>·</Text>}
-          {!!amount && <Text style={styles.exTargetAmount}>{amount}</Text>}
-        </View>
-      )}
-    </View>
-  )
-}
-
-// ─── Reps / both-sides exercise: Brief → (Timer) → Log ───────────────────────
-// docs/sc-block-ux.md Phase 7. The athlete reads the exercise, puts the
-// phone down, trains, comes back and reports — so the screen is split by
-// before vs after:
-// - Brief: what to do (photo, focus cue) and everything that sets the load
-//   (weight / level, suggestion, easier-round and swap banners).
-// - Timer: timed exercises only; both-sides runs left → right here.
-// - Log: what happened — reps (or seconds) per side, one effort, Done.
+// ─── Reps / both-sides exercise: Brief → (Hold) → Set & log ──────────────────
+// docs/sc-block-ux.md Phases 7–8. The athlete reads the exercise, puts the
+// phone down, trains, comes back and reports:
+// - Brief (round 1, or after a drop / swap): photo, the target big, the
+//   focus as a word, and the load card (Change opens one sheet for weight,
+//   band, level and setting).
+// - Set & log (reps): the target and load stay big while the set is done,
+//   then the reps (one "each side" row) and an optional effort. Round 2+
+//   opens here.
+// - Hold (timed): one tap, then get ready → hold → (switch → hold) by
+//   itself (components/sc/ScHold.tsx), to Held: the seconds already filled
+//   in, tap one to fix it.
 
 type Side = "left" | "right"
 // Edge Lifts with a max, round 1: brief → warmup ⇄ warmupRest (× 4) → timer.
@@ -2282,14 +2225,14 @@ interface LoggedExerciseUIProps {
   warmup?: WarmupSet[]     // Edge Lifts, round 1: the warm-up holds before it
   noMax?: boolean          // Edge Lifts / Max Hangs, round 1, and the athlete has no max yet
   grip?: string            // Max Hangs: the edge size it's done on
-  showSwitchCard: boolean  // timed both-sides: first switch of the block only
-  onSwitchCardShown: () => void
+  initialLog?: Omit<ExerciseLog, "round">  // a set already logged (Undo / Back): reopens on its log screen with it
+  nextLabel?: string       // the Done bar's "Next · …"
   onDone: (log: Omit<ExerciseLog, "round">) => void
 }
 
 function LoggedExerciseUI({
   exercise, levelChain, weightUnit, onWeightUnitChange, initialWeight, initialLevel, initialBand, suggestedBand, onBandFound, pullupTest, needsPullupTest, pullupRetest, onPullupTestDone, suggestionNote, suggestionDetail,
-  roundDrop, onPickEasier, onChangeExercise, swapNote, onUndoSwap, setting, initialHardest, startOnBrief, warmup, noMax, grip, showSwitchCard, onSwitchCardShown, onDone,
+  roundDrop, onPickEasier, onChangeExercise, swapNote, onUndoSwap, setting, initialHardest, startOnBrief, warmup, noMax, grip, initialLog, nextLabel, onDone,
 }: LoggedExerciseUIProps) {
   const C = useC()
   const styles = useSheet(sheet)
@@ -2298,16 +2241,25 @@ function LoggedExerciseUI({
   const isLevelMode = !!levelChain
   const target = targetFor(exercise.focus, exercise.reps, isTimed ? "seconds" : "reps")
   const timerTarget = targetNumber(exercise.reps)
+  const parts = targetParts(exercise)
   const startWeight = parseFloat(initialWeight ?? "") || 0
   // With no suggested level (no history yet), start on the prescribed step.
   const startLevel = initialLevel ?? (levelChain ? levelChain.chain[levelChain.prescribedIdx] : undefined)
   const weightStep = 0.5
+  // A redo starts from what that set was logged at, not from the next
+  // round's prefill (a drop may have moved it since).
+  const num = (v?: string) => { const n = parseFloat(v ?? ""); return Number.isFinite(n) ? n : null }
+  const redo = initialLog
+  const redoLevel = redo && levelChain
+    ? levelChain.chain.find((l) => (redo.levelId ? l.exerciseId === redo.levelId : l.name === redo.exerciseName))
+    : undefined
+  const redoBand = redo?.band != null ? ladderIndexOf(redo.band) : -1
 
-  const [step, setStep] = useState<Step>(startOnBrief ? "brief" : isTimed ? "timer" : "log")
+  const [step, setStep] = useState<Step>(redo ? "log" : startOnBrief ? "brief" : isTimed ? "timer" : "log")
   // One load for the exercise (both sides included) — it's set before lifting.
-  const [weight, setWeight] = useState<number>(startWeight)
-  const [level, setLevel] = useState<LevelStep | undefined>(startLevel)
-  const [band, setBand] = useState<number>(initialBand)
+  const [weight, setWeight] = useState<number>(redo ? num(redo.weight ?? redo.weightLeft) ?? 0 : startWeight)
+  const [level, setLevel] = useState<LevelStep | undefined>(redoLevel ?? startLevel)
+  const [band, setBand] = useState<number>(redoBand >= 0 ? redoBand : initialBand)
   // Fresh result from this brief (a retest's starts empty: the old one is
   // what's being redone).
   const [testResult, setTestResult] = useState<PullupTestResult | undefined>(pullupRetest ? undefined : pullupTest)
@@ -2316,22 +2268,32 @@ function LoggedExerciseUI({
   // with the most help (no negatives either).
   const [fallbackNote, setFallbackNote] = useState<string | null>(null)
   const askPullupTest = !!needsPullupTest && !testResult && !retestSkipped
-  const [effort, setEffort] = useState<Effort | null>(null)
+  const [effort, setEffort] = useState<Effort | null>(redo?.effort ?? null)
   // Set on the brief, like the load: the app can't measure the setting, so
   // the athlete says when they're on the hardest one.
-  const [hardest, setHardest] = useState(!!initialHardest)
+  const [hardest, setHardest] = useState(redo?.atHardestSetting ?? !!initialHardest)
   // Reps / seconds per side; one-sided exercises use `left` only. Nothing is
-  // preselected — Done waits for a pick (see AmountInput).
-  const [amounts, setAmounts] = useState<Record<Side, number | null>>({ left: null, right: null })
+  // preselected — Done waits for a pick (see RepChips).
+  const [amounts, setAmounts] = useState<Record<Side, number | null>>(
+    !redo ? { left: null, right: null }
+    : sides ? { left: num(redo.repsLeft), right: num(redo.repsRight) }
+    : { left: num(redo.repsCompleted), right: null },
+  )
   const setAmount = (s: Side) => (v: number) => setAmounts((prev) => ({ ...prev, [s]: v }))
-  // Timer step, both-sides: whose hold is up, and the switch card.
-  const [timerSide, setTimerSide] = useState<Side>("left")
-  const [switching, setSwitching] = useState(false)
+  // Both sides by reps: one "each side" row until "Left and right differ".
+  const [split, setSplit] = useState(!!redo && sides && redo.repsLeft !== redo.repsRight)
+  // Timed: the hold starts by itself when it comes from the brief's bar
+  // (one tap); otherwise (round 2+) it waits on its Start bar. Held shows
+  // how each side's hold went.
+  const [autoStart, setAutoStart] = useState(false)
+  const [heldNotes, setHeldNotes] = useState<Partial<Record<Side, HeldNote>>>({})
+  // The brief's load sheet (weight, band, level, setting).
+  const [loadOpen, setLoadOpen] = useState(false)
   // Warm-up: which hold is up (or which one the rest leads to), and whether
   // it's all done (a note on the first set).
   const [warmIdx, setWarmIdx] = useState(0)
   const [warmSide, setWarmSide] = useState<Side>("left")   // both sides: left, then right
-  const [warmedUp, setWarmedUp] = useState(false)
+  const [warmedUp, setWarmedUp] = useState(!!initialLog)   // a redo was warmed up already
   const hasWarmup = !!warmup && warmup.length > 0
   const firstSetStep: Step = isTimed ? "timer" : "log"
 
@@ -2377,7 +2339,8 @@ function LoggedExerciseUI({
       levelId: isLevelMode ? level?.exerciseId || undefined : undefined,
       effort: effort ?? undefined,
       ...(bandFocus && band >= 0 ? { band: comboId(BAND_LADDER[band]) } : {}),
-      adjustedFrom: adjustedFromFor(activeDrop, weight, level, band),
+      // A redo keeps the easier round its first log recorded.
+      adjustedFrom: activeDrop ? adjustedFromFor(activeDrop, weight, level, band) : redo?.adjustedFrom,
       ...(setting ? { atHardestSetting: hardest } : {}),
       ...(grip ? { edge: grip } : {}),
     }
@@ -2388,19 +2351,23 @@ function LoggedExerciseUI({
       : { ...base, repsCompleted: String(amounts.left), weight: w, rpe })
   }
 
-  // Timer + Log: the exercise as one tappable row (→ back to the brief).
-  // Both-sides timer: it follows the side being worked.
+  // Warm-up holds: the exercise as one tappable row (→ back to the brief).
   const header = (
     <View style={{ marginTop: 16 }}>
       <ExerciseRow
         exercise={exercise} name={displayName} load={loadLabel} onPress={() => setStep("brief")}
-        side={sides && step === "timer" ? timerSide : undefined}
       />
     </View>
   )
 
   // ── Brief ──
   if (step === "brief") {
+    const warmupFirst = hasWarmup && !warmedUp
+    // The load card: the band, the weight (or bodyweight), or the ladder step.
+    const stepIdx = levelChain && level ? levelChain.chain.findIndex((l) => l.exerciseId === level.exerciseId && l.name === level.name) : -1
+    const load = bandFocus && band >= 0 ? { label: "Band", value: comboLabel(BAND_LADDER[band]) }
+      : usesWeight ? { label: warmupFirst ? "Main sets" : "Load", value: weight > 0 ? `${weight} ${weightUnit}` : "Bodyweight" }
+      : { label: "Level", value: levelChain && stepIdx >= 0 ? `Step ${stepIdx + 1} of ${levelChain.chain.length}` : displayName }
     return (
       <ExerciseScreen
         scrollKey="brief"
@@ -2410,40 +2377,36 @@ function LoggedExerciseUI({
           ? <PillButton title="Find your band" icon="arrow-forward" onPress={() => setStep("bandTest")} />
           : hasWarmup && !warmedUp
           ? <PillButton title="Start warm-up" icon="timer-outline" onPress={() => { setWarmIdx(0); setStep("warmup") }} />
-          : <PillButton title={isTimed ? "Start timer" : "Log reps"} icon={isTimed ? "timer-outline" : "arrow-forward"} onPress={() => setStep(firstSetStep)} />}
+          : isTimed
+          // One tap: get ready, hold, switch sides and hold run by themselves.
+          ? <StartBar label={`Start ${timerTarget} s hold`} sub={sides ? "Left, then right · switches by itself" : "5 s to get ready"} onPress={() => { setAutoStart(true); setStep("timer") }} />
+          : <StartBar label="Start set" sub="Then log your reps" onPress={() => setStep("log")} />}
       >
-        <ExercisePhotoBanner photoUri={exercise.photoUri} notes={exercise.notes} />
-        <ExerciseHeader name={displayName} exercise={exercise} />
+        <ExercisePhotoBanner photoUri={exercise.photoUri} notes={exercise.notes} height={150} />
+        <ScTargetHead
+          name={displayName}
+          big={parts.big}
+          unit={parts.unit}
+          focus={exercise.focus ? FOCUS_LABEL[exercise.focus] : undefined}
+          cue={!warmupFirst && exercise.focus ? FOCUS_CUE[exercise.focus] : undefined}
+          accessory={exercise.photoUri ? undefined : <ExerciseNotesIcon notes={exercise.notes} />}
+        />
         {!!grip && <GripCard edge={grip} secs={timerTarget} />}
-        {hasWarmup && !warmedUp ? <WarmupList sets={warmup!} unit={weightUnit} /> : <FocusCue exercise={exercise} />}
+        {warmupFirst && <WarmupList sets={warmup!} unit={weightUnit} />}
         {!!noMax && (
           <View style={styles.noMaxCard}>
             <Text style={styles.noMaxTitle}>{grip ? `No max yet on ${grip}` : "No max yet"}</Text>
             <Text style={styles.noMaxText}>Warm up by feel today. Your coach will set up a test.</Text>
           </View>
         )}
-        {!!activeDrop && <RoundDropBanner drop={activeDrop} onUndo={undoDrop} onPickEasier={onPickEasier} />}
         {!!swapNote && !!onUndoSwap && <SwapBanner note={swapNote} onUndo={onUndoSwap} />}
-        <LoadControl
-          weight={weight} setWeight={setWeight} weightUnit={weightUnit} onWeightUnitChange={onWeightUnitChange} weightStep={weightStep}
-          levelChain={levelChain} level={level} setLevel={setLevel}
-          weightWithLevel={isLevelMode && usesWeight}
-          suggestedLevelId={initialLevel?.exerciseId}
-          suggestionNote={activeSuggestionNote}
-          suggestionDetail={activeSuggestionNote ? suggestionDetail : undefined}
-          prefix={hasWarmup && !warmedUp ? "Then" : undefined}
-        />
         {askPullupTest && (
           <View style={styles.noMaxCard}>
             <Text style={styles.noMaxTitle}>{pullupRetest ? "Pull-up retest" : "First pull-up session"}</Text>
             <Text style={styles.noMaxText}>
               {pullupRetest ? "Time to check your pull-ups again: the test updates your pull-up for each focus." : "A short test picks the right pull-up for each focus."} Scapulas retracted on every rep.
             </Text>
-            {pullupRetest && (
-              <Pressable onPress={() => setRetestSkipped(true)} hitSlop={6}>
-                <Text style={styles.linkText}>Not today</Text>
-              </Pressable>
-            )}
+            {pullupRetest && <TextLink label="Not today" onPress={() => setRetestSkipped(true)} />}
           </View>
         )}
         {!!fallbackNote && (
@@ -2451,19 +2414,50 @@ function LoggedExerciseUI({
             <Text style={styles.noMaxText}>{fallbackNote}</Text>
           </View>
         )}
-        {!askPullupTest && !!bandFocus && (needsBandTest
-          ? (
-            <>
-              <View style={styles.noMaxCard}>
-                <Text style={styles.noMaxTitle}>No band yet</Text>
-                <Text style={styles.noMaxText}>A short test finds the band for {target ? `${target.low}–${target.high}` : "your"} reps. Already know it? Pick it below.</Text>
-              </View>
-              <BandPicker value={band} onChange={(i) => { setBand(i); onBandFound(i) }} />
-            </>
-          )
-          : <BandPicker value={band} suggested={suggestedBand} onChange={setBand} onRetest={() => setStep("bandTest")} />)}
-        {!!setting && <SettingCard setting={setting} hardest={hardest} onChange={setHardest} />}
-        {!!onChangeExercise && <ChangeExerciseLink onPress={onChangeExercise} />}
+        {!askPullupTest && needsBandTest ? (
+          <>
+            <View style={styles.noMaxCard}>
+              <Text style={styles.noMaxTitle}>No band yet</Text>
+              <Text style={styles.noMaxText}>A short test finds the band for {target ? `${target.low}–${target.high}` : "your"} reps. Already know it? Pick it below.</Text>
+            </View>
+            <BandPicker value={band} onChange={(i) => { setBand(i); onBandFound(i) }} />
+          </>
+        ) : (
+          <ScLoadCard
+            label={load.label}
+            value={load.value}
+            // One reason line: the easier (or harder) round, or why the load moved since last time.
+            reason={activeDrop?.note ?? activeSuggestionNote}
+            onChange={() => setLoadOpen(true)}
+            onUndo={activeDrop?.undo ? undoDrop : undefined}
+          />
+        )}
+        {!!activeDrop?.pickEasier && !!onPickEasier && (
+          <View style={styles.ghostStart}>
+            <Ghost label="Pick an easier exercise" icon="swap-horizontal" onPress={onPickEasier} />
+          </View>
+        )}
+        {!!onChangeExercise && (
+          <View style={styles.ghostStart}>
+            <Ghost label="Change exercise" icon="swap-horizontal" onPress={onChangeExercise} />
+          </View>
+        )}
+        <ScSheet visible={loadOpen} title={load.label === "Main sets" ? "Change load" : `Change ${load.label.toLowerCase()}`} onClose={() => setLoadOpen(false)}>
+          <LoadControl
+            open
+            weight={weight} setWeight={setWeight} weightUnit={weightUnit} onWeightUnitChange={onWeightUnitChange} weightStep={weightStep}
+            levelChain={levelChain} level={level} setLevel={setLevel}
+            weightWithLevel={isLevelMode && usesWeight}
+            suggestedLevelId={initialLevel?.exerciseId}
+            suggestionNote={activeSuggestionNote}
+            suggestionDetail={activeSuggestionNote ? suggestionDetail : undefined}
+            prefix={warmupFirst ? "Then" : undefined}
+          />
+          {!!bandFocus && !needsBandTest && (
+            <BandPicker value={band} suggested={suggestedBand} onChange={setBand} onRetest={() => { setLoadOpen(false); setStep("bandTest") }} />
+          )}
+          {!!setting && <SettingCard setting={setting} hardest={hardest} onChange={setHardest} />}
+        </ScSheet>
       </ExerciseScreen>
     )
   }
@@ -2578,77 +2572,85 @@ function LoggedExerciseUI({
     )
   }
 
-  // ── Timer (timed only) ──
+  // ── Hold (timed only) ──
   if (step === "timer") {
-    const side = timerSide
-    const holdDone = amounts[side] != null
-    const toRight = sides && side === "left"
-    function switchToRight() {
-      setTimerSide("right")
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
-      if (showSwitchCard) {
-        setSwitching(true)
-        onSwitchCardShown()
-      }
-    }
-    // Skip the timer: steppers on Log, starting at the target's low end.
+    // Skip the timer: Held with the seconds at the target's low end, to fix there.
     function enterManually() {
       const start = target?.low ?? timerTarget
       setAmounts((prev) => ({ left: prev.left ?? start, right: sides ? prev.right ?? start : null }))
+      setHeldNotes(sides ? { left: "entered", right: "entered" } : { left: "entered" })
       setStep("log")
     }
+    const how = (early: boolean): HeldNote => (early ? "early" : "full")
     return (
-      <ExerciseScreen
-        background={sides ? <SideGlow side={side} /> : undefined}
-        overlay={switching ? <SwitchSidesCard side={side} onDone={() => setSwitching(false)} /> : undefined}
-        scrollKey={`timer-${side}`}
-        footer={<PillButton
-          title={!holdDone ? "Finish the hold first" : toRight ? "Switch to right side" : "Log it"}
-          icon="arrow-forward"
-          onPress={toRight ? switchToRight : () => setStep("log")}
-          disabled={!holdDone}
-        />}
-      >
-        {header}
-        {warmedUp && <WarmedUpNote />}
-        <View style={styles.inputSection}>
-          {sides
-            ? <Text style={[styles.timerSideTitle, sideAlign(side)]}>{side === "left" ? "Left side" : "Right side"}</Text>
-            : <Text style={styles.sectionLabel}>Hold timer</Text>}
-          <TimedAmountControl key={side} target={timerTarget} onChange={setAmount(side)} />
-          <Pressable onPress={enterManually} hitSlop={6}>
-            <Text style={styles.linkText}>Enter seconds instead</Text>
-          </Pressable>
-        </View>
-      </ExerciseScreen>
+      <ScHold
+        name={displayName}
+        target={timerTarget}
+        sides={sides}
+        autoStart={autoStart}
+        onManual={enterManually}
+        onNamePress={() => setStep("brief")}
+        onDone={(r: HoldResult) => {
+          setAmounts({ left: r.left, right: sides ? r.right ?? 0 : null })
+          setHeldNotes(sides ? { left: how(r.leftEarly), right: how(r.rightEarly) } : { left: how(r.leftEarly) })
+          setAutoStart(false)
+          setStep("log")
+        }}
+      />
     )
   }
 
-  // ── Log ──
-  const lockedTitle = sides ? "Pick both sides first" : isTimed ? "Log the seconds first" : "Pick your reps first"
+  // ── Set & log (reps) / Held (timed) ──
+  const doneBar = (
+    <StartBar
+      label="Done"
+      sub={complete ? nextLabel : sides && split ? "Pick both sides first" : "Pick your reps first"}
+      icon="checkmark"
+      onPress={handleSave}
+      disabled={!complete}
+    />
+  )
+  if (isTimed) {
+    return (
+      <ExerciseScreen scrollKey="held" footer={doneBar}>
+        <ScHeld
+          name={displayName}
+          target={timerTarget}
+          sides={sides}
+          amounts={amounts}
+          notes={heldNotes}
+          onChange={(s, v) => setAmount(s)(v)}
+          effort={usesWeight ? { value: effort, onChange: setEffort } : undefined}
+          onNamePress={() => setStep("brief")}
+        />
+      </ExerciseScreen>
+    )
+  }
   return (
-    <ExerciseScreen
-      scrollKey="log"
-      footer={<PillButton title={complete ? "Done" : lockedTitle} icon="checkmark" onPress={handleSave} disabled={!complete} />}
-    >
-      {header}
-      {warmedUp && !isTimed && <WarmedUpNote />}
-      {logSides.map((s) => (
-        <View key={s} style={styles.inputSection}>
-          <Text style={styles.sectionLabel}>
-            {sides ? (s === "left" ? "Left side" : "Right side") : isTimed ? "Seconds held" : "How many reps?"}
-          </Text>
-          {isTimed
-            ? <Stepper value={amounts[s] ?? target?.low ?? timerTarget} onChange={setAmount(s)} suffix=" s" />
-            : <AmountInput target={target} value={amounts[s]} onChange={setAmount(s)} />}
-        </View>
-      ))}
-      {usesWeight && (
-        <View style={styles.inputSection}>
-          <Text style={styles.sectionLabel}>How did it feel? (optional)</Text>
-          <EffortChips value={effort} onChange={setEffort} />
-        </View>
-      )}
+    <ExerciseScreen scrollKey="log" footer={doneBar}>
+      {warmedUp && hasWarmup && !redo && <WarmedUpNote />}
+      {/* Readable from the floor while the set is done; tap for the brief. */}
+      <ScSetLogHero name={displayName} big={parts.big} unit={parts.unit} load={loadLabel} onPress={() => setStep("brief")} />
+      <View style={styles.hairline} />
+      <View style={styles.logRows}>
+        {sides && !split ? (
+          <View>
+            <Label right={<TextLink label="Left and right differ" onPress={() => setSplit(true)} />}>How many? · each side</Label>
+            <RepChips target={target} value={amounts.left} onChange={(v) => setAmounts({ left: v, right: v })} label="Reps each side" />
+          </View>
+        ) : logSides.map((s) => (
+          <View key={s}>
+            <Label align={s === "right" ? "right" : undefined}>{sides ? (s === "left" ? "Left side" : "Right side") : "How many?"}</Label>
+            <RepChips target={target} value={amounts[s]} onChange={setAmount(s)} label={sides ? `${s === "left" ? "Left" : "Right"} side reps` : "Reps"} />
+          </View>
+        ))}
+        {usesWeight && (
+          <View>
+            <Label>Effort · optional</Label>
+            <EffortRow value={effort} onChange={setEffort} />
+          </View>
+        )}
+      </View>
     </ExerciseScreen>
   )
 }
@@ -3130,43 +3132,17 @@ function SettingCard({ setting, hardest, onChange }: { setting: ExerciseSetting;
   )
 }
 
-// "Change exercise": opens the swap picker (any library exercise, this
-// session only). Low-key — the default is doing what the coach set.
-function ChangeExerciseLink({ onPress }: { onPress: () => void }) {
-  const C = useC()
-  const styles = useSheet(sheet)
-  return (
-    <Pressable onPress={onPress} hitSlop={6} style={styles.changeExercise}>
-      <Ionicons name="swap-horizontal" size={16} color={C.textSecondary} />
-      <Text style={styles.changeExerciseText}>Change exercise</Text>
-    </Pressable>
-  )
-}
-
-// The brief's "what this focus means right now" line, under the target.
-function FocusCue({ exercise }: { exercise: Exercise }) {
-  const styles = useSheet(sheet)
-  if (exercise.type === "7/3s" || exercise.movementType === "mobility" || !exercise.focus) return null
-  return (
-    <Text style={[styles.focusCue, { borderLeftColor: FOCUS_COLOR[exercise.focus] }]}>
-      {FOCUS_CUE[exercise.focus]}
-    </Text>
-  )
-}
-
 // ─── Mobility Exercise UI ─────────────────────────────────────────────────────
 
 // Mobility doesn't progress: no weight, RPE, level or suggestions — the
-// athlete does the target and taps Done. Timed ones (isTimedExercise) keep
-// everything on one screen: photo, details and the hold timer under them
-// (5 s get-ready, beeps on the last 3 s and at the end — the same
-// TimedAmountControl as other timed exercises). Both-sides holds run left →
-// right on the same screen. Done logs the seconds held, or the target when
-// the timer wasn't used.
-function MobilityExerciseUI({ exercise, showSwitchCard, onSwitchCardShown, onChangeExercise, swapNote, onUndoSwap, onDone }: {
+// athlete does the target and taps Done. Timed ones (isTimedExercise) run on
+// the same one-tap hold as other timed exercises (components/sc/ScHold.tsx:
+// get ready 5 s, hold, switch sides by itself) to Held, without effort.
+// "Log it without the timer" logs the target, as Done did before.
+function MobilityExerciseUI({ exercise, initialLog, nextLabel, onChangeExercise, swapNote, onUndoSwap, onDone }: {
   exercise: RepExercise | BothSidesExercise
-  showSwitchCard: boolean
-  onSwitchCardShown: () => void
+  initialLog?: Omit<ExerciseLog, "round">  // a set already logged (Undo / Back)
+  nextLabel?: string
   onChangeExercise?: () => void
   swapNote?: string
   onUndoSwap?: () => void
@@ -3176,48 +3152,76 @@ function MobilityExerciseUI({ exercise, showSwitchCard, onSwitchCardShown, onCha
   const isTimed = isTimedExercise(exercise)
   const sides = exercise.type === "both_sides"
   const target = targetNumber(exercise.reps)
-  const [held, setHeld] = useState<Record<Side, number | null>>({ left: null, right: null })
-  const [timerSide, setTimerSide] = useState<Side>("left")
-  const [switching, setSwitching] = useState(false)
+  const parts = targetParts(exercise)
+  const num = (v?: string) => { const n = parseFloat(v ?? ""); return Number.isFinite(n) ? n : null }
+  const [step, setStep] = useState<"brief" | "hold" | "held">(initialLog && isTimed ? "held" : "brief")
+  const [held, setHeld] = useState<Record<Side, number | null>>(
+    !initialLog ? { left: null, right: null }
+    : sides ? { left: num(initialLog.repsLeft), right: num(initialLog.repsRight) }
+    : { left: num(initialLog.repsCompleted), right: null },
+  )
+  const [notes, setNotes] = useState<Partial<Record<Side, HeldNote>>>({})
 
-  function handleSave() {
+  function save(secs?: Record<Side, number | null>) {
     const base = { exerciseIndex: 0, exerciseName: exercise.name }
     if (!isTimed) return onDone({ ...base, repsCompleted: exercise.reps || undefined })
-    const secs = (s: Side) => String(held[s] ?? target)
-    onDone(sides ? { ...base, repsLeft: secs("left"), repsRight: secs("right") } : { ...base, repsCompleted: secs("left") })
+    const v = (s: Side) => String(secs?.[s] ?? target)
+    onDone(sides ? { ...base, repsLeft: v("left"), repsRight: v("right") } : { ...base, repsCompleted: v("left") })
   }
 
-  const side = timerSide
-  // Both sides: once the left hold is done, the button moves to the right side.
-  const toRight = isTimed && sides && side === "left" && held.left != null
-  function switchToRight() {
-    setTimerSide("right")
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
-    if (showSwitchCard) {
-      setSwitching(true)
-      onSwitchCardShown()
-    }
+  if (step === "hold") {
+    const how = (early: boolean): HeldNote => (early ? "early" : "full")
+    return (
+      <ScHold
+        name={exercise.name}
+        target={target}
+        sides={sides}
+        autoStart
+        onDone={(r: HoldResult) => {
+          setHeld({ left: r.left, right: sides ? r.right ?? 0 : null })
+          setNotes(sides ? { left: how(r.leftEarly), right: how(r.rightEarly) } : { left: how(r.leftEarly) })
+          setStep("held")
+        }}
+      />
+    )
+  }
+  if (step === "held") {
+    return (
+      <ExerciseScreen scrollKey="mobility-held" footer={<StartBar label="Done" sub={nextLabel} icon="checkmark" onPress={() => save(held)} />}>
+        <ScHeld
+          name={exercise.name}
+          target={target}
+          sides={sides}
+          amounts={held}
+          notes={notes}
+          onChange={(s, v) => setHeld((prev) => ({ ...prev, [s]: v }))}
+          onNamePress={() => setStep("brief")}
+        />
+      </ExerciseScreen>
+    )
   }
   return (
     <ExerciseScreen
-      background={isTimed && sides && side === "right" ? <SideGlow side={side} /> : undefined}
-      overlay={switching ? <SwitchSidesCard side={side} onDone={() => setSwitching(false)} /> : undefined}
-      footer={toRight
-        ? <PillButton title="Switch to right side" icon="arrow-forward" onPress={switchToRight} />
-        : <PillButton title="Done" icon="checkmark" onPress={handleSave} />}
+      scrollKey="mobility"
+      footer={isTimed
+        ? <StartBar label={`Start ${target} s hold`} sub={sides ? "Left, then right · switches by itself" : "5 s to get ready"} onPress={() => setStep("hold")} />
+        : <StartBar label="Done" sub={nextLabel} icon="checkmark" onPress={() => save()} />}
     >
-      <ExercisePhotoBanner photoUri={exercise.photoUri} notes={exercise.notes} />
-      <ExerciseHeader name={exercise.name} exercise={exercise} />
+      <ExercisePhotoBanner photoUri={exercise.photoUri} notes={exercise.notes} height={150} />
+      <ScTargetHead
+        name={exercise.name}
+        big={parts.big}
+        unit={parts.unit}
+        focus="Mobility"
+        accessory={exercise.photoUri ? undefined : <ExerciseNotesIcon notes={exercise.notes} />}
+      />
       {!!swapNote && !!onUndoSwap && <SwapBanner note={swapNote} onUndo={onUndoSwap} />}
-      {isTimed && (
-        <View style={styles.inputSection}>
-          {sides
-            ? <Text style={[styles.timerSideTitle, sideAlign(side)]}>{side === "left" ? "Left side" : "Right side"}</Text>
-            : <Text style={styles.sectionLabel}>Hold timer</Text>}
-          <TimedAmountControl key={side} target={target} onChange={(v) => setHeld((prev) => ({ ...prev, [side]: v }))} />
+      {isTimed && <TextLink label="Log it without the timer" onPress={() => save()} />}
+      {!!onChangeExercise && (
+        <View style={styles.ghostStart}>
+          <Ghost label="Change exercise" icon="swap-horizontal" onPress={onChangeExercise} />
         </View>
       )}
-      {!!onChangeExercise && <ChangeExerciseLink onPress={onChangeExercise} />}
     </ExerciseScreen>
   )
 }
@@ -3226,51 +3230,31 @@ function MobilityExerciseUI({ exercise, showSwitchCard, onSwitchCardShown, onCha
 
 interface SevenThreesUIProps {
   exercise: SevenThreesExercise
+  initialLog?: Omit<ExerciseLog, "round">  // a set already logged (Undo / Back): opens on Done
+  nextLabel?: string
   onDone: (log: Omit<ExerciseLog, "round">) => void
 }
 
 type SevenThreesPhase = "ready" | "hanging" | "prepare" | "resting" | "done"
 
-function SevenThreesUI({ exercise, onDone }: SevenThreesUIProps) {
+// 7 s hang / 3 s rest repeaters on the hold screen (components/sc/ScHold.tsx
+// HoldFrame): HANG and REST as words, "Series 3 of 6", the big dial (tap to
+// pause). Go cue when a hang starts, stop cue when it ends; no ticks (the
+// rests are 3 s).
+function SevenThreesUI({ exercise, initialLog, nextLabel, onDone }: SevenThreesUIProps) {
   const C = useC()
-  const styles = useSheet(sheet)
-  const [seriesDone, setSeriesDone] = useState(0)
-  const [innerPhase, setInnerPhase] = useState<SevenThreesPhase>("ready")
+  const [seriesDone, setSeriesDone] = useState(initialLog?.seriesDone ?? 0)
+  const [innerPhase, setInnerPhase] = useState<SevenThreesPhase>(initialLog ? "done" : "ready")
   const [timeRemaining, setTimeRemaining] = useState<number | null>(null)
-  const [effort, setEffort] = useState<Effort | null>(null)
+  const [effort, setEffort] = useState<Effort | null>(initialLog?.effort ?? null)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const hangSoundRef = useRef<Audio.Sound | null>(null)
-  const restSoundRef = useRef<Audio.Sound | null>(null)
 
   useEffect(() => {
-    Audio.setAudioModeAsync({ playsInSilentModeIOS: true })
-
-    async function loadSounds() {
-      const { sound: hangSound } = await Audio.Sound.createAsync(
-        require("@/assets/images/sounds/beepExercise.mp3")
-      )
-      const { sound: restSound } = await Audio.Sound.createAsync(
-        require("@/assets/images/sounds/beepRest.mp3")
-      )
-      hangSoundRef.current = hangSound
-      restSoundRef.current = restSound
-    }
-    loadSounds()
-
+    preloadCues()
     return () => {
       if (timerRef.current !== null) clearInterval(timerRef.current)
-      hangSoundRef.current?.unloadAsync()
-      restSoundRef.current?.unloadAsync()
     }
   }, [])
-
-  async function playSound(ref: React.MutableRefObject<Audio.Sound | null>) {
-    try {
-      await ref.current?.replayAsync()
-    } catch {
-      // sound not yet loaded or already unloaded, skip
-    }
-  }
 
   // The running countdown: when it ends and what runs next. Kept in refs so
   // pause can stash the time left and resume can pick the same step back up.
@@ -3318,7 +3302,7 @@ function SevenThreesUI({ exercise, onDone }: SevenThreesUIProps) {
     setSeriesDone(0)
     setInnerPhase("prepare")
     startTimer(5, () => {
-      playSound(hangSoundRef)
+      cue.go()
       runNextSeries(0)
     })
   }
@@ -3326,14 +3310,14 @@ function SevenThreesUI({ exercise, onDone }: SevenThreesUIProps) {
   function runNextSeries(done: number) {
     setInnerPhase("hanging")
     startTimer(7, () => {
-      playSound(restSoundRef)
+      cue.stop()
       if (done + 1 >= exercise.series) {
         setSeriesDone(done + 1)
         setInnerPhase("done")
       } else {
         setInnerPhase("resting")
         startTimer(3, () => {
-          playSound(hangSoundRef)
+          cue.go()
           const next = done + 1
           setSeriesDone(next)
           runNextSeries(next)
@@ -3353,77 +3337,64 @@ function SevenThreesUI({ exercise, onDone }: SevenThreesUIProps) {
     })
   }
 
-  const fillPercent = ringFill(innerPhase === "hanging" ? 7 : 3, timeRemaining ?? 0)
+  const name = exercise.name || "7/3s"
+  // The dial for a step `total` s long; paused, it turns ink with "Paused".
+  const ring = (phase: "work" | "rest" | "prepare", total: number, title: string) => ({
+    fill: ringFill(total, timeRemaining ?? 0), color: timerColor(C, phase), title, seconds: timeRemaining ?? 0,
+    glow: phase === "work", paused, onTogglePause: paused ? resume : pause,
+  })
 
   if (innerPhase === "ready") {
     return (
-      <ExerciseScreen footer={<PillButton title="Start" icon="play" onPress={handleStart} />}>
-        <ExercisePhotoBanner photoUri={exercise.photoUri} notes={exercise.notes} />
-        <ExerciseHeader name={exercise.name || "7/3s"} exercise={exercise} />
+      <ExerciseScreen scrollKey="sevenThrees-ready" footer={<StartBar label="Start 7/3s" sub={`${exercise.series} × 7 s hang · 3 s rest`} onPress={handleStart} />}>
+        <ExercisePhotoBanner photoUri={exercise.photoUri} notes={exercise.notes} height={150} />
+        <ScTargetHead
+          name={name}
+          big="7/3"
+          unit={`${exercise.series} series · ${exercise.edge}`}
+          accessory={exercise.photoUri ? undefined : <ExerciseNotesIcon notes={exercise.notes} />}
+        />
       </ExerciseScreen>
     )
   }
 
   if (innerPhase === "prepare") {
     return (
-      <ExerciseScreen>
-        <View style={styles.exerciseCard}>
-          <Text style={styles.exerciseName}>Get ready</Text>
-          <Text style={styles.exerciseTarget}>{exercise.edge}</Text>
-
-          {/* The standard timer dial; its button pauses (Federico 2026-11-25). */}
-          <View style={styles.circularProgress}>
-            <TimerRing
-              size={200}
-              fill={ringFill(5, timeRemaining ?? 0)}
-              color={timerColor(C, "prepare")}
-              title="Prepare"
-              seconds={timeRemaining ?? 0}
-              paused={paused}
-              onTogglePause={paused ? resume : pause}
-            />
-          </View>
-        </View>
-      </ExerciseScreen>
+      <HoldFrame
+        name={name}
+        phase="Get ready"
+        sub={exercise.edge}
+        ring={ring("prepare", 5, "Get ready")}
+        next={`Next · hang 7 s · series 1 of ${exercise.series}`}
+      />
     )
   }
 
   if (innerPhase === "hanging" || innerPhase === "resting") {
+    const hanging = innerPhase === "hanging"
+    const n = seriesDone + 1
     return (
-      <ExerciseScreen>
-        <View style={styles.exerciseCard}>
-          <Text style={styles.exerciseName}>7/3s · {exercise.edge}</Text>
-          <Text style={styles.seriesCounter}>
-            Series {seriesDone + 1} of {exercise.series}
-          </Text>
-
-          <View style={styles.circularProgress}>
-            <TimerRing
-              size={220}
-              fill={fillPercent}
-              color={timerColor(C, paused ? "paused" : innerPhase === "hanging" ? "work" : "rest")}
-              title={paused ? "Paused" : innerPhase === "hanging" ? "Hang" : "Rest"}
-              seconds={timeRemaining ?? 0}
-              glow={innerPhase === "hanging" && !paused}
-              paused={paused}
-              onTogglePause={paused ? resume : pause}
-            />
-          </View>
-        </View>
-      </ExerciseScreen>
+      <HoldFrame
+        name={name}
+        phase={hanging ? "Hang" : "Rest"}
+        sub={`Series ${n} of ${exercise.series} · ${exercise.edge}`}
+        ring={hanging ? ring("work", 7, "Hang") : ring("rest", 3, "Rest")}
+        next={hanging ? (n < exercise.series ? "Next · rest 3 s" : "Next · log it") : `Next · hang · series ${n + 1} of ${exercise.series}`}
+      />
     )
   }
 
   if (innerPhase === "done") {
     return (
-      <ExerciseScreen footer={<PillButton title="Done" icon="checkmark" onPress={handleFinish} />}>
-        <View style={[styles.introHead, { marginTop: 8 }]}>
-          <Text style={styles.introTitle}>7/3s complete</Text>
-          <Text style={styles.introMeta}>{seriesDone} of {exercise.series} series · {exercise.edge}</Text>
+      <ExerciseScreen scrollKey="sevenThrees-done" footer={<StartBar label="Done" sub={nextLabel} icon="checkmark" onPress={handleFinish} />}>
+        <View style={{ gap: 6, marginTop: 8 }}>
+          <CardTitle size={24} numberOfLines={1}>{name}</CardTitle>
+          <PosterHeadline size={76} wordPerLine={false} numberOfLines={1}>Done</PosterHeadline>
+          <Mono size={11}>{`${seriesDone} of ${exercise.series} series · ${exercise.edge}`}</Mono>
         </View>
-        <View style={styles.inputSection}>
-          <Text style={styles.sectionLabel}>How did it feel? (optional)</Text>
-          <EffortChips value={effort} onChange={setEffort} />
+        <View>
+          <Label>Effort · optional</Label>
+          <EffortRow value={effort} onChange={setEffort} />
         </View>
       </ExerciseScreen>
     )
@@ -3435,36 +3406,14 @@ function SevenThreesUI({ exercise, onDone }: SevenThreesUIProps) {
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const sheet = paperSheet((C) => StyleSheet.create({
-  introContent: { flexGrow: 1, padding: 20, gap: 16 },
-  // Full-bleed hero: negative margins cancel the introContent padding; capped
-  // height + cover crops it so it doesn't dominate the screen.
-  hero: { marginTop: -20, marginHorizontal: -20, marginBottom: -8, height: 240 },
-  heroImg: { width: "100%", height: "100%" },
-  heroFade: { position: "absolute", left: 0, right: 0, bottom: 0, height: 110 },
-
   // Shared type scale / layout with Home & Plan (LatestWorkoutCard)
-  screenContent: { flexGrow: 1, paddingHorizontal: 20, paddingBottom: 24, gap: 16 },
-  screenFooter: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 20, backgroundColor: C.bg },
-  pillBtn: {
-    height: 52, borderRadius: 16, backgroundColor: C.green,
-    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10,
-  },
-  pillBtnSecondary: { backgroundColor: C.surfaceHigh },
-  switchCard: {
-    ...StyleSheet.absoluteFillObject, backgroundColor: C.bg, zIndex: 10,
-    justifyContent: "center", paddingHorizontal: 28,
-  },
+  screenContent: { flexGrow: 1, paddingHorizontal: 16, paddingBottom: 24, gap: 16 },
+  // The Start bar's place on every screen (as BlockIntro / ActiveScreen).
+  screenFooter: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, backgroundColor: C.bg },
   sideGlow: { ...StyleSheet.absoluteFillObject },
-  switchCardKicker: { fontSize: 13, fontWeight: "700", color: C.side, textTransform: "uppercase", letterSpacing: 0.8 },
-  switchCardTitle: { fontSize: 44, fontWeight: "800", color: C.textPrimary, letterSpacing: -1 },
-  pillBtnText: { fontSize: 16, fontWeight: "800" },
-  progressTrack: { height: 3, backgroundColor: C.surface },
-  progressFill: { height: 3, backgroundColor: C.green, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
 
   introHead: { gap: 4 },
   introTitle: { fontSize: 28, fontWeight: "800", color: C.textPrimary, letterSpacing: -0.5 },
-  introMeta: { fontSize: 13, color: C.textSecondary },
-  exList: { gap: 10 },
   exRow: {
     flexDirection: "row", alignItems: "center", gap: 12,
     backgroundColor: C.surfaceHigh, borderRadius: 14, padding: 10,
@@ -3474,7 +3423,6 @@ const sheet = paperSheet((C) => StyleSheet.create({
   exRowName: { fontSize: 15, fontWeight: "600", color: C.textPrimary },
   exRowDetail: { flexShrink: 1, fontSize: 12.5, color: C.textSecondary },
   exRowLoad: { fontSize: 13, fontWeight: "700", color: C.textPrimary, marginTop: 2 },
-  focusCue: { fontSize: 15, lineHeight: 21, color: C.textSecondary, borderLeftWidth: 3, paddingLeft: 12 },
   warmupRow: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: C.surface, borderRadius: 14, height: 44, paddingHorizontal: 14 },
   warmupRowNum: { width: 22, fontSize: 14, fontWeight: "700", color: C.textSecondary },
   warmupRowWeight: { flex: 1, fontSize: 17, fontWeight: "800", color: C.textPrimary },
@@ -3487,23 +3435,17 @@ const sheet = paperSheet((C) => StyleSheet.create({
   alignRight: { textAlign: "right", alignItems: "flex-end" },
   rowReverse: { flexDirection: "row-reverse" },
 
-  exHeader: { gap: 4, marginTop: -36 },
   exKicker: { fontSize: 12, fontWeight: "700", color: C.green, textTransform: "uppercase", letterSpacing: 0.8 },
-  exNameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  exName: { flexShrink: 1, fontSize: 28, fontWeight: "800", color: C.textPrimary, letterSpacing: -0.5 },
   exTargetRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 },
   exFocusDot: { width: 8, height: 8, borderRadius: 4 },
-  exFocusLabel: { fontSize: 15, fontWeight: "700" },
-  exTargetSep: { fontSize: 15, color: C.textMuted },
-  exTargetAmount: { fontSize: 15, fontWeight: "600", color: C.textPrimary },
   inputSection: { gap: 10 },
+  hairline: { height: StyleSheet.hairlineWidth, backgroundColor: C.border },
+  logRows: { gap: 12 },
+  ghostStart: { alignItems: "flex-start" },
   sectionLabel: { fontSize: 12, fontWeight: "700", color: C.textMuted, textTransform: "uppercase", letterSpacing: 0.6 },
 
-  roundRaiseBanner: { backgroundColor: "rgba(111,207,151,0.12)" },
   roundDropBanner: { gap: 10, width: "100%", backgroundColor: "rgba(254,215,102,0.12)", borderRadius: 14, padding: 12 },
   roundDropTop: { flexDirection: "row", alignItems: "center", gap: 10 },
-  roundDropPick: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, height: 44, borderRadius: 14, backgroundColor: C.yellow },
-  roundDropPickText: { fontSize: 15, fontWeight: "800", color: C.onAccent },
   swapBanner: { backgroundColor: "rgba(111,207,151,0.10)", borderColor: C.green },
   pickerBackdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.6)" },
   pickerSheet: { maxHeight: "85%", backgroundColor: C.bg, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 16, paddingTop: 16 },
@@ -3527,31 +3469,28 @@ const sheet = paperSheet((C) => StyleSheet.create({
   scopeBtnSelected: { backgroundColor: C.green },
   scopeText: { fontSize: 14, fontWeight: "700", color: C.textSecondary },
   scopeTextSelected: { color: C.onAccent },
-  changeExercise: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", marginTop: 18, paddingVertical: 6 },
-  changeExerciseText: { fontSize: 14, fontWeight: "700", color: C.textSecondary },
   roundDropText: { flex: 1, fontSize: 14, fontWeight: "600", color: C.textPrimary, lineHeight: 19 },
   roundDropUndo: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: C.surfaceHigh },
   roundDropUndoText: { fontSize: 13, fontWeight: "700", color: C.textPrimary },
-  restDrop: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: "rgba(254,215,102,0.12)", borderRadius: 14, padding: 12 },
-  restDropName: { fontSize: 13, fontWeight: "700", color: C.yellow },
-  restDropText: { fontSize: 13, color: C.textSecondary },
   nextTimeCard: { width: "100%", backgroundColor: C.surface, borderRadius: 22, borderWidth: 1, borderColor: C.border, padding: 20, gap: 12 },
   nextTimeTitle: { fontSize: 12, fontWeight: "800", color: C.green, letterSpacing: 1, textTransform: "uppercase" },
   nextTimeRow: { gap: 2 },
   nextTimeName: { fontSize: 15, fontWeight: "700", color: C.textPrimary },
   nextTimeNote: { fontSize: 14, color: C.textSecondary },
-  prefillLoading: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, height: 52 },
-  prefillLoadingText: { fontSize: 14, color: C.textMuted },
   weightLabelRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   unitToggle: { flexDirection: "row", gap: 6 },
-  unitChip: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 20, backgroundColor: C.surfaceHigh },
+  unitChip: { paddingHorizontal: 14, height: 36, justifyContent: "center", borderRadius: 18, backgroundColor: C.surfaceHigh },
   unitChipSelected: { backgroundColor: C.green, borderColor: C.green },
-  unitChipText: { fontSize: 12, fontWeight: "600", color: C.textSecondary },
+  unitChipText: { fontSize: 14, fontWeight: "700", color: C.textSecondary },
   unitChipTextSelected: { color: C.onAccent },
 
-  exerciseCard: { flex: 1, width: "100%", justifyContent: "center", gap: 8, paddingVertical: 16 },
   // Full-bleed: the negative margin cancels screenContent's side padding.
-  exercisePhotoBanner: { marginHorizontal: -20, aspectRatio: 4 / 3, overflow: "hidden", backgroundColor: C.surface },
+  exercisePhotoBanner: { marginHorizontal: -16, aspectRatio: 4 / 3, overflow: "hidden", backgroundColor: C.surface },
+  exercisePhotoCompact: { borderRadius: 22, borderWidth: 1, borderColor: C.border, overflow: "hidden", backgroundColor: C.surface },
+  exercisePhotoExpand44: {
+    position: "absolute", top: 8, right: 8, width: 44, height: 44, borderRadius: 22,
+    backgroundColor: C.bg, alignItems: "center", justifyContent: "center",
+  },
   exercisePhotoFade: { position: "absolute", left: 0, right: 0, bottom: 0, height: 90 },
   exercisePhotoBannerImage: { width: "100%", height: "100%" },
   exercisePhotoBannerLoading: {
@@ -3565,7 +3504,7 @@ const sheet = paperSheet((C) => StyleSheet.create({
   },
   exercisePhotoExpandBadgeHero: { top: 12, right: 12, bottom: undefined },
   exerciseInfoIconWrap: {
-    width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center",
+    width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center",
   },
   exercisePhotoModalBackdrop: {
     flex: 1, backgroundColor: "rgba(0,0,0,0.9)", alignItems: "center", justifyContent: "center",
@@ -3583,11 +3522,7 @@ const sheet = paperSheet((C) => StyleSheet.create({
   exerciseInfoSheetImage: { width: "100%", height: 220, backgroundColor: C.surfaceHigh },
   exerciseInfoNotesContent: { padding: 20 },
   exerciseInfoNotesText: { fontSize: 15, color: C.textPrimary, lineHeight: 22 },
-  exerciseName: { fontSize: 22, fontWeight: "800", textAlign: "center", color: C.textPrimary },
-  exerciseTarget: { fontSize: 15, color: C.textSecondary, marginBottom: 8, textAlign: "center" },
 
-  circularProgress: { alignSelf: "center" },
-  seriesCounter: { fontSize: 16, color: C.textSecondary, marginBottom: 12, textAlign: "center" },
 
   input: { width: "100%", borderWidth: 1, borderColor: C.border, borderRadius: 10, padding: 12, fontSize: 15, color: C.textPrimary, backgroundColor: C.surfaceHigh },
 
@@ -3611,8 +3546,6 @@ const sheet = paperSheet((C) => StyleSheet.create({
   },
   stepperSuffix: { fontSize: 15, fontWeight: "600", color: C.textSecondary },
 
-  // Rest between rounds
-  restContainer: { flexGrow: 1, paddingTop: 20, paddingHorizontal: 20, paddingBottom: 12, gap: 12 },
   restCircle: { alignItems: "center", justifyContent: "center", paddingVertical: 12 },
   restTimerText: { fontSize: 64, fontWeight: "800", color: C.textPrimary, textAlign: "center", fontVariant: ["tabular-nums"] },
 
