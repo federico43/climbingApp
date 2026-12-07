@@ -662,10 +662,14 @@ function PickRow({ color, text, detail, onSwap }: { color: string; text: string;
 function FocusRow({ value, planned, onChange }: { value: MainType; planned: MainType; onChange: (type: MainType) => void }) {
   const styles = useSheet(stylesSheet)
   const card = useSheet(cardSheet)
+  const C = useC()
   const P = usePaperScope()
+  // Inline, not from the sheet: the selected pill's text came out ink on ink.
+  const onText = P ? (P.mode === "dark" ? "#121014" : "#FFFFFF") : C.bg
   return (
-    <View style={P ? styles.nextRow : styles.pickRow}>
-      <View style={{ flexGrow: 1, flexShrink: 1, gap: 3 }}>
+    // Label on top, the pills on a line of their own under it (phone width).
+    <View style={P ? styles.focusRow : styles.focusRowLegacy}>
+      <View style={{ gap: 3 }}>
         <Text style={P ? styles.nextRowLabel : styles.pickText}>Focus</Text>
         {value !== planned && <Text style={card.sub}>The plan had {PLAN_FOCUS_LABEL[planned]} here.</Text>}
       </View>
@@ -682,7 +686,7 @@ function FocusRow({ value, planned, onChange }: { value: MainType; planned: Main
               accessibilityState={{ selected: on }}
               accessibilityLabel={`Focus: ${PLAN_FOCUS_LABEL[type]}`}
             >
-              <Text style={[styles.focusPillText, on && styles.focusPillTextOn]}>{PLAN_FOCUS_LABEL[type]}</Text>
+              <Text style={[styles.focusPillText, on && { color: onText }]}>{PLAN_FOCUS_LABEL[type]}</Text>
             </Pressable>
           )
         })}
@@ -737,13 +741,14 @@ const stylesSheet = paperSheet((C, P) => StyleSheet.create({
   nextRowTitle: { fontSize: 16, fontWeight: "800", color: C.textPrimary },
   swapBtn: P ? { borderWidth: 1.5, borderColor: P.ink, borderRadius: 999, paddingHorizontal: 12, minHeight: 34, justifyContent: "center" } : {},
   swapText: { fontSize: 13, fontWeight: "800", color: C.textPrimary },
-  focusPills: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 6, flexShrink: 1 },
+  focusRow: { gap: 8, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.border },
+  focusRowLegacy: { gap: 6 },
+  focusPills: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   focusPill: P
     ? { borderWidth: 1.5, borderColor: P.ink, borderRadius: 999, paddingHorizontal: 12, minHeight: 34, justifyContent: "center" }
     : { backgroundColor: C.surface, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   focusPillOn: P ? { backgroundColor: P.ink } : { backgroundColor: C.green },
   focusPillText: { fontSize: 13, fontWeight: "800", color: C.textPrimary },
-  focusPillTextOn: P ? { color: P.paper } : { color: C.bg },
   builderPanel: P
     ? { borderWidth: 2, borderColor: P.ink, borderRadius: 28, padding: 18, gap: 8, marginTop: 14, backgroundColor: P.mode === "light" ? "#FBF9F5" : P.card }
     : { backgroundColor: C.surfaceHigh, borderRadius: 12, padding: 12, gap: 8, marginBottom: 8 },
