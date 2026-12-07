@@ -136,18 +136,26 @@ function ScaleStatusLine({ s, now, unit }: { s: ScaleSnapshot; now: number; unit
   const C = useC()
   const styles = useSheet(sheet)
   const live = scaleLive(s, now)
-  // Long press on "Scale ready": the raw packet, to check the scale's format.
+  // Long press on the title: what Bluetooth hears and the raw packet, to
+  // check a real scale.
   const [raw, setRaw] = useState(false)
+  const toggleRaw = () => setRaw((v) => !v)
+  const rawLine = raw && (
+    <Text style={styles.raw}>
+      {s.deviceName ?? "no name"} · {s.rate.toFixed(1)} readings/s · {s.allRate}/s all devices · {s.restarts} restarts
+      {" · "}{s.at ? `last reading ${Math.round((now - s.at) / 1000)} s ago` : "no reading yet"} · {s.rawHex ?? "no packet"}
+    </Text>
+  )
 
   if (live) {
     return (
       <>
-        <Pressable style={styles.cardHead} onLongPress={() => setRaw((v) => !v)} delayLongPress={600}>
+        <Pressable style={styles.cardHead} onLongPress={toggleRaw} delayLongPress={600}>
           <View style={[styles.dot, { backgroundColor: C.green }]} />
           <Text style={styles.cardTitle}>{s.demo ? "Demo scale ready" : "Scale ready"}</Text>
           <Text style={styles.liveKg}>{fmtKg(s.kg ?? 0, unit)} {unit}</Text>
         </Pressable>
-        {raw && <Text style={styles.raw}>{s.deviceName ?? "no name"} · {s.rate.toFixed(1)} readings/s · {s.rawHex ?? "no packet"}</Text>}
+        {rawLine}
         <Text style={styles.cardText}>
           Pull on it to check the number moves. Not 0 with nothing on it? Tap Zero.
         </Text>
@@ -186,27 +194,36 @@ function ScaleStatusLine({ s, now, unit }: { s: ScaleSnapshot; now: number; unit
     )
   }
 
-  // Searching (or found once and gone quiet).
+  // Searching, or found and gone quiet (the app keeps searching by itself).
   const lost = s.at > 0
   const long = s.status === "searching" && now - s.searchingSince > SEARCH_HINT_MS
   return (
     <>
-      <View style={styles.cardHead}>
+      <Pressable style={styles.cardHead} onLongPress={toggleRaw} delayLongPress={600}>
         <ActivityIndicator size="small" color={C.textSecondary} />
         <Text style={styles.cardTitle}>{lost ? "Lost the scale" : "Looking for your scale…"}</Text>
-      </View>
-      <View style={{ gap: 4 }}>
-        <Text style={styles.tip}>1. Turn the scale on (its screen lights up)</Text>
-        <Text style={styles.tip}>2. Set it to kg</Text>
-        <Text style={styles.tip}>3. Keep it close to your phone</Text>
-      </View>
-      {long && (
+      </Pressable>
+      {rawLine}
+      {lost ? (
         <>
-          <Text style={styles.cardText}>Still nothing? Check Bluetooth is on, then search again.</Text>
-          <Pressable onPress={retryScale} hitSlop={6}>
-            <Text style={styles.link}>Search again</Text>
-          </Pressable>
+          <View style={{ gap: 4 }}>
+            <Text style={styles.tip}>1. Is its screen still on? If not, press its power button</Text>
+            <Text style={styles.tip}>2. Keep it close to your phone</Text>
+          </View>
+          <Text style={styles.cardText}>It comes back by itself once the scale is on.</Text>
         </>
+      ) : (
+        <View style={{ gap: 4 }}>
+          <Text style={styles.tip}>1. Turn the scale on (its screen lights up)</Text>
+          <Text style={styles.tip}>2. Set it to kg</Text>
+          <Text style={styles.tip}>3. Keep it close to your phone</Text>
+        </View>
+      )}
+      {long && !lost && <Text style={styles.cardText}>Still nothing? Check Bluetooth is on, then search again.</Text>}
+      {(long || lost) && (
+        <Pressable onPress={retryScale} hitSlop={6}>
+          <Text style={styles.link}>Search again</Text>
+        </Pressable>
       )}
     </>
   )
@@ -244,7 +261,9 @@ export function ScaleHold({ mode, unit, label, onDone, wayOut = true }: {
   unit: WeightUnit
   label: string
   onDone: (r: ScaleHoldResult) => void
-  wayOut?: boolean   // "Use weights instead" (off where a ScaleCard already has it)
+  // "Use weights instead", and what to do when the scale is lost (off where
+  // a ScaleCard on the same screen already has both).
+  wayOut?: boolean
 }) {
   const C = useC()
   const styles = useSheet(sheet)
@@ -352,7 +371,10 @@ export function ScaleHold({ mode, unit, label, onDone, wayOut = true }: {
         {mode.kind === "max" && h.peak > 0 && <Text style={styles.forceTarget}>peak {fmtKg(h.peak, unit)}</Text>}
       </View>
       <Gauge fill={fill} color={zone === "on" ? C.green : C.textSecondary} targetAt={targetAt} />
-      <Text style={styles.words}>{words}</Text>
+      {/* No scale: what to do and "Search again", right where the athlete looks. */}
+      {!live && wayOut
+        ? <View style={styles.card}><ScaleStatusLine s={s} now={now} unit={unit} /></View>
+        : <Text style={styles.words}>{words}</Text>}
 
       <View style={styles.clockRow}>
         <Text style={styles.clockBig}>{left}<Text style={styles.forceUnit}> s</Text></Text>

@@ -12,10 +12,17 @@
 // scale — nothing here imports the library until it's there. In development
 // without it (the simulator has no Bluetooth) a demo scale stands in, pulled
 // with a button on the hold screen.
+//
+// Holds on the scale run with no taps, so the phone would dim and lock in
+// the middle of a warm-up, and a locked phone stops hearing the scale
+// (Android pauses a search like this one with the screen off): the screen
+// stays on while the scale is in use, and a search that goes quiet is
+// started afresh.
 
 import AsyncStorage from "@react-native-async-storage/async-storage"
+import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake"
 import { useEffect, useSyncExternalStore } from "react"
-import { Linking, NativeModules, PermissionsAndroid, Platform, TurboModuleRegistry } from "react-native"
+import { AppState, Linking, NativeModules, PermissionsAndroid, Platform, TurboModuleRegistry } from "react-native"
 import { HOLD } from "@/utils/scale/hold"
 import { base64ToBytes, bytesToHex, parseWhC06 } from "@/utils/scale/whc06"
 
@@ -40,6 +47,8 @@ export interface ScaleSnapshot {
   deviceName: string | null
   rawHex: string | null   // the last packet, to check the format on a real scale
   rate: number            // readings per second lately (what the scale and phone manage)
+  allRate: number         // advertisements per second from every device nearby (diagnostics)
+  restarts: number        // searches started afresh this session, the scale gone quiet (diagnostics)
   error: string | null
 }
 
@@ -50,9 +59,11 @@ const SWITCH_MS = 5000
 // Nobody needs the scale → stop scanning after this (Android limits how
 // often a scan can start, so moving between screens mustn't restart it).
 const STOP_AFTER_MS = 15000
+const KEEP_AWAKE_TAG = "scale"
 
 let snap: ScaleSnapshot = {
-  enabled: false, status: "off", kg: null, at: 0, searchingSince: 0, demo: false, deviceName: null, rawHex: null, rate: 0, error: null,
+  enabled: false, status: "off", kg: null, at: 0, searchingSince: 0, demo: false, deviceName: null, rawHex: null, rate: 0,
+  allRate: 0, restarts: 0, error: null,
 }
 const listeners = new Set<() => void>()
 const sampleListeners = new Set<(t: number, kg: number) => void>()
@@ -151,15 +162,55 @@ function reading(raw: number, hex: string | null, name: string | null) {
   sampleListeners.forEach((fn) => fn(now, kg))
 }
 
+// ─── Diagnostics ────────────────────────────────────────────────────────────
+
+// "[scale] …" lines in the terminal running Metro (development builds): what
+// Bluetooth did, to tell a scale that switched off from a search that stalled.
+function log(...args: unknown[]) {
+  if (__DEV__) console.log("[scale]", ...args)
+}
+
+const SUMMARY_MS = 10000
+let advertsAll = 0     // advertisements handed over since the last summary, any device
+let advertsScale = 0   // … of them from a WH-C06
+let lastSummary = 0
+
+function summary(now: number) {
+  const secs = (now - lastSummary) / 1000
+  if (lastSummary > 0 && secs > 0) {
+    const allRate = Math.round(advertsAll / secs)
+    const ago = snap.at ? `${((now - snap.at) / 1000).toFixed(1)} s ago` : "never"
+    log(`last ${Math.round(secs)} s: ${allRate}/s from all devices, ${(advertsScale / secs).toFixed(1)}/s from the scale, last reading ${ago}, ${snap.status}, app ${AppState.currentState}`)
+    if (allRate !== snap.allRate) emit({ allRate })
+  }
+  advertsAll = 0
+  advertsScale = 0
+  lastSummary = now
+}
+
 // ─── Bluetooth ──────────────────────────────────────────────────────────────
 
 let manager: any = null
 let stateSub: { remove: () => void } | null = null
+let appStateSub: { remove: () => void } | null = null
 let scanning = false
+let scanStartedAt = 0
+let heardSinceStart = false
 // Android quietly turns a scan running over 30 min into one that hears
 // almost nothing: start it afresh before that (a long S&C block).
 const RESCAN_MS = 20 * 60 * 1000
 let rescanTimer: ReturnType<typeof setTimeout> | null = null
+// Android blocks an app's 5th scan start within 30 s, without a word (the
+// scan just hears nothing): stay under that, waiting when needed.
+const SCAN_WINDOW_MS = 30000
+const SCAN_STARTS_MAX = 4
+const scanStarts: number[] = []
+let deferTimer: ReturnType<typeof setTimeout> | null = null
+// No reading for this long → start the search afresh: soon at first, then
+// less and less often (the scale may simply be off).
+const QUIET_STEPS_MS = [4000, 8000, 15000, 30000, 60000]
+let quietRestarts = 0   // since the last reading
+let watchTimer: ReturnType<typeof setInterval> | null = null
 let lockedId: string | null = null
 let lockedAt = 0
 let deviceLoaded = false
@@ -174,34 +225,59 @@ async function androidPermissions(): Promise<boolean> {
   const wanted = api >= 31 ? [P.BLUETOOTH_SCAN, P.BLUETOOTH_CONNECT, P.ACCESS_FINE_LOCATION] : [P.ACCESS_FINE_LOCATION]
   try {
     const res = await PermissionsAndroid.requestMultiple(wanted)
-    return wanted.every((p) => res[p] === PermissionsAndroid.RESULTS.GRANTED)
+    const ok = wanted.every((p) => res[p] === PermissionsAndroid.RESULTS.GRANTED)
+    if (!ok) log("permissions:", JSON.stringify(res))
+    return ok
   } catch {
     return false
   }
 }
 
 function onAdvert(id: string, name: string | null, b64: string | null) {
+  advertsAll += 1
+  // Not company 0x0100 (bytes 00 01 → base64 "AA…"): skip the decode, most
+  // of what's heard is other devices.
+  if (!b64 || !b64.startsWith("AA")) return
   const raw = base64ToBytes(b64)
   const r = parseWhC06(raw)
   if (!r) return
+  advertsScale += 1
   const now = Date.now()
   if (lockedId && id !== lockedId && now - lockedAt < SWITCH_MS) return
   if (id !== lockedId) {
+    log(`using scale ${name ?? "(no name)"} ${id}${lockedId ? `, was ${lockedId}` : ""}`)
     lockedId = id
     zero = 0
     AsyncStorage.setItem(DEVICE_KEY, id).catch(() => {})
   }
+  if (!heardSinceStart) {
+    heardSinceStart = true
+    log(`hearing the scale, ${((now - scanStartedAt) / 1000).toFixed(1)} s after the search started`)
+  }
+  quietRestarts = 0
   lockedAt = now
   reading(r.kg, bytesToHex(raw), name)
 }
 
 function startScan() {
-  if (scanning || !manager) return
-  scanning = true
-  if (Platform.OS === "android") {
-    rescanTimer = setTimeout(() => { rescanTimer = null; if (scanning) { stopScan(); startScan() } }, RESCAN_MS)
+  if (scanning || deferTimer || !manager) return
+  const now = Date.now()
+  if (snap.status !== "ready" && snap.status !== "searching") emit({ status: "searching", searchingSince: now })
+  while (scanStarts.length && now - scanStarts[0] > SCAN_WINDOW_MS) scanStarts.shift()
+  if (scanStarts.length >= SCAN_STARTS_MAX) {
+    const wait = scanStarts[0] + SCAN_WINDOW_MS - now + 200
+    log(`many searches lately: the next one in ${(wait / 1000).toFixed(1)} s`)
+    deferTimer = setTimeout(() => { deferTimer = null; startScan() }, wait)
+    return
   }
-  if (snap.status !== "ready") emit({ status: "searching", searchingSince: Date.now() })
+  scanStarts.push(now)
+  scanning = true
+  scanStartedAt = now
+  heardSinceStart = false
+  log("search started")
+  if (Platform.OS === "android") {
+    rescanTimer = setTimeout(() => { rescanTimer = null; if (scanning) { stopScan("20 min"); startScan() } }, RESCAN_MS)
+  }
   manager.startDeviceScan(
     null,
     // Every advertisement, as fast as the phone gives them (Android: low
@@ -211,6 +287,7 @@ function startScan() {
       if (error) {
         scanning = false
         const code = Number(error.errorCode)
+        log(`search failed: ${code} ${error.message ?? ""} ${error.reason ?? ""} ${error.androidErrorCode ?? ""}`)
         emit(code === 101 ? { status: "unauthorized" }
           : code === 102 ? { status: "bluetooth_off" }
           : code === 601 ? { status: "location_off" }
@@ -223,11 +300,27 @@ function startScan() {
   )?.catch?.(() => {})
 }
 
-function stopScan() {
+function stopScan(why: string) {
   if (rescanTimer) { clearTimeout(rescanTimer); rescanTimer = null }
+  if (deferTimer) { clearTimeout(deferTimer); deferTimer = null }
   if (!scanning) return
   scanning = false
+  log(`search stopped (${why})`)
   try { manager?.stopDeviceScan()?.catch?.(() => {}) } catch { /* already stopped */ }
+}
+
+// Every second while the scale is wanted: the summary line, and a search
+// that's gone quiet started afresh.
+function watch() {
+  const now = Date.now()
+  if (now - lastSummary >= SUMMARY_MS) summary(now)
+  if (!scanning) return
+  const quietMs = now - Math.max(snap.at, scanStartedAt)
+  if (quietMs < QUIET_STEPS_MS[Math.min(quietRestarts, QUIET_STEPS_MS.length - 1)]) return
+  quietRestarts += 1
+  emit({ restarts: snap.restarts + 1 })
+  stopScan(`no reading for ${(quietMs / 1000).toFixed(1)} s`)
+  startScan()
 }
 
 async function startBle() {
@@ -247,20 +340,31 @@ async function startBle() {
     stateSub?.remove()
     // iOS asks for Bluetooth the first time this runs.
     stateSub = manager.onStateChange((state: string) => {
+      log(`Bluetooth ${state}`)
       if (state === "PoweredOn") startScan()
-      else if (state === "PoweredOff") { stopScan(); emit({ status: "bluetooth_off" }) }
-      else if (state === "Unauthorized") { stopScan(); emit({ status: "unauthorized" }) }
+      else if (state === "PoweredOff") { stopScan("Bluetooth off"); emit({ status: "bluetooth_off" }) }
+      else if (state === "Unauthorized") { stopScan("not allowed"); emit({ status: "unauthorized" }) }
       else if (state === "Unsupported") emit({ status: "unsupported" })
     }, true)
+    appStateSub?.remove()
+    appStateSub = __DEV__ ? AppState.addEventListener("change", (st) => log(`app ${st}`)) : null
+    if (!watchTimer) {
+      lastSummary = Date.now()
+      watchTimer = setInterval(watch, 1000)
+    }
   } catch (e: any) {
+    log("couldn't start Bluetooth:", String(e?.message ?? e))
     emit({ status: "error", error: String(e?.message ?? e) })
   }
 }
 
-function stopBle() {
-  stopScan()
+function stopBle(why: string) {
+  stopScan(why)
   stateSub?.remove()
   stateSub = null
+  appStateSub?.remove()
+  appStateSub = null
+  if (watchTimer) { clearInterval(watchTimer); watchTimer = null }
 }
 
 // ─── Demo scale (development without Bluetooth) ─────────────────────────────
@@ -302,6 +406,8 @@ let stopTimer: ReturnType<typeof setTimeout> | null = null
 
 function start() {
   if (stopTimer) { clearTimeout(stopTimer); stopTimer = null }
+  // Holds run with no taps: the screen mustn't dim and lock (see the top).
+  activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {})
   if (snap.status !== "off" && snap.status !== "error" && snap.status !== "unsupported") return
   if (nativeBle()) void startBle()
   else if (__DEV__) startDemo()
@@ -309,9 +415,10 @@ function start() {
 }
 
 function stop() {
-  stopBle()
+  stopBle("nobody needs the scale")
   stopDemo()
-  emit({ status: "off", kg: null, at: 0, error: null })
+  deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => {})
+  emit({ status: "off", kg: null, at: 0, error: null, restarts: 0, allRate: 0 })
 }
 
 // Look for the scale while `active` (any screen that uses it); stops a while
@@ -333,7 +440,7 @@ export function useScaleSession(active: boolean) {
 
 // Try again after fixing Bluetooth / permissions (or a stuck search).
 export function retryScale() {
-  stopBle()
+  stopBle("Search again tapped")
   stopDemo()
   emit({ status: "off" })
   if (want > 0) start()

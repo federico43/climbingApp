@@ -40,6 +40,27 @@ The scale advertises as `IF_B7`. Parser: `utils/scale/whc06.ts`.
   set holds and `MaxTestUI` switch to the scale when it's on.
 - Tests: `scripts/progression-tests/scale.test.ts`.
 
+## Staying connected
+Holds on the scale run with no taps, so a whole warm-up can pass without
+touching the phone. On the first real Android test the scale dropped on the
+4th warm-up set twice, about 5 minutes in: the phone's screen timeout. Android
+pauses a scan with no filter while the screen is off (react-native-ble-plx
+can only filter by service UUID and the scale advertises none), iOS stops it
+in the background. So:
+- the screen stays on while the scale is in use (`expo-keep-awake`, tag
+  `scale`, from the session start until it stops);
+- no reading for 4 s → the scan starts afresh, then after 8, 15, 30 and every
+  60 s while it stays quiet, never more than 4 starts in 30 s (Android blocks
+  the 5th without an error); the scan is also restarted every 20 min on
+  Android;
+- the hold screen shows "Lost the scale" with what to do and "Search again";
+  warm-up holds have "Skip to right side / Skip to rest" and "Skip the
+  warm-up".
+- Diagnostics: `[scale] …` lines in the Metro terminal (development builds):
+  search start/stop and why, Bluetooth state, app state, and every 10 s the
+  advertisements per second from all devices and from the scale. A long press
+  on the scale's status title shows the same numbers on the phone.
+
 ## Safe with EAS updates
 `react-native-ble-plx` is native code. `services/scale.ts` only `require`s it
 when the native module is in the build, so an EAS update reaching an older

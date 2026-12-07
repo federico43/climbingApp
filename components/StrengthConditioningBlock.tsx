@@ -2345,7 +2345,9 @@ function LoggedExerciseUI({
   const [warmIdx, setWarmIdx] = useState(0)
   const [warmSide, setWarmSide] = useState<Side>("left")   // both sides: left, then right
   const [warmedUp, setWarmedUp] = useState(false)
+  const [warmupSkipped, setWarmupSkipped] = useState(false)
   const hasWarmup = !!warmup && warmup.length > 0
+  const warmupDue = hasWarmup && !warmedUp && !warmupSkipped
   const firstSetStep: Step = isTimed ? "timer" : "log"
   // Edge Lifts on the portable scale (components/scale/ScaleViews.tsx): the
   // holds run on the scale's force instead of the plain timer, and what was
@@ -2437,14 +2439,14 @@ function LoggedExerciseUI({
           ? <PillButton title="Start pull-up test" icon="arrow-forward" onPress={() => setStep("pullupTest")} />
           : needsBandTest
           ? <PillButton title="Find your band" icon="arrow-forward" onPress={() => setStep("bandTest")} />
-          : hasWarmup && !warmedUp
+          : warmupDue
           ? <PillButton title="Start warm-up" icon="timer-outline" onPress={() => { setWarmIdx(0); setStep("warmup") }} />
           : <PillButton title={isTimed ? "Start timer" : "Log reps"} icon={isTimed ? "timer-outline" : "arrow-forward"} onPress={() => setStep(firstSetStep)} />}
       >
         <ExercisePhotoBanner photoUri={exercise.photoUri} notes={exercise.notes} />
         <ExerciseHeader name={displayName} exercise={exercise} />
         {!!grip && <GripCard edge={grip} secs={timerTarget} />}
-        {hasWarmup && !warmedUp ? <WarmupList sets={warmup!} unit={weightUnit} /> : <FocusCue exercise={exercise} />}
+        {warmupDue ? <WarmupList sets={warmup!} unit={weightUnit} /> : <FocusCue exercise={exercise} />}
         {!!noMax && (
           <View style={styles.noMaxCard}>
             <Text style={styles.noMaxTitle}>{grip ? `No max yet on ${grip}` : "No max yet"}</Text>
@@ -2460,7 +2462,7 @@ function LoggedExerciseUI({
           suggestedLevelId={initialLevel?.exerciseId}
           suggestionNote={activeSuggestionNote}
           suggestionDetail={activeSuggestionNote ? suggestionDetail : undefined}
-          prefix={hasWarmup && !warmedUp ? "Then" : undefined}
+          prefix={warmupDue ? "Then" : undefined}
         />
         {scaleShown && <ScaleCard unit={weightUnit} />}
         {askPullupTest && (
@@ -2552,8 +2554,9 @@ function LoggedExerciseUI({
   if (step === "warmup" && hasWarmup) {
     const set = warmup![warmIdx]
     // Both sides: the left hold, then the right one, then the rest.
+    const toRight = sides && warmSide === "left"
     const holdDone = () => {
-      if (sides && warmSide === "left") {
+      if (toRight) {
         setWarmSide("right")
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
       } else {
@@ -2561,11 +2564,18 @@ function LoggedExerciseUI({
         setStep("warmupRest")
       }
     }
+    // Straight to the main set (warmed up already, or the scale let them down).
+    const skipWarmup = () => {
+      setWarmSide("left")
+      setWarmupSkipped(true)
+      setStep(firstSetStep)
+    }
     return (
       <ExerciseScreen
         background={sides ? <SideGlow side={warmSide} /> : undefined}
         scrollKey={`warmup-${warmIdx}-${warmSide}`}
-        footer={<PillButton title="Finish the hold first" icon="arrow-forward" onPress={() => {}} disabled />}
+        // The hold moves on by itself; this is the way past it when it can't.
+        footer={<PillButton title={toRight ? "Skip to right side" : "Skip to rest"} icon="play-skip-forward" variant="secondary" onPress={holdDone} />}
       >
         {header}
         {onScale && set.weight > 0 ? (
@@ -2591,6 +2601,9 @@ function LoggedExerciseUI({
             <TimedAmountControl key={`${warmIdx}-${warmSide}`} target={set.secs} fixed onChange={holdDone} />
           </>
         )}
+        <Pressable onPress={skipWarmup} hitSlop={6}>
+          <Text style={styles.linkText}>Skip the warm-up</Text>
+        </Pressable>
       </ExerciseScreen>
     )
   }
