@@ -17,7 +17,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context"
 // intro and the technique modules' first-time intro. It waits its turn behind
 // any other pop-up (utils/popupTurn.ts).
 // A slide with `media` (e.g. a demo video) shows it in the poster's place,
-// as big as the room above the card allows.
+// as big as the room above the card allows (its card is a little smaller).
 
 type IconName = React.ComponentProps<typeof Ionicons>["name"]
 
@@ -31,12 +31,16 @@ export interface Slide {
 
 // The slides themselves, for a screen that is already full screen (the
 // workout's first-task intro). `onFinish`: the last slide's button; `onClose`: ✕.
-export function SlidesBody({ label, slides, finishLabel, onFinish, onClose }: {
+// `inset={false}` inside a workout block: the workout screen already keeps
+// clear of the iPhone's top bar and home bar, so a second inset would only
+// push everything down (and shrink a demo video).
+export function SlidesBody({ label, slides, finishLabel, onFinish, onClose, inset = true }: {
   label: string       // top left, before "01 / 04"
   slides: Slide[]
   finishLabel: string // the last slide's button
   onFinish: () => void
   onClose: () => void
+  inset?: boolean
 }) {
   const t = usePaper()
   const [i, setI] = useState(0)
@@ -46,14 +50,14 @@ export function SlidesBody({ label, slides, finishLabel, onFinish, onClose }: {
   if (!slide) return null
 
   return (
-    <SafeAreaView style={{ flex: 1, paddingHorizontal: space.gutter }} edges={["top", "bottom"]}>
+    <SafeAreaView style={{ flex: 1, paddingHorizontal: space.gutter }} edges={inset ? ["top", "bottom"] : []}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 8 }}>
         <Mono>{label} · {num(i + 1)} / {num(slides.length)}</Mono>
         <IconButton icon="close" label="Close" onPress={onClose} />
       </View>
 
       {slide.media ? (
-        <View style={{ flex: 1, marginTop: 12, marginBottom: 16 }}>{slide.media}</View>
+        <View style={{ flex: 1, marginTop: 8, marginBottom: 12 }}>{slide.media}</View>
       ) : (
         <View style={{ marginTop: 28 }}>
           <Melt top={20} height={380} />
@@ -61,16 +65,16 @@ export function SlidesBody({ label, slides, finishLabel, onFinish, onClose }: {
         </View>
       )}
 
-      <View style={slide.media ? { paddingBottom: 20 } : { flex: 1, justifyContent: "flex-end", paddingBottom: 20 }}>
+      <View style={slide.media ? { paddingBottom: 14 } : { flex: 1, justifyContent: "flex-end", paddingBottom: 20 }}>
         <Card>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 12 }}>
-            <IconCircle icon={slide.icon} size={40} />
-            <CardTitle size={26} style={{ flex: 1 }}>{slide.title}</CardTitle>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: slide.media ? 8 : 12 }}>
+            <IconCircle icon={slide.icon} size={slide.media ? 34 : 40} />
+            <CardTitle size={slide.media ? 23 : 26} style={{ flex: 1 }}>{slide.title}</CardTitle>
           </View>
-          <Body size={17} weight={600} muted style={{ lineHeight: 24 }}>{slide.text}</Body>
+          <Body size={slide.media ? 15 : 17} weight={600} muted style={{ lineHeight: slide.media ? 21 : 24 }}>{slide.text}</Body>
         </Card>
 
-        <View style={{ flexDirection: "row", gap: 6, justifyContent: "center", marginTop: 20 }}>
+        <View style={{ flexDirection: "row", gap: 6, justifyContent: "center", marginTop: slide.media ? 14 : 20 }}>
           {slides.map((_, n) => (
             <View
               key={n}
