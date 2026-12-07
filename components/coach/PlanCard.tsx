@@ -1,4 +1,4 @@
-import { PaperScope, paperSheet, useC, usePaperScope, useSheet, type Palette } from "@/theme/paper/legacy"
+import { onInk, PaperScope, paperSheet, useC, usePaperScope, useSheet, type Palette } from "@/theme/paper/legacy"
 import { font, type PaperTheme } from "@/theme/paper/tokens"
 import { PaperThemeOverride } from "@/components/paper"
 import { AthleteWorkoutBuilder } from "@/components/AthleteWorkoutBuilder"
@@ -664,8 +664,8 @@ function FocusRow({ value, planned, onChange }: { value: MainType; planned: Main
   const card = useSheet(cardSheet)
   const C = useC()
   const P = usePaperScope()
-  // Inline, not from the sheet: the selected pill's text came out ink on ink.
-  const onText = P ? (P.mode === "dark" ? "#121014" : "#FFFFFF") : C.bg
+  // Same as the page's selected tab (text on an ink pill).
+  const onText = P ? onInk(P) : C.bg
   return (
     // Label on top, the pills on a line of their own under it (phone width).
     <View style={P ? styles.focusRow : styles.focusRowLegacy}>
