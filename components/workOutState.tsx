@@ -10,7 +10,8 @@ import { usePauseClock } from "@/hooks/usePauseClock"
 import { useWorkout } from "@/hooks/WorkoutHook"
 import { useSessionSyncState } from "@/services/sessionSyncQueue"
 import { BlockRenderer } from "@/utils/blockRenderer"
-import { BlockTimerContext, RestPauseContext } from "@/utils/blockTimer"
+import { BlockProgressContext, BlockTimerContext, RestPauseContext } from "@/utils/blockTimer"
+import { workoutProgress } from "@/utils/scFlow"
 import { LastBlockContext } from "@/utils/blockNav"
 import { Ionicons } from "@expo/vector-icons"
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
@@ -111,6 +112,9 @@ export function WorkOutState({
   // ⋯ menu on the block: leave it as homework (what's logged is kept, the
   // rest goes to the Plan page's homework — utils/homework.ts) or skip it.
   const [blockMenu, setBlockMenu] = useState(false)
+  // How far through the current block the athlete is, when the block says
+  // (S&C: set by set) — the progress bar fills its share as it goes.
+  const [inBlock, setInBlock] = useState<number | null>(null)
 
   const [swapping, setSwapping] = useState(false)
   const nothingLogged = !attempts.some((a) => a.blockIndex === currentBlockIndex)
@@ -458,7 +462,7 @@ export function WorkOutState({
             />
           </View>
         </View>
-        <ProgressBar progress={(currentBlockIndex + 1) / Math.max(1, totalBlocks)} />
+        <ProgressBar progress={workoutProgress(currentBlockIndex, totalBlocks, inBlock)} />
       </View>
       {/* ⇄ main block — only before anything's logged on the block. */}
       <View style={styles.blockSwitches}>
@@ -474,6 +478,7 @@ export function WorkOutState({
       <BlockEntry key={`${currentBlockIndex}-${currentBlock?.blockName ?? ""}`}>
         <BlockTimerContext.Provider value={blockTimer}>
           <RestPauseContext.Provider value={restPause}>
+          <BlockProgressContext.Provider value={setInBlock}>
           <LastBlockContext.Provider value={isLastBlock}>
             <BlockRenderer
               block={currentBlock}
@@ -492,6 +497,7 @@ export function WorkOutState({
               blockStartTime={blockStartTime}
             />
           </LastBlockContext.Provider>
+          </BlockProgressContext.Provider>
           </RestPauseContext.Provider>
         </BlockTimerContext.Provider>
       </BlockEntry>
