@@ -149,22 +149,30 @@ export function levelTitle(level: ModuleLevel): string {
 
 const or = (parts: string[]) => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} or ${parts.at(-1)}`)
 
-// "2 routes in a row with 0–1 breaks that felt OK or easy"
+// What the pass rule counts: with 1 route a session, a passing route in a
+// row is a passing session in a row.
+function passUnit(module: TechniqueModule, n: number): string {
+  const unit = module.routesPerSession === 1 ? "session" : "route"
+  return n === 1 ? unit : `${unit}s`
+}
+
+// "2 sessions in a row with 0–1 breaks that felt OK or easy"
 export function passRuleText(module: TechniqueModule): string {
   const r = module.passRule
   const breaks = r.maxBreaks === 0 ? "no breaks" : `0–${r.maxBreaks} breaks`
-  return `${r.routesInARow} routes in a row with ${breaks} that felt ${or(r.passFeels.map(feelWord))}`
+  return `${r.routesInARow} ${passUnit(module, r.routesInARow)} in a row with ${breaks} that felt ${or(r.passFeels.map(feelWord))}`
 }
 
-// The block intro's line on what unlocks next.
+// The block intro's line on what unlocks next. A level up waits for the
+// coach, who watches the video (Federico 2026-12-07).
 export function passLine(module: TechniqueModule, p: ModuleProgress): string {
   const total = module.levels.length
   if (p.mastered) return `All ${total} levels done. Today is for practice.`
-  if (p.pending) return `Level ${p.pending.level} starts next session.`
+  if (p.pending) return `Level ${p.pending.level} is waiting for your coach: they watch your video and move you up.`
   const need = module.passRule.routesInARow
-  const target = p.level < total ? `Level ${p.level + 1} unlocks after` : "You finish the module after"
   const sofar = p.streak > 0 ? ` You have ${p.streak} of ${need}.` : ""
-  return `${target} ${passRuleText(module)}.${sofar}`
+  if (p.level >= total) return `To finish the module: ${passRuleText(module)}.${sofar}`
+  return `To move up to Level ${p.level + 1}: ${passRuleText(module)}. Then your coach checks your video.${sofar}`
 }
 
 // "1 break · OK · passed"
@@ -187,8 +195,8 @@ export function outcomeText(module: TechniqueModule, r: Pick<ModuleResultData, "
     case "level_up": {
       const next = moduleLevel(module, r.nextLevel ?? r.level + 1)
       return {
-        title: `Level ${next.number} is next`,
-        text: `You passed ${need} routes in a row. Next session you start ${levelTitle(next)}. Your coach sees it too and can ask you to stay a little longer.`,
+        title: `Ready for Level ${next.number}`,
+        text: `You passed ${need} ${passUnit(module, need)} in a row. Your coach watches your video and moves you up to ${levelTitle(next)}. Until then, keep practising this level.`,
       }
     }
     case "colour_up":
@@ -200,11 +208,16 @@ export function outcomeText(module: TechniqueModule, r: Pick<ModuleResultData, "
       return { title: "Module done", text: `You passed all ${total} levels. Keep the rule in your warm-ups.` }
     case "streak": {
       const left = Math.max(1, need - r.streak)
-      const target = r.level < total ? `unlock Level ${r.level + 1}` : "finish the module"
-      return { title: `${r.streak} of ${need} passed`, text: `Pass ${left} more route${left === 1 ? "" : "s"} in a row to ${target}.` }
+      const more = left === 1 && module.routesPerSession === 1
+        ? "Pass your next session too"
+        : `Pass ${left} more ${passUnit(module, left)} in a row`
+      const text = r.level < total
+        ? `${more}, then your coach checks your video for Level ${r.level + 1}.`
+        : `${more} to finish the module.`
+      return { title: `${r.streak} of ${need} passed`, text }
     }
     case "waiting":
-      return { title: `Level ${r.nextLevel ?? r.level + 1} is next`, text: "It starts next session." }
+      return { title: `Level ${r.nextLevel ?? r.level + 1} is waiting`, text: "Your coach is checking your video. Until then, keep practising this level." }
     case "done_before":
       return { title: "Practice", text: `All ${total} levels are done. Nice work keeping the rule.` }
     case "not_yet":
@@ -231,11 +244,11 @@ const KIND_LABEL: Record<ModuleSessionKind, string> = { start_check: "Start chec
 
 function resultLabel(module: TechniqueModule, r: ModuleResultData): string {
   switch (r.outcome) {
-    case "level_up": return `Level ${r.nextLevel ?? r.level + 1} ready`
+    case "level_up": return `Level ${r.nextLevel ?? r.level + 1} ready for the coach`
     case "colour_up": return `Too easy: ${r.nextColour ? colourLabel(r.nextColour) : "one colour up"} next`
     case "mastered": return "Module done"
     case "streak": return `${r.streak} of ${module.passRule.routesInARow} passed in a row`
-    case "waiting": return `Level ${r.nextLevel ?? r.level + 1} waiting`
+    case "waiting": return `Level ${r.nextLevel ?? r.level + 1} waiting for the coach`
     case "done_before": return "Practice (module done)"
     default: return "Not passed yet"
   }

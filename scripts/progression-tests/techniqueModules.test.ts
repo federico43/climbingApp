@@ -5,13 +5,16 @@
 import assert from "node:assert/strict"
 import { FOOTWORK, getTechniqueModule, moduleLevel, techniqueCard, TECHNIQUE_MODULE_IDS } from "@/utils/techniqueModules"
 import {
-  atSessionStart, confirmLevelUp, EMPTY_PROGRESS, freshModuleProgress, getModuleProgress, HISTORY_MAX, holdLevelUp, logSession,
+  confirmLevelUp, EMPTY_PROGRESS, freshModuleProgress, getModuleProgress, HISTORY_MAX, holdLevelUp, logSession,
   newerProgress, parseTechniqueProgress, progressLabel, revealFor, routeColour, routePasses, serializeTechniqueProgress,
   sessionKind, sessionLevel, sessionOutcome, setLevel, withModuleProgress,
   type ModuleProgress, type RouteLog,
 } from "@/utils/techniqueProgress"
 
 const M = FOOTWORK
+// The colour-up rule, on a module that has one (Footwork has none since
+// 2026-12-07: never a harder colour).
+const MC = { ...M, passRule: { ...M.passRule, maxColourStep: 1 } }
 const ok: RouteLog = { breaks: 1, feel: "ok" }
 const clean: RouteLog = { breaks: 0, feel: "ok" }
 const easy: RouteLog = { breaks: 0, feel: "easy" }
@@ -109,20 +112,28 @@ p = logSession(afterStart, M, [ok, ok, hard, hard], D2)
 assert.deepEqual(p.pending, { level: 2, since: D2 })
 assert.equal(p.streak, 0)
 
-// too easy: 2 routes with 0 breaks that felt easy → a colour up, not a level up
-p = logSession(afterStart, M, [easy, easy], D2)
+// Footwork: 1 route a session, so 2 in a row = 2 sessions; never a harder
+// colour, even when both felt easy with no breaks (Federico 2026-12-07)
+assert.equal(M.routesPerSession, 1)
+assert.equal(M.passRule.maxColourStep, 0)
+p = logSession(logSession(afterStart, M, [easy], D1), M, [easy], D2)
+assert.equal(p.colourStep, 0)
+assert.deepEqual(p.pending, { level: 2, since: D2 })
+
+// with a colour-up rule (MC): 2 routes with 0 breaks that felt easy → a colour up, not a level up
+p = logSession(afterStart, MC, [easy, easy], D2)
 assert.equal(p.colourStep, 1)
 assert.equal(p.pending, null)
 // …then passing at the new colour earns the level, even if easy again (max step reached)
-p = logSession(p, M, [easy, easy], D3)
+p = logSession(p, MC, [easy, easy], D3)
 assert.equal(p.colourStep, 1)
 assert.deepEqual(p.pending, { level: 2, since: D3 })
 // one route that isn't "too easy" in the run → level up as usual
-p = logSession(afterStart, M, [easy, ok], D2)
+p = logSession(afterStart, MC, [easy, ok], D2)
 assert.equal(p.colourStep, 0)
 assert.deepEqual(p.pending, { level: 2, since: D2 })
 // a fail in between starts the easy run again
-p = logSession(afterStart, M, [ok, hard, easy, easy], D2)
+p = logSession(afterStart, MC, [ok, hard, easy, easy], D2)
 assert.equal(p.colourStep, 1)
 
 // last level passed → mastered, stays on it
@@ -136,7 +147,8 @@ assert.equal(logSession(p, M, [ok, ok], D3).mastered, true)
 
 const outcome = (before: ModuleProgress, routes: RouteLog[]) => sessionOutcome(before, logSession(before, M, routes, D2))
 assert.deepEqual(outcome(afterStart, [ok, ok]), { outcome: "level_up", streak: 0, nextLevel: 2 })
-assert.deepEqual(outcome(afterStart, [easy, easy]), { outcome: "colour_up", streak: 0, nextLevel: null })
+assert.deepEqual(outcome(afterStart, [easy, easy]), { outcome: "level_up", streak: 0, nextLevel: 2 }) // Footwork: no colour up
+assert.deepEqual(sessionOutcome(afterStart, logSession(afterStart, MC, [easy, easy], D2)), { outcome: "colour_up", streak: 0, nextLevel: null })
 assert.deepEqual(outcome({ ...afterStart, level: 3 }, [ok, ok]), { outcome: "mastered", streak: 0, nextLevel: null })
 assert.deepEqual(outcome(afterStart, [hard, ok]), { outcome: "streak", streak: 1, nextLevel: null })
 assert.deepEqual(outcome(afterStart, [ok, hard]), { outcome: "not_yet", streak: 0, nextLevel: null })
@@ -169,13 +181,14 @@ assert.equal(setLevel({ ...p, mastered: true }, M, 1, D2).mastered, false)
 assert.equal(setLevel(p, M, 9, D2).level, 3)
 assert.equal(setLevel(p, M, 0, D2).level, 1)
 
-// no answer by the next module session → unlocks when it starts
-assert.equal(atSessionStart(pending, M, D2), pending) // same day: still waiting
-p = atSessionStart(pending, M, D3)
-assert.equal(p.level, 2)
-assert.equal(p.pending, null)
-assert.deepEqual(p.history.at(-1), { level: 2, on: D3, by: "auto" })
-assert.equal(atSessionStart(afterStart, M, D3), afterStart)
+// a level up waits for the coach (who watches the video): more sessions,
+// days later, never unlock it on their own (Federico 2026-12-07)
+p = logSession(logSession(pending, M, [ok], D3), M, [hard], "2026-12-15")
+assert.equal(p.level, 1)
+assert.deepEqual(p.pending, { level: 2, since: D2 })
+assert.equal(p.sessions, pending.sessions + 2)
+// older progress that unlocked on its own ("auto") still reads
+assert.deepEqual(parseTechniqueProgress({ modules: { footwork: { level: 2, history: [{ level: 2, on: D3, by: "auto" }] } } }).modules.footwork?.history, [{ level: 2, on: D3, by: "auto" }])
 
 // history is capped
 let h = afterStart
@@ -184,13 +197,17 @@ assert.equal(h.history.length, HISTORY_MAX)
 
 // ─── Colours ──────────────────────────────────────────────────────────────────
 
-assert.equal(routeColour("green", 0), "blue")
+// two colours below flash (Federico 2026-12-07: one below was way too hard), orange floor
+assert.equal(routeColour("yellow", 0), "blue")
+assert.equal(routeColour("green", 0), "orange")
+assert.equal(routeColour("red", 0), "green")
 assert.equal(routeColour("blue", 0), "orange")
 assert.equal(routeColour("orange", 0), "orange")
+assert.equal(routeColour("black", 0), "yellow")
 assert.equal(routeColour(null, 0), "orange")
 assert.equal(routeColour(null, 1), "blue")
-assert.equal(routeColour("green", 1), "green")
-assert.equal(routeColour("black", 1), "black")
+assert.equal(routeColour("yellow", 1), "green")
+assert.equal(routeColour("black", 2), "black")
 
 // ─── Identify ─────────────────────────────────────────────────────────────────
 

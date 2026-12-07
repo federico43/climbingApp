@@ -15,6 +15,9 @@
 //
 // Written for a beginner on their own, with no coach there to explain
 // (Federico 2026-12-05): every screen says what to do next in plain words.
+// After his test (2026-12-07): 1 route a session, 2 colours below flash and
+// never a harder colour; the route with the rule is filmed, and the coach
+// decides the level up from the video.
 
 export type TechniqueModuleId = "footwork"
 
@@ -43,10 +46,10 @@ export interface ReflectionChip {
 }
 
 export interface PassRule {
-  routesInARow: number           // passing routes in a row, across sessions
+  routesInARow: number           // passing routes in a row, across sessions (1 route a session: sessions in a row)
   maxBreaks: number              // rule breaks allowed on a passing route
   passFeels: RouteFeel[]         // feels that count as a pass
-  maxColourStep: number          // colours above the level's base colour
+  maxColourStep: number          // colours above the level's base colour (0: never a harder colour)
 }
 
 export type RouteFeel = "hard" | "ok" | "easy"
@@ -149,7 +152,7 @@ export const FOOTWORK: TechniqueModule = {
     {
       step: "name", poster: "Footwork", icon: "footsteps",
       title: "The footwork module",
-      text: "One rule, three levels: every time a hand moves, one foot presses flat on the bare wall. Show you can do a level and the next one unlocks.",
+      text: "One rule, three levels: every time a hand moves, one foot presses flat on the bare wall. When your coach sees on video that you've got a level, the next one unlocks.",
     },
     {
       step: "why", poster: "Why", icon: "battery-charging",
@@ -158,24 +161,24 @@ export const FOOTWORK: TechniqueModule = {
     },
     {
       step: "how", poster: "How", icon: "play", demo: true,
-      title: "Watch the rule",
-      text: "Each time a hand goes to a new hold, one foot is pressed flat on the wall, not on a hold.",
+      title: "Watch the left foot",
+      text: "When a hand moves, it presses flat on the bare wall, not on a hold. First in slow motion, then the whole climb.",
     },
     {
       step: "how", poster: "How", icon: "list",
       title: "Each session, 20 min",
-      text: "10 min on the spray wall to explore. Then 2 routes: once the normal way, once with the rule. Two taps after each route and one question at the end. The app takes you through every step.",
+      text: "10 min on the spray wall, 5 to 6 easy moves at a time. Then 1 easy route: the normal way, then with the rule while you film it for your coach.",
     },
   ],
   howItWorks: [
-    "Spray wall, 10 min: climb low on any holds, with the rule.",
-    "Then 2 routes: climb each one the normal way, then again with the rule.",
-    "After each route, tap how many times you broke the rule and how it felt.",
-    "One question at the end shows you what your legs were doing.",
+    "Spray wall, 10 min: do 5 to 6 easy moves on any holds, with the rule. Step off, rest and go again.",
+    "Then 1 easy route, in the colour shown: climb it the normal way, then again with the rule.",
+    "Film the climb with the rule. Then two taps and one question.",
+    "Your coach watches the video and tells you when you're ready for the next level.",
   ],
   spraySteps: [
+    "Do 5 to 6 easy moves on any holds, then step off and rest.",
     "Stay low, so you can step off any time.",
-    "Find two ways to do your hardest move.",
     "No spray wall? Any easy wall with lots of holds works.",
   ],
   ruleTip: "Go slow: press the foot on the wall first, then move the hand.",
@@ -191,12 +194,14 @@ export const FOOTWORK: TechniqueModule = {
       { id: "unsure", label: "Not sure", technique: null },
     ],
   },
-  startCheck: "Today the app keeps how your routes go, so you can compare in your plan's last week. Just climb as well as you can.",
+  startCheck: "Today the app keeps how your route goes, so you can compare in your plan's last week. Just climb as well as you can.",
   retest: "Your plan's last week: same colour as your first session, same steps as always. At the end you see today next to your first session.",
   sprayMinutes: 10,
-  routesPerSession: 2,
+  routesPerSession: 1,
   sessionMinutes: 20,
-  passRule: { routesInARow: 2, maxBreaks: 1, passFeels: ["ok", "easy"], maxColourStep: 1 },
+  // 2 passing routes in a row = 2 sessions in a row. No harder colour
+  // (Federico 2026-12-07): the routes stay 2 below flash.
+  passRule: { routesInARow: 2, maxBreaks: 1, passFeels: ["ok", "easy"], maxColourStep: 0 },
 }
 
 export const TECHNIQUE_MODULES: Record<TechniqueModuleId, TechniqueModule> = {

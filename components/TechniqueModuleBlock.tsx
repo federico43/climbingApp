@@ -22,7 +22,7 @@ import {
   FOOTWORK, getTechniqueModule, moduleLevel, techniqueCard, type RouteFeel, type TechniqueModule,
 } from "@/utils/techniqueModules"
 import {
-  atSessionStart, getModuleProgress, logSession, revealFor, routeColour, routePasses, sessionKind, sessionLevel,
+  getModuleProgress, logSession, revealFor, routeColour, routePasses, sessionKind, sessionLevel,
   sessionOutcome, type ModuleSessionKind, type RouteLog,
 } from "@/utils/techniqueProgress"
 import {
@@ -44,8 +44,12 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 //   (Federico 2026-11-28: the first thing they see; new → name → why → how)
 //   → block intro: today's rule, how it works, what unlocks the next level
 //   → spray wall, 10 min (pausable): explore with the rule
-//   → each route: climb it normally → again with the rule → two taps
+//   → each route (Footwork: 1): climb it normally → again with the rule
+//     → two taps
 //   → one question → what they found, and what it did to their level.
+//
+// A level up waits for the coach (Federico 2026-12-07): it never unlocks on
+// its own.
 //
 // The level and colour come from the athlete's progress when they tap Start
 // (contexts/TechniqueProgressContext.tsx), never from the workout, so a
@@ -90,13 +94,7 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
   const p = getModuleProgress(progress, module.id)
 
   // ── Session setup ──────────────────────────────────────────────────────────
-  // A level up nobody answered since an earlier day unlocks as this session
-  // starts (and again once the progress loads, if it wasn't yet).
-  useEffect(() => {
-    updateModule(module.id, (q) => atSessionStart(q, module, today))
-  }, [progress, module, today, updateModule])
-
-  // The flash colour (routes are one below it). Only needed before the first
+  // The flash colour (routes are two below it). Only needed before the first
   // route; the shared own-row read is reused for a minute.
   const [flash, setFlash] = useState<string | null>(null)
   useEffect(() => {
@@ -147,6 +145,7 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
 
   const [demoOpen, setDemoOpen] = useState(false)
   const [introOpen, setIntroOpen] = useState(false)
+  const one = module.routesPerSession === 1
 
   const spray = useCountdown(module.sprayMinutes, step?.at === "spray", `${module.name} · spray wall`, () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
@@ -231,7 +230,7 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
 
   if (step.at === "welcome") {
     const done = () => { markIntroSeen("1"); setStep({ at: "intro" }) }
-    return <SlidesBody label={`${module.name} module`} slides={slides} finishLabel="Let's start" onFinish={done} onClose={done} />
+    return <SlidesBody label={`${module.name} module`} slides={slides} finishLabel="Let's start" onFinish={done} onClose={done} inset={false} />
   }
 
   if (step.at === "intro") {
@@ -240,7 +239,7 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
         <BlockIntro
           title={module.name}
           onBack={goToPreviousBlock}
-          facts={[`Level ${level.number} of ${module.levels.length}`, level.name, `${colourLabel(setup.colour)} routes`, `${module.sessionMinutes} min`]}
+          facts={[`Level ${level.number} of ${module.levels.length}`, level.name, `${colourLabel(setup.colour)} ${one ? "route" : "routes"}`, `${module.sessionMinutes} min`]}
           startLabel="Start"
           startSub={`Spray wall · ${module.sprayMinutes} min`}
           onStart={start}
@@ -294,7 +293,7 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
           paused: spray.paused,
           onTogglePause: spray.toggle,
         }}
-        action={{ label: "Done", next: "Route 1", onPress: () => setStep({ at: "normal", route: 1 }) }}
+        action={{ label: "Done", next: one ? "Your route" : "Route 1", onPress: () => setStep({ at: "normal", route: 1 }) }}
       />
     )
   }
@@ -305,15 +304,15 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
     return (
       <>
         <BlockIntro
-          title={`Route ${n}`}
+          title={one ? "Your route" : `Route ${n}`}
           onBack={n === 1 ? () => setStep({ at: "spray" }) : undefined}
-          facts={[`Route ${n} of ${module.routesPerSession}`, "The normal way"]}
+          facts={one ? ["The normal way", "Then with the rule"] : [`Route ${n} of ${module.routesPerSession}`, "The normal way"]}
           startLabel="Done"
           startSub="Next · same route with the rule"
           startIcon="checkmark"
           onStart={() => setStep({ at: "rule", route: n })}
         >
-          <ColourPill colour={setup.colour} />
+          <ColourPill colour={setup.colour} one={one} />
           <Card eyebrow="What to do">
             <Body size={17} style={styles.ruleText}>
               {n === 1 ? `Pick ${colourRoute(setup.colour)} you can climb.` : `Pick another ${colour} route.`} Climb it once the normal way, without the rule. Notice how it feels.
@@ -339,7 +338,7 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
         <BlockIntro
           title="With the rule"
           onBack={() => setStep({ at: "normal", route: n })}
-          facts={[`Route ${n}`, levelTitle(level)]}
+          facts={[one ? "Same route" : `Route ${n}`, levelTitle(level)]}
           startLabel="Done"
           startSub="Next · two taps"
           startIcon="checkmark"
@@ -362,7 +361,7 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
     const last = n >= module.routesPerSession
     return (
       <StepScreen
-        title={`Route ${n} · with the rule`}
+        title={one ? "How it went" : `Route ${n} · with the rule`}
         onBack={() => setStep({ at: "rule", route: n })}
         action={{ label: "Save", next: last ? "one question" : `route ${n + 1}`, icon: "checkmark", disabled: breaks == null || feel == null, onPress: () => saveRoute(n) }}
       >
@@ -506,14 +505,14 @@ function Choice({ label, on, onPress, wide, row }: { label: string; on: boolean;
   )
 }
 
-// The route colour, as a swatch pill.
-function ColourPill({ colour }: { colour: string }) {
+// The route colour, as a swatch pill. `one`: a single route a session.
+function ColourPill({ colour, one }: { colour: string; one?: boolean }) {
   const t = usePaper()
   const opt = BoulderLevelOptions.find((o) => o.value === colour)
   return (
     <View style={[styles.colourPill, { borderColor: t.ink }]}>
       <View style={[styles.colourDot, { backgroundColor: opt?.color ?? t.ink }]} />
-      <Text style={[styles.choiceText, { color: t.ink }]}>{colourLabel(colour)} routes today</Text>
+      <Text style={[styles.choiceText, { color: t.ink }]}>{colourLabel(colour)} {one ? "route" : "routes today"}</Text>
     </View>
   )
 }

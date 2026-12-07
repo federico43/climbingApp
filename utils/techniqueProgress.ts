@@ -8,10 +8,11 @@
 //   level and colour earn the next step.
 // - The next step is a colour up instead of a level up when every route in
 //   that run had 0 breaks and felt easy (the colour was too low to test
-//   them), up to maxColourStep colours.
-// - A level up is proposed (pending); the coach confirms or holds it. If the
-//   coach hasn't answered by the athlete's next module session, it unlocks
-//   when that session starts.
+//   them), up to maxColourStep colours. Footwork has none (Federico
+//   2026-12-07: never a harder colour).
+// - A level up is proposed (pending) and waits for the coach, who watches
+//   the athlete's video and confirms or holds it. It never unlocks on its
+//   own (Federico 2026-12-07; before, it did at the next session).
 // - Passing the last level marks the module mastered; they stay on it.
 
 import { colourIndex, shiftColour } from "@/utils/boulderColours"
@@ -25,6 +26,8 @@ export interface RouteLog {
   feel: RouteFeel
 }
 
+// "auto": a level up that unlocked on its own at the next session (only
+// before 2026-12-07; kept so older progress still reads).
 export type LevelChangeBy = "coach" | "auto" | "coach_set"
 
 export interface LevelChange {
@@ -168,13 +171,6 @@ function atLevel(p: ModuleProgress, module: TechniqueModule, level: number, on: 
   }
 }
 
-// Call when a module session starts. A level up the coach hasn't answered
-// since an earlier day unlocks now. Same object back when nothing changes.
-export function atSessionStart(p: ModuleProgress, module: TechniqueModule, today: string): ModuleProgress {
-  if (!p.pending || p.pending.since >= today) return p
-  return atLevel(p, module, p.pending.level, today, "auto")
-}
-
 export type ModuleSessionKind = "start_check" | "level" | "retest"
 
 // Which session this is: the very first one is the start check; the first
@@ -191,10 +187,11 @@ export function sessionLevel(p: ModuleProgress, kind: ModuleSessionKind): number
   return kind === "start_check" ? 1 : p.level
 }
 
-// Route colour: one below flash (orange floor), plus the athlete's colour
-// step. No flash level → orange, plus the step.
+// Route colour: two below flash (orange floor; Federico 2026-12-07: one
+// below was way too hard), plus the athlete's colour step. No flash level →
+// orange, plus the step.
 export function routeColour(flash: string | null | undefined, colourStep: number): string {
-  const base = flash ? shiftColour(flash, -1) : "orange"
+  const base = flash ? shiftColour(flash, -2) : "orange"
   return shiftColour(base, Math.max(0, colourStep))
 }
 

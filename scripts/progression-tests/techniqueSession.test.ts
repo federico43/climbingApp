@@ -12,6 +12,8 @@ import {
 } from "@/utils/techniqueSession"
 
 const M = FOOTWORK
+// A module with 2 routes a session (Footwork had 2 until 2026-12-07).
+const M2 = { ...M, routesPerSession: 2 }
 const D1 = "2026-12-01"
 const route = (n: number, breaks: number, feel: "hard" | "ok" | "easy"): { technique: ModuleRouteData } => ({
   technique: { kind: "route", route: n, session: "level", level: 1, colour: "orange", breaks, feel },
@@ -43,6 +45,9 @@ assert.deepEqual(resumeStep(moduleSessionLog([route(1, 0, "ok")]), 2), { at: "no
 assert.deepEqual(resumeStep(moduleSessionLog([route(1, 0, "ok"), route(2, 0, "ok")]), 2), { at: "question", apply: true })
 assert.deepEqual(resumeStep(moduleSessionLog([route(1, 0, "ok"), result]), 2), { at: "question", apply: false }) // finished early
 assert.deepEqual(resumeStep(moduleSessionLog([route(1, 0, "ok"), route(2, 0, "ok"), result, answer]), 2), { at: "reveal" })
+// Footwork: 1 route a session
+assert.equal(M.routesPerSession, 1)
+assert.deepEqual(resumeStep(moduleSessionLog([route(1, 0, "ok")]), M.routesPerSession), { at: "question", apply: true })
 
 // ─── The question's chips ─────────────────────────────────────────────────────
 
@@ -68,7 +73,8 @@ assert.equal(breaksLabel(1), "1 break")
 assert.equal(breaksLabel(3), "3+ breaks")
 assert.equal(colourRoute("orange"), "an orange route")
 assert.equal(colourRoute("blue"), "a blue route")
-assert.equal(passRuleText(M), "2 routes in a row with 0–1 breaks that felt OK or easy")
+assert.equal(passRuleText(M), "2 sessions in a row with 0–1 breaks that felt OK or easy") // 1 route a session
+assert.equal(passRuleText(M2), "2 routes in a row with 0–1 breaks that felt OK or easy")
 assert.equal(routeLine(M, { breaks: 1, feel: "ok" }), "1 break · OK · passed")
 assert.equal(routeLine(M, { breaks: 2, feel: "easy" }), "2 breaks · Easy · not yet")
 assert.equal(routeLine(M, { breaks: 0, feel: "hard" }), "0 breaks · Hard · not yet")
@@ -77,23 +83,28 @@ assert.equal(sprayNotes(M, 1).split("\n").length, 1 + M.spraySteps.length)
 
 // what unlocks next, on the block intro
 const p0 = freshModuleProgress()
-assert.equal(passLine(M, p0), "Level 2 unlocks after 2 routes in a row with 0–1 breaks that felt OK or easy.")
-assert.equal(passLine(M, { ...p0, streak: 1 }), "Level 2 unlocks after 2 routes in a row with 0–1 breaks that felt OK or easy. You have 1 of 2.")
-assert.equal(passLine(M, { ...p0, level: 3 }), "You finish the module after 2 routes in a row with 0–1 breaks that felt OK or easy.")
+// (a level up waits for the coach, who watches the video: Federico 2026-12-07)
+assert.equal(passLine(M, p0), "To move up to Level 2: 2 sessions in a row with 0–1 breaks that felt OK or easy. Then your coach checks your video.")
+assert.equal(passLine(M, { ...p0, streak: 1 }), "To move up to Level 2: 2 sessions in a row with 0–1 breaks that felt OK or easy. Then your coach checks your video. You have 1 of 2.")
+assert.equal(passLine(M, { ...p0, level: 3 }), "To finish the module: 2 sessions in a row with 0–1 breaks that felt OK or easy.")
 assert.equal(passLine(M, { ...p0, level: 3, mastered: true }), "All 3 levels done. Today is for practice.")
-assert.equal(passLine(M, { ...p0, pending: { level: 2, since: D1 } }), "Level 2 starts next session.")
+assert.equal(passLine(M, { ...p0, pending: { level: 2, since: D1 } }), "Level 2 is waiting for your coach: they watch your video and move you up.")
 
 // the result card, for every outcome
 const out = (o: Partial<ModuleResultData>) => outcomeText(M, { outcome: "not_yet", streak: 0, nextLevel: null, nextColour: null, level: 1, ...o })
-assert.equal(out({ outcome: "level_up", nextLevel: 2 }).title, "Level 2 is next")
-assert.ok(out({ outcome: "level_up", nextLevel: 2 }).text.includes("Level 2 · Opposite foot"))
+assert.equal(out({ outcome: "level_up", nextLevel: 2 }).title, "Ready for Level 2")
+assert.equal(out({ outcome: "level_up", nextLevel: 2 }).text, "You passed 2 sessions in a row. Your coach watches your video and moves you up to Level 2 · Opposite foot. Until then, keep practising this level.")
 assert.ok(out({ outcome: "colour_up", nextColour: "blue" }).text.includes("blue routes"))
 assert.equal(out({ outcome: "mastered", level: 3 }).title, "Module done")
 assert.equal(out({ outcome: "streak", streak: 1 }).title, "1 of 2 passed")
-assert.equal(out({ outcome: "streak", streak: 1 }).text, "Pass 1 more route in a row to unlock Level 2.")
-assert.equal(out({ outcome: "streak", streak: 1, level: 3 }).text, "Pass 1 more route in a row to finish the module.")
+assert.equal(out({ outcome: "streak", streak: 1 }).text, "Pass your next session too, then your coach checks your video for Level 2.")
+assert.equal(out({ outcome: "streak", streak: 1, level: 3 }).text, "Pass your next session too to finish the module.")
+const out2 = (o: Partial<ModuleResultData>) => outcomeText(M2, { outcome: "not_yet", streak: 0, nextLevel: null, nextColour: null, level: 1, ...o })
+assert.equal(out2({ outcome: "streak", streak: 1 }).text, "Pass 1 more route in a row, then your coach checks your video for Level 2.")
+assert.ok(out2({ outcome: "level_up", nextLevel: 2 }).text.startsWith("You passed 2 routes in a row."))
 assert.equal(out({ outcome: "not_yet" }).title, "Not yet")
-assert.equal(out({ outcome: "waiting", nextLevel: 2 }).text, "It starts next session.")
+assert.equal(out({ outcome: "waiting", nextLevel: 2 }).title, "Level 2 is waiting")
+assert.equal(out({ outcome: "waiting", nextLevel: 2 }).text, "Your coach is checking your video. Until then, keep practising this level.")
 assert.equal(out({ outcome: "done_before", level: 3 }).title, "Practice")
 
 // start check and retest lines
@@ -113,8 +124,9 @@ assert.deepEqual(sum, {
   head: "Session · Level 1 · Free foot · Orange",
   routes: ["Route 1 · 1 break · OK · passed", "Route 2 · 0 breaks · Easy · passed"],
   answer: "What did your free leg do most? Pressed on the bare wall, Swung to give me a push",
-  result: "Level 2 ready",
+  result: "Level 2 ready for the coach",
 })
+assert.equal(moduleSessionSummary(M, [{ technique: { ...result.technique, outcome: "waiting" } }])?.result, "Level 2 waiting for the coach")
 const startSum = moduleSessionSummary(M, [{ technique: { ...route(1, 2, "hard").technique, session: "start_check" } }])
 assert.equal(startSum?.head, "Start check · Level 1 · Free foot · Orange")
 assert.equal(startSum?.result, null)
