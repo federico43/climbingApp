@@ -152,12 +152,17 @@ export function zeroScale() {
 const RATE_WINDOW_MS = 2000
 const recent: number[] = []
 
+// Nobody pulling (under this, kg) since when: 0 = pulled now.
+const IDLE_KG = 2
+let idleSince = 0
+
 function reading(raw: number, hex: string | null, name: string | null) {
   lastRaw = raw
   const now = Date.now()
   recent.push(now)
   while (recent.length && now - recent[0] > RATE_WINDOW_MS) recent.shift()
   const kg = Math.round((raw - zero) * 100) / 100
+  idleSince = Math.abs(kg) < IDLE_KG ? idleSince || now : 0
   emit({ status: "ready", kg, at: now, rawHex: hex, deviceName: name ?? snap.deviceName, rate: recent.length / (RATE_WINDOW_MS / 1000), error: null })
   sampleListeners.forEach((fn) => fn(now, kg))
 }
@@ -206,9 +211,16 @@ const SCAN_WINDOW_MS = 30000
 const SCAN_STARTS_MAX = 4
 const scanStarts: number[] = []
 let deferTimer: ReturnType<typeof setTimeout> | null = null
-// No reading for this long → start the search afresh: soon at first, then
-// less and less often (the scale may simply be off).
-const QUIET_STEPS_MS = [4000, 8000, 15000, 30000, 60000]
+// No reading for this long → start the search afresh: soon at first (before
+// the screen says it's lost), then less and less often (the scale may
+// simply be off).
+const QUIET_STEPS_MS = [2500, 8000, 15000, 30000, 60000]
+// Some phones stop handing over a long scan's results after a few minutes
+// (on Android the scale dropped ~4 min into the warm-up, twice): a scan that
+// has run this long is started afresh while nobody is pulling, so a stall
+// doesn't land in the middle of a hold.
+const REFRESH_MS = 2 * 60 * 1000
+const REFRESH_IDLE_MS = 3000
 let quietRestarts = 0   // since the last reading
 let watchTimer: ReturnType<typeof setInterval> | null = null
 let lockedId: string | null = null
@@ -286,6 +298,8 @@ function startScan() {
     (error: any, device: any) => {
       if (error) {
         scanning = false
+        // Drop the library's listener now (a new scan would add a second one).
+        try { manager?.stopDeviceScan()?.catch?.(() => {}) } catch { /* stopped */ }
         const code = Number(error.errorCode)
         log(`search failed: ${code} ${error.message ?? ""} ${error.reason ?? ""} ${error.androidErrorCode ?? ""}`)
         emit(code === 101 ? { status: "unauthorized" }
@@ -303,28 +317,35 @@ function startScan() {
 function stopScan(why: string) {
   if (rescanTimer) { clearTimeout(rescanTimer); rescanTimer = null }
   if (deferTimer) { clearTimeout(deferTimer); deferTimer = null }
-  if (!scanning) return
+  if (scanning) log(`search stopped (${why})`)
   scanning = false
-  log(`search stopped (${why})`)
+  // Even after a failed scan: the library keeps its listener until told
+  // (and a new scan would add a second one).
   try { manager?.stopDeviceScan()?.catch?.(() => {}) } catch { /* already stopped */ }
 }
 
-// Every second while the scale is wanted: the summary line, and a search
-// that's gone quiet started afresh.
+// Every second while the scale is wanted: the summary line, a search that's
+// gone quiet started afresh, and a long one refreshed between pulls.
 function watch() {
   const now = Date.now()
   if (now - lastSummary >= SUMMARY_MS) summary(now)
   if (!scanning) return
   const quietMs = now - Math.max(snap.at, scanStartedAt)
-  if (quietMs < QUIET_STEPS_MS[Math.min(quietRestarts, QUIET_STEPS_MS.length - 1)]) return
-  quietRestarts += 1
-  emit({ restarts: snap.restarts + 1 })
-  stopScan(`no reading for ${(quietMs / 1000).toFixed(1)} s`)
-  startScan()
+  if (quietMs >= QUIET_STEPS_MS[Math.min(quietRestarts, QUIET_STEPS_MS.length - 1)]) {
+    quietRestarts += 1
+    emit({ restarts: snap.restarts + 1 })
+    stopScan(`no reading for ${(quietMs / 1000).toFixed(1)} s`)
+    startScan()
+  } else if (now - scanStartedAt >= REFRESH_MS && quietMs < 1000 && idleSince > 0 && now - idleSince >= REFRESH_IDLE_MS) {
+    stopScan("refresh between pulls")
+    startScan()
+  }
 }
 
 async function startBle() {
   emit({ status: "starting", demo: false, error: null })
+  quietRestarts = 0
+  idleSince = 0
   if (!deviceLoaded) {
     deviceLoaded = true
     lockedId = await AsyncStorage.getItem(DEVICE_KEY).catch(() => null)

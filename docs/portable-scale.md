@@ -49,10 +49,13 @@ can only filter by service UUID and the scale advertises none), iOS stops it
 in the background. So:
 - the screen stays on while the scale is in use (`expo-keep-awake`, tag
   `scale`, from the session start until it stops);
-- no reading for 4 s → the scan starts afresh, then after 8, 15, 30 and every
-  60 s while it stays quiet, never more than 4 starts in 30 s (Android blocks
-  the 5th without an error); the scan is also restarted every 20 min on
-  Android;
+- no reading for 2.5 s → the scan starts afresh (before the screen says
+  "Lost", at 3 s), then after 8, 15, 30 and every 60 s while it stays quiet,
+  never more than 4 starts in 30 s (Android blocks the 5th without an error);
+- a scan running 2 min is started afresh while nobody pulls (under 2 kg for
+  3 s), in case the phone stalls long scans (the drop came ~4 min in, right
+  after the 3rd warm-up set, with the scale's screen still on); on Android it
+  is also restarted every 20 min;
 - the hold screen shows "Lost the scale" with what to do and "Search again";
   warm-up holds have "Skip to right side / Skip to rest" and "Skip the
   warm-up".
