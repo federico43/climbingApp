@@ -26,7 +26,9 @@ The scale advertises as `IF_B7`. Parser: `utils/scale/whc06.ts`.
 - `utils/scale/hold.ts`: a hold, reading by reading (pure). Target hold: the
   clock starts at 95 % of the target, keeps counting down to 85 %, under 50 %
   for 1.5 s = let go. Max pull: starts past 5 kg, runs 10 s, max = average
-  force after the first second (the ramp up); the peak is kept too.
+  force after the first second (the ramp up); the peak is kept too. Either
+  way a hold starts only after the scale has read low once, so the right
+  side doesn't start on the left hand's pull.
 - `services/scale.ts`: Bluetooth store (`useScale()`, `useScaleSession()`),
   Android permissions, the demo scale, and the athlete's on/off choice
   (AsyncStorage `scale.edgeLifts`). The first scale heard is used and
