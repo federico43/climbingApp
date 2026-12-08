@@ -95,7 +95,7 @@ export type BlockMenuItem = {
   key: string
   label: string
   sub: string
-  icon: "play-forward-outline"
+  icon: "play-forward-outline" | "swap-horizontal"
   onPress: () => void
 }
 
@@ -114,3 +114,54 @@ export function useBlockMenuItems(items: BlockMenuItem[]) {
   }, [set, sig])
   useEffect(() => () => set([]), [set])
 }
+
+// The left of the workout's header when the block has no clock running
+// (Federico's S&C design 2026-12-08): the rounds ring ("Round 1/3 ·
+// Exercise 2/3"), a mono label (the intro), or a phase clock as the timer
+// pill (the S&C rest: tap to pause). Data, not an element: the host only
+// re-renders the header when what it shows changes (a signature), and a
+// clock's functions are read through the latest registration.
+export type HeaderLeft =
+  | { kind: "rounds"; round: number; rounds: number; exercise: number; exercises: number; done?: boolean }
+  | { kind: "label"; text: string }
+  | { kind: "clock"; total: number; startedAt: number; paused: boolean; now: () => number; toggle: () => void; tag?: string }
+
+export type HeaderLeftApi = (id: string, left: HeaderLeft | null, priority: number) => void
+
+export const HeaderLeftContext = createContext<HeaderLeftApi>(() => {})
+
+export function headerLeftSignature(left: HeaderLeft | null): string {
+  if (!left) return ""
+  if (left.kind === "rounds") return `r|${left.round}|${left.rounds}|${left.exercise}|${left.exercises}|${left.done ? 1 : 0}`
+  if (left.kind === "label") return `l|${left.text}`
+  return `c|${left.total}|${left.startedAt}|${left.paused ? 1 : 0}|${left.tag ?? ""}`
+}
+
+let headerLeftIds = 0
+
+/**
+ * Shows `left` in the header while the calling component is on screen. A
+ * higher `priority` wins (a warm-up rest's clock over the block's rounds
+ * ring); null takes this one away.
+ */
+export function useHeaderLeft(left: HeaderLeft | null, priority = 0) {
+  const register = useContext(HeaderLeftContext)
+  const id = useRef<string | null>(null)
+  if (id.current == null) id.current = `hl${++headerLeftIds}`
+  const latest = useRef(left)
+  useEffect(() => { latest.current = left })
+  const sig = headerLeftSignature(left)
+  useEffect(() => {
+    const l = latest.current
+    register(id.current!, !l ? null : l.kind === "clock"
+      ? { ...l, now: () => (latest.current?.kind === "clock" ? latest.current.now() : Date.now()), toggle: () => { if (latest.current?.kind === "clock") latest.current.toggle() } }
+      : l, priority)
+  }, [register, sig, priority])
+  useEffect(() => () => register(id.current!, null, priority), [register, priority])
+}
+
+// Where the header's ⋯ button is on screen, for the first-time tour's
+// spotlight (components/sc/ScTour.tsx). Null when it can't be measured.
+export type Rect = { x: number; y: number; width: number; height: number }
+export const HeaderMenuAnchorContext = createContext<() => Promise<Rect | null>>(async () => null)
+export const useHeaderMenuAnchor = () => useContext(HeaderMenuAnchorContext)
