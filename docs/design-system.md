@@ -238,6 +238,11 @@ Built from the design chat's "Coach desk · Athlete page" and "Workout builder" 
 - **Builder** (`components/AthleteWorkoutBuilder.tsx`): a full page on paper. Top row "‹ Back to {athlete}", Copy to athletes and Save to library (ghost, wide; under ⋯ on a phone), and a mint "Send to {athlete}" ("Save" when editing or in the library). The name is the headline input with the melt, mono eyebrow and chips (plan slot, blocks, flash, homework due). Each block card gets a footer: a pink "Move to homework" / "In homework · undo"; a homework block is outlined in pink. Under the blocks: the homework deadline stepper and "Move the whole workout to homework".
 - Not built from the mock-ups (no data or would cost reads): the 14-day readiness chart (the athlete card keeps today's check-in), the left nav rail (the app's tab bar does that), per-block minutes and the workout's total time.
 
+### New-feature intros (Federico, 2026-11-28 and 2026-12-08)
+
+- Slides in this order: there's a new feature → its name → why → how to use it.
+- They show in the **workout preview, before starting** (a "New in this workout · <feature> · see how it works" row above Start, and the slides first when Start is tapped), never as a screen that appears a second after the workout's first block. `components/FeatureIntros.tsx`: add a `FeatureIntro` to `FEATURE_INTROS`. Seen once per phone (`feature-intro-seen:<key>`), athletes only.
+
 ### Block intro and phone builder (Federico's mock-ups, 2026-11-25)
 
 - **Block intro** (`components/BlockIntro.tsx`, the "idle" screen before a block starts): under the workout's header (Block 01 / 03, ⋯, minimise, close, progress), the block name as a poster up to 82pt, the melt filling the screen from half way down the poster to the bottom, the block's extras (notes card, task, boulder list…) scrolling in between, then a mono meta line ("4 MIN · 6 ROUNDS · NOSE IN · MOUTH OUT") and the **Start bar**. A coach note of one short line (≤ 48 characters) joins the meta line (`utils/blockIntro.ts`); a longer one keeps its notes card.
