@@ -11,6 +11,7 @@ import { Body, Card, CardTitle, GhostButton, Melt, Mono, PaperScreen, PosterHead
 import { useWorkoutContext } from "@/contexts/WorkoutContext"
 import { useSessionTasks } from "@/contexts/SessionTasksContext"
 import { getUsers, listAthleteTemplates, ProtocolRow } from "@/services/BoulderGraphService"
+import { takeServerProjects } from "@/services/projects"
 import { useFocusEffect } from "@react-navigation/native"
 import { Redirect, useRouter } from "expo-router"
 import { useCallback, useEffect, useState } from "react"
@@ -59,6 +60,8 @@ function HomeContent() {
       setHomeWorkoutId((me as any)?.homeWorkoutId ?? null)
       // The coach may have changed the next-session tasks.
       takeServerTasks((me as any)?.nextTasks)
+      // The projects (Project bouldering) ride on the same row: no read of their own.
+      if (me) takeServerProjects(User!.$id, (me as any).project)
     } finally {
       setLoading(false)
     }

@@ -4,29 +4,30 @@ import { highlightParts, type StatusMessage } from "@/utils/homeStatus"
 import { font, radius, space } from "@/theme/paper/tokens"
 import { useEffect, useState } from "react"
 import { Pressable, Text, View } from "react-native"
-import Animated, { FadeIn, FadeOut } from "react-native-reanimated"
+import Animated, { FadeIn, FadeOut, useReducedMotion } from "react-native-reanimated"
 
 // The big rotating message at the top of slide 1 ("You last climbed 2 days
 // ago, on Wednesday. …"). The key words sit on a green marker. With more
-// than one message it changes every ROTATE_MS, or on tap. `onPress` replaces
-// the tap-to-change (the "you're training right now" one goes back to the
-// workout).
+// than one message it changes every ROTATE_MS (not with Reduce Motion on), or
+// on tap. `onPress` replaces the tap-to-change (the "you're training right
+// now" one goes back to the workout).
 
-const ROTATE_MS = 7000
+const ROTATE_MS = 6000
 
 export function StatusCard({ messages, onPress }: { messages: StatusMessage[]; onPress?: () => void }) {
   const t = usePaper()
   const [i, setI] = useState(0)
   const count = messages.length
   const key = messages.map((m) => m.key).join("|")
+  const still = useReducedMotion()
 
   // Start again from the first message when the set of messages changes.
   useEffect(() => setI(0), [key])
   useEffect(() => {
-    if (count < 2) return
+    if (count < 2 || still) return
     const id = setInterval(() => setI((n) => (n + 1) % count), ROTATE_MS)
     return () => clearInterval(id)
-  }, [count, key])
+  }, [count, key, still])
 
   const msg = messages[Math.min(i, count - 1)]
   if (!msg) return null

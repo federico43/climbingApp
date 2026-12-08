@@ -2,7 +2,7 @@
 //   node --import ./scripts/progression-tests/alias-hook.mjs scripts/progression-tests/homeStatus.test.ts
 
 import assert from "node:assert/strict"
-import { buildStatusMessages, durationLabel, highlightParts, lastClimb, NUDGE_AFTER_DAYS } from "@/utils/homeStatus"
+import { buildStatusMessages, durationLabel, highlightParts, homeFocus, lastClimb, NUDGE_AFTER_DAYS } from "@/utils/homeStatus"
 import { colourPyramid, explorationDays, hardestEver, hardestTop, nextColour, pointsDelta, wallGrid, wallInsight, wallsTopped } from "@/utils/explorationStats"
 
 const at = (iso: string) => new Date(iso).getTime()
@@ -112,6 +112,43 @@ assert.equal(hardestTop({ day: "2026-12-01", tops: 0, sent: [], missed: [], poin
   assert.equal(wallInsight(wallGrid(explorationDays([ex("2026-12-01T12:00:00", [["blue", "placa1", true, 1], ["green", "slab", true, 1]])]))), "No tops on Placa 2 or Desplome yet. Your hardest top is on Slab.")
   assert.equal(wallInsight(wallGrid([])), "")
   assert.equal(nextColour([]), null)
+}
+
+// The coach's notes from Project bouldering: after the nudge, before "You last climbed…".
+{
+  const notes = [
+    { key: "pg-aware", text: "You often climb without noticing your body. *Step back more often.*" },
+    { key: "pg-key", text: "Your key lately: *hip position*." },
+  ]
+  const m = buildStatusMessages({ today: "2026-12-04", sessions: [s1], workoutInProgress: false, coachNotes: notes, workoutsDoneThisWeek: 1, workoutsPerWeek: 3 })
+  assert.deepEqual(m.map((x) => x.key), ["pg-aware", "pg-key", "last", "week"])
+  const late = buildStatusMessages({ today: "2026-12-11", sessions: [s1], workoutInProgress: false, coachNotes: notes })
+  assert.deepEqual(late.map((x) => x.key), ["nudge", "pg-aware", "pg-key", "last"])
+  // Training right now: only that one.
+  assert.deepEqual(buildStatusMessages({ today: "2026-12-04", sessions: [s1], workoutInProgress: true, coachNotes: notes }).map((x) => x.key), ["training"])
+}
+
+// Which card Home opens on: what the last session had (Project bouldering or Route exploration).
+{
+  const a = (type: string, iso: string) => ({ type, timestamp: at(iso), blockIndex: 0 })
+  const run = (iso: string, attempts: any[]) => session(iso, [], {}, attempts)
+  const ex = run("2026-12-01T10:00:00", [a("route_exploration", "2026-12-01T10:05:00")])
+  const pb = run("2026-12-03T10:00:00", [a("constraint_warmup", "2026-12-03T10:01:00"), a("project_bouldering", "2026-12-03T10:30:00")])
+  const sc = run("2026-12-05T10:00:00", [a("strength_conditioning", "2026-12-05T10:10:00")])
+  assert.equal(homeFocus([]), null)
+  assert.equal(homeFocus([sc]), null)
+  assert.equal(homeFocus([ex]), "exploration")
+  assert.equal(homeFocus([ex, pb]), "project")
+  // The newest session without either: the one before it decides.
+  assert.equal(homeFocus([pb, sc, ex]), "project")
+  // Both in one session: the one done last.
+  assert.equal(homeFocus([run("2026-12-06T10:00:00", [a("project_bouldering", "2026-12-06T10:10:00"), a("route_exploration", "2026-12-06T11:00:00")])]), "exploration")
+  assert.equal(homeFocus([run("2026-12-06T10:00:00", [a("route_exploration", "2026-12-06T10:10:00"), a("project_bouldering", "2026-12-06T11:00:00")])]), "project")
+  // Same day: the session saved later wins; broken attempts are skipped.
+  const morning = run("2026-12-07T09:00:00", [a("project_bouldering", "2026-12-07T08:30:00")])
+  const evening = run("2026-12-07T19:00:00", [a("route_exploration", "2026-12-07T18:30:00")])
+  assert.equal(homeFocus([evening, morning]), "exploration")
+  assert.equal(homeFocus([morning, { ...evening, attempts: "not json" }]), "project")
 }
 
 console.log("homeStatus tests passed")
