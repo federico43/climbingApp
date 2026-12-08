@@ -24,7 +24,9 @@ import {
 //  - Recording feedback needs the whole clip on the phone first, so it can't
 //    pause mid-sentence for lack of network: downloadClip, with progress.
 //  - prefetchClips downloads the newest clips the coach hasn't opened yet,
-//    one at a time and on wifi only, while an athlete's Videos tab is open.
+//    one at a time, while an athlete's Videos tab is open: on wifi only once
+//    the app build can tell wifi from mobile data, on any connection until
+//    then (see onWifi).
 //    holdPrefetch pauses that while a clip is on screen, so a background
 //    download never competes with the clip being watched.
 // Files live in the cache folder (the OS may clear it when space runs low)
@@ -220,8 +222,10 @@ interface NetworkModule {
 }
 
 // What background downloads do on an app build that can't tell wifi from
-// mobile data (see onWifi): false = wait for a build that can.
-const PREFETCH_WITHOUT_WIFI_CHECK = false
+// mobile data (see onWifi). Federico's pick (2026-12-08): run on any
+// connection until a build can (the caps above keep it to 3 clips under
+// 45 MB each per athlete); false = wait for that build.
+const PREFETCH_WITHOUT_WIFI_CHECK = true
 
 // Background downloads only run on wifi (or a cable). Telling wifi from
 // mobile data needs the expo-network native module, which the current app
@@ -253,7 +257,7 @@ async function cachedIds(clips: CacheableClip[]): Promise<Set<string>> {
 export async function prefetchClips(clips: CacheableClip[]): Promise<void> {
   if (!clipDir() || clips.length === 0) return
   if (!(await onWifi())) {
-    if (__DEV__) console.log("[clipCache] not on wifi (or no wifi check in this app build): no background downloads")
+    if (__DEV__) console.log("[clipCache] not on wifi: no background downloads")
     return
   }
   const [openedIds, cached] = await Promise.all([loadOpened(), cachedIds(clips)])

@@ -21,7 +21,7 @@ function formatDate(iso: string): string {
 
 // A coach who taps a clip right after opening the tab streams it; only after
 // this long do the newest unopened clips start downloading in the background
-// (wifi only, see prefetchClips), so the two don't compete.
+// (see prefetchClips), so the two don't compete.
 const PREFETCH_DELAY_MS = 5000
 
 // Coach view: the selected athlete's submitted clips (auto-uploaded from their
