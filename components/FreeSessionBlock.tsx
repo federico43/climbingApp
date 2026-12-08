@@ -8,9 +8,9 @@ import type { Attempt } from "@/hooks/WorkoutHook"
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
 import { useNextBlockLabel } from "@/utils/blockNav"
-import { useBlockTimerAlert } from "@/hooks/useBlockTimerAlert"
 import { usePauseClock } from "@/hooks/usePauseClock"
-import { ringFill, timerColor } from "@/components/IntervalVisuals"
+import { useBlockSecondsLeft, useBlockTimer } from "@/utils/blockTimer"
+import { timerColor } from "@/components/IntervalVisuals"
 import { clockText } from "@/utils/timerDial"
 
 const WALL_IMAGE = require("@/assets/images/spraywall.jpg")
@@ -70,10 +70,13 @@ export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, logA
   const startTimeRef = useRef<number | null>(null)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [note, setNote] = useState("")
-  // When the time limit (if any) runs out while running — beeps / notifies.
-  const [endsAt, setEndsAt] = useState<number | null>(null)
+  // With a time limit the clock is the workout header's timer pill (it beeps
+  // at 0:00); with none, the dial here counts up (pausable).
+  const limitSec = (block.timeLimit ?? 0) * 60
+  const hasLimit = limitSec > 0
+  const blockTimer = useBlockTimer()
+  const left = useBlockSecondsLeft()
   const clock = usePauseClock()
-  useBlockTimerAlert(clock.real(endsAt), block.blockName || "Free session")
 
   const holds = useMemo(() => {
     if (!block.routeHolds) return []
@@ -90,10 +93,13 @@ export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, logA
   }, [])
 
   function start() {
+    if (hasLimit) {
+      blockTimer.start()
+      setPhase("running")
+      return
+    }
     clock.reset()
     startTimeRef.current = Date.now()
-    const limitSec = (block.timeLimit ?? 0) * 60
-    setEndsAt(limitSec > 0 ? startTimeRef.current + limitSec * 1000 : null)
     intervalRef.current = setInterval(() => {
       setElapsed(Math.floor((clock.now() - startTimeRef.current!) / 1000))
     }, 500)
@@ -101,11 +107,15 @@ export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, logA
   }
 
   function stop(next: Phase = "done") {
+    if (hasLimit) {
+      // The time spent, for the done screen (past 0:00 it's the whole limit and more).
+      if (left != null) setElapsed(Math.max(0, limitSec - left))
+      blockTimer.stop()
+    }
     if (intervalRef.current) {
       clearInterval(intervalRef.current)
       intervalRef.current = null
     }
-    setEndsAt(null)
     clock.reset()
     setPhase(next)
   }
@@ -135,30 +145,25 @@ export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, logA
   // ── Running ────────────────────────────────────────────────────────────────
 
   if (phase === "running") {
-    // With a time limit, count down from it (ink at zero) instead of showing
-    // elapsed time. The countdown starts when the athlete hits Start.
-    const limitSec = (block.timeLimit ?? 0) * 60
-    const hasLimit = limitSec > 0
-    const remaining = Math.max(0, limitSec - elapsed)
-    const over = hasLimit && remaining <= 0
-    // The running screen (components/ActiveScreen.tsx). The dial is the
-    // standard timer ring; with no limit it counts up, one lap a minute.
-    // Back goes to the intro and drops the timer, like route exploration's.
+    // The running screen (components/ActiveScreen.tsx). With a time limit
+    // the header's pill counts down (no dial here); with none, the standard
+    // timer ring counts up, one lap a minute. Back goes to the intro and
+    // drops the timer, like route exploration's.
     return (
       <ActiveScreen
         title={block.blockName || "Free session"}
         meta={hasLimit ? `${clockText(limitSec)} total` : null}
         onBack={() => { stop("intro"); setElapsed(0) }}
         notes={block.description}
-        ring={{
-          fill: hasLimit ? ringFill(limitSec, remaining) : ((elapsed % 60) / 60) * 100,
-          color: timerColor(C, over ? "over" : "work"),
-          title: hasLimit ? (over ? "Time's up" : "Session · left") : "Session · so far",
-          seconds: hasLimit ? remaining : elapsed,
-          text: clockText(hasLimit ? remaining : elapsed),
-          glow: !over,
+        ring={hasLimit ? undefined : {
+          fill: ((elapsed % 60) / 60) * 100,
+          color: timerColor(C, "work"),
+          title: "Session · so far",
+          seconds: elapsed,
+          text: clockText(elapsed),
+          glow: true,
           paused: clock.paused,
-          onTogglePause: over ? undefined : clock.toggle,
+          onTogglePause: clock.toggle,
         }}
         action={{ label: "Done", next: block.notePrompt || "notes", onPress: () => stop() }}
       >
