@@ -7,7 +7,7 @@
 // (services/projects.ts). Pure: the Node tests read it too.
 
 import {
-  isCoachEvent, keysText, nextTimeSentence, replay, summarize,
+  ADJUSTS_BEFORE_BETA, isCoachEvent, keysText, nextTimeSentence, replay, summarize,
   type CoachEvent, type Entry, type KeyId, type LastTime, type PlanId, type ProjectStart, type Sentence,
 } from "@/utils/projectCoach"
 
@@ -311,7 +311,8 @@ export interface ProjectMessage { key: string; text: string }  // *highlighted*
 
 export const AWARE_WINDOW = 6
 export const AWARE_MIN = 4
-export const ADJUST_NUDGE = 3
+// Same count as the in-block suggestion (ADJUSTS_BEFORE_BETA, Federico 2026-12-08).
+export const ADJUST_NUDGE = ADJUSTS_BEFORE_BETA
 export const KEY_MIN = 2
 export const TOPPED_DAYS = 14
 

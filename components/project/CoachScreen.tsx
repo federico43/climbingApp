@@ -2,7 +2,7 @@ import { usePaper } from "@/components/paper"
 import { font } from "@/theme/paper/tokens"
 import { NOTHING_YET, type Choice, type CoachEvent, type Screen } from "@/utils/projectCoach"
 import { useState } from "react"
-import { Pressable, ScrollView, Text, View } from "react-native"
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native"
 import { artTint, CardArt } from "./CardArt"
 import { CoachTitle, Eyebrow, HiSentence, MintBar, StrokeIcon } from "./CoachParts"
 
@@ -12,6 +12,15 @@ import { CoachTitle, Eyebrow, HiSentence, MintBar, StrokeIcon } from "./CoachPar
 // question (a minor third as a link), a list of choices, or chips with a
 // button under them. `onEvent` logs the tap; a film circle asks for the
 // camera instead (`onFilm`).
+//
+// The options fill the room under the title (Federico 2026-12-08: "all the
+// cards fill the empty space"). On a short phone (iPhone SE) the title,
+// circle and cards are a size smaller, and if a long title still doesn't
+// leave room for the options at their smallest, the screen scrolls instead
+// of running under the session log.
+
+// Under 700 pt tall: iPhone SE / 8 class.
+const useCompact = () => useWindowDimensions().height < 700
 
 export function CoachScreen({ screen, onEvent, onFilm }: {
   screen: Exclude<Screen, { kind: "summary" }>
@@ -19,18 +28,24 @@ export function CoachScreen({ screen, onEvent, onFilm }: {
   onFilm: (e: CoachEvent) => void
 }) {
   const t = usePaper()
+  const compact = useCompact()
   const s = screen
+  const top = compact ? 16 : 22
   return (
-    <View style={{ flex: 1 }}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16, paddingTop: compact ? 12 : 16, paddingBottom: 8 }}
+      alwaysBounceVertical={false}
+    >
       <Eyebrow text={s.eyebrow} mint={s.kind === "circle" && s.mint} style={{ marginBottom: 10 }} />
-      <CoachTitle>{s.title}</CoachTitle>
+      <CoachTitle size={compact ? 34 : 40}>{s.title}</CoachTitle>
       {s.kind === "circle" && !!s.body && (
         <Text style={{ marginTop: 12, fontFamily: font.body, fontSize: 17, lineHeight: 25, color: t.textMuted }}>{s.body}</Text>
       )}
 
       {s.kind === "recap" && (
         <>
-          <View style={{ marginTop: 22, padding: 26, borderRadius: 28, backgroundColor: t.mode === "dark" ? t.card : "#FFFFFF", borderWidth: 1, borderColor: t.mode === "dark" ? t.cardBorder : "rgba(18,16,20,0.06)", gap: 18 }}>
+          <View style={{ marginTop: top, padding: compact ? 20 : 26, borderRadius: 28, backgroundColor: t.mode === "dark" ? t.card : "#FFFFFF", borderWidth: 1, borderColor: t.mode === "dark" ? t.cardBorder : "rgba(18,16,20,0.06)", gap: 18 }}>
             <Eyebrow text="Last time" />
             <HiSentence s={s.line} size={34} lineHeight={41} />
             {!!s.remember && (
@@ -39,7 +54,7 @@ export function CoachScreen({ screen, onEvent, onFilm }: {
               </Text>
             )}
           </View>
-          <View style={{ flex: 1 }} />
+          <View style={{ flex: 1, minHeight: 16 }} />
           <MintBar label="Let's go" onPress={() => onEvent(s.go)} />
         </>
       )}
@@ -47,6 +62,7 @@ export function CoachScreen({ screen, onEvent, onFilm }: {
       {s.kind === "circle" && (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 14, marginTop: 16 }}>
           <BigCircle
+            size={compact ? 190 : 220}
             label={s.circle}
             caption={s.caption}
             film={!!s.film}
@@ -61,8 +77,8 @@ export function CoachScreen({ screen, onEvent, onFilm }: {
       )}
 
       {s.kind === "cards" && (
-        <View style={{ flex: 1, marginTop: 22, gap: 12 }}>
-          {s.cards.map((c) => <BigCard key={c.id} choice={c} onPress={() => onEvent(c.event)} />)}
+        <View style={{ flex: 1, marginTop: top, gap: compact ? 10 : 12 }}>
+          {s.cards.map((c) => <BigCard key={c.id} choice={c} compact={compact} onPress={() => onEvent(c.event)} />)}
           {s.minor && (
             <Pressable onPress={() => onEvent(s.minor!.event)} hitSlop={6} accessibilityRole="button" style={{ alignSelf: "center", minHeight: 44, justifyContent: "center", paddingHorizontal: 12 }}>
               <Text style={{ fontFamily: font.body, fontSize: 16, color: t.textMuted, textDecorationLine: "underline" }}>{s.minor.label}</Text>
@@ -72,27 +88,27 @@ export function CoachScreen({ screen, onEvent, onFilm }: {
       )}
 
       {s.kind === "choices" && (
-        <View style={{ flex: s.fill ? 1 : 0, marginTop: 22, gap: 10 }}>
-          {s.choices.map((c) => <ChoiceRow key={c.id} choice={c} fill={s.fill} onPress={() => onEvent(c.event)} />)}
+        <View style={{ flex: 1, marginTop: top, gap: compact ? 8 : 10 }}>
+          {s.choices.map((c) => <ChoiceRow key={c.id} choice={c} compact={compact} onPress={() => onEvent(c.event)} />)}
         </View>
       )}
 
-      {s.kind === "chips" && <Chips key={`${s.title}|${s.eyebrow}`} screen={s} onEvent={onEvent} />}
-    </View>
+      {s.kind === "chips" && <Chips key={`${s.title}|${s.eyebrow}`} screen={s} top={top} onEvent={onEvent} />}
+    </ScrollView>
   )
 }
 
-function BigCircle({ label, caption, film, onPress }: { label: string; caption: string | null; film: boolean; onPress: () => void }) {
+function BigCircle({ size, label, caption, film, onPress }: { size: number; label: string; caption: string | null; film: boolean; onPress: () => void }) {
   const t = usePaper()
   const dark = t.mode === "dark"
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={caption ? `${label}, ${caption}` : label} style={{ width: 220, height: 226 }}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={caption ? `${label}, ${caption}` : label} style={{ width: size, height: size + 6 }}>
       {({ pressed }) => (
         <>
-          <View style={{ position: "absolute", top: 6, width: 220, height: 220, borderRadius: 110, backgroundColor: dark ? "#2F9E63" : t.ink }} />
+          <View style={{ position: "absolute", top: 6, width: size, height: size, borderRadius: size / 2, backgroundColor: dark ? "#2F9E63" : t.ink }} />
           <View
             style={{
-              width: 220, height: 220, borderRadius: 110, backgroundColor: t.mint, alignItems: "center", justifyContent: "center", gap: 10,
+              width: size, height: size, borderRadius: size / 2, backgroundColor: t.mint, alignItems: "center", justifyContent: "center", gap: 10,
               transform: [{ translateY: pressed ? 4 : 0 }],
             }}
           >
@@ -106,11 +122,16 @@ function BigCircle({ label, caption, film, onPress }: { label: string; caption: 
   )
 }
 
-function BigCard({ choice, onPress }: { choice: Choice; onPress: () => void }) {
+// A big card: the drawing grows with the room the card gets (measured), the
+// label below it. The label wraps rather than shrinking (an iOS shrink-to-fit
+// drew "Yes" tiny in Federico's test, 2026-12-08).
+function BigCard({ choice, compact, onPress }: { choice: Choice; compact: boolean; onPress: () => void }) {
   const t = usePaper()
   const dark = t.mode === "dark"
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null)
+  const artW = box ? Math.max(100, Math.min(box.w - 12, (box.h - 12) * 2)) : 0
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={choice.label} style={{ flex: 1, minHeight: 150 }}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={choice.label} style={{ flex: 1, minHeight: compact ? 124 : 150 }}>
       {({ pressed }) => (
         <View
           style={{
@@ -120,11 +141,17 @@ function BigCard({ choice, onPress }: { choice: Choice; onPress: () => void }) {
             transform: [{ scale: pressed ? 0.99 : 1 }],
           }}
         >
-          <View style={{ flex: 1, minHeight: 96, borderRadius: 18, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: choice.art ? artTint(choice.art, dark) : t.inputFill }}>
-            {choice.art && <CardArt kind={choice.art} />}
+          <View
+            onLayout={(e) => {
+              const { width: w, height: h } = e.nativeEvent.layout
+              setBox((b) => (b && Math.abs(b.w - w) < 1 && Math.abs(b.h - h) < 1 ? b : { w, h }))
+            }}
+            style={{ flex: 1, minHeight: compact ? 66 : 96, borderRadius: 18, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: choice.art ? artTint(choice.art, dark) : t.inputFill }}
+          >
+            {choice.art && artW > 0 && <CardArt kind={choice.art} width={artW} />}
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingHorizontal: 8, paddingBottom: 4 }}>
-            <Text style={{ flex: 1, fontFamily: font.body, fontSize: 24, lineHeight: 28, color: t.ink }} numberOfLines={1} adjustsFontSizeToFit>{choice.label}</Text>
+            <Text style={{ flex: 1, fontFamily: font.body, fontSize: compact ? 21 : 24, lineHeight: compact ? 25 : 28, color: t.ink }} numberOfLines={2}>{choice.label}</Text>
             <StrokeIcon name="chevron" size={22} color={t.ink} />
           </View>
         </View>
@@ -133,16 +160,17 @@ function BigCard({ choice, onPress }: { choice: Choice; onPress: () => void }) {
   )
 }
 
-function ChoiceRow({ choice, fill, onPress }: { choice: Choice; fill: boolean; onPress: () => void }) {
+function ChoiceRow({ choice, compact, onPress }: { choice: Choice; compact: boolean; onPress: () => void }) {
   const t = usePaper()
   const dark = t.mode === "dark"
   const sug = !!choice.suggested
+  const min = compact ? 58 : 68
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={sug ? `${choice.label}, suggested` : choice.label} style={{ flex: fill ? 1 : 0, minHeight: 68 }}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={sug ? `${choice.label}, suggested` : choice.label} style={{ flex: 1, minHeight: min }}>
       {({ pressed }) => (
         <View
           style={{
-            flex: 1, minHeight: 68, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 20, borderWidth: 2,
+            flex: 1, minHeight: min, paddingVertical: compact ? 8 : 12, paddingHorizontal: 16, borderRadius: 20, borderWidth: 2,
             borderColor: sug ? t.mintDeep : dark ? t.cardBorder : "rgba(18,16,20,0.14)",
             backgroundColor: sug ? (dark ? "rgba(138,214,162,0.12)" : "rgba(47,158,99,0.10)") : dark ? t.card : "rgba(255,255,255,0.8)",
             flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, opacity: pressed ? 0.8 : 1,
@@ -169,7 +197,7 @@ function ChoiceRow({ choice, fill, onPress }: { choice: Choice; fill: boolean; o
   )
 }
 
-function Chips({ screen, onEvent }: { screen: Extract<Screen, { kind: "chips" }>; onEvent: (e: CoachEvent) => void }) {
+function Chips({ screen, top, onEvent }: { screen: Extract<Screen, { kind: "chips" }>; top: number; onEvent: (e: CoachEvent) => void }) {
   const t = usePaper()
   // Fresh for every question (the parent keys this by the question).
   const [picked, setPicked] = useState<string[]>([])
@@ -182,7 +210,7 @@ function Chips({ screen, onEvent }: { screen: Extract<Screen, { kind: "chips" }>
   const disabled = screen.single && picked.length === 0
   const label = !screen.single && picked.length === 0 && screen.emptyCta ? screen.emptyCta : screen.cta
   return (
-    <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingTop: 22 }} showsVerticalScrollIndicator={false}>
+    <View style={{ paddingTop: top }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {screen.chips.map((c) => {
           const on = picked.includes(c.id)
@@ -217,7 +245,7 @@ function Chips({ screen, onEvent }: { screen: Extract<Screen, { kind: "chips" }>
       >
         <Text style={{ fontFamily: font.bodyBold, fontSize: 17, color: t.paper }}>{label}</Text>
       </Pressable>
-    </ScrollView>
+    </View>
   )
 }
 

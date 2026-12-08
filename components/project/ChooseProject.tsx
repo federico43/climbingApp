@@ -36,7 +36,8 @@ export function ChooseProject({ list, initial, onStart }: {
   return (
     <View style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
-        <PosterHeadline size={82} style={{ alignSelf: "center" }}>Project</PosterHeadline>
+        {/* On the left like every other screen's title (Federico 2026-12-08). */}
+        <PosterHeadline size={82}>Project</PosterHeadline>
 
         <View style={[cardStyle, { marginTop: 20, padding: 18 }]}>
           <Text style={[styles.label, { color: t.label }]}>Project name</Text>

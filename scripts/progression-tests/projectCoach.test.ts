@@ -4,8 +4,8 @@
 
 import assert from "node:assert/strict"
 import {
-  autoEvent, autoStep, COACH_V, coachLine, entryText, logStrip, moments, nextTimeOf, nextTimeSentence, NOT_STARTED, planTitle,
-  recapSentence, replay, screen, startEvent, summarize, timed,
+  autoEvent, autoStep, COACH_V, coachLine, currentMove, entryText, logStrip, moments, nextTimeOf, nextTimeSentence, NOT_STARTED, planTitle,
+  recapSentence, replay, screen, startEvent, suggestedPlan, summarize, timed,
   type CoachEvent, type CoachState, type Entry, type LastTime, type ProjectStart, type Screen, type Sentence, type Timing,
 } from "@/utils/projectCoach"
 import {
@@ -56,7 +56,7 @@ const NEW: ProjectStart = { pid: "p1", name: "Techo negro", colour: "black", wal
   assert.deepEqual(s.kind === "cards" && s.cards.map((c) => [c.label, c.art]), [["A single move", "single"], ["A link of moves", "link"]])
   r.pick("single")
   s = r.scr()
-  assert.ok(s.kind === "chips" && s.single && s.title === "Which move?" && s.cta === "Continue")
+  assert.ok(s.kind === "chips" && s.single && s.title === "Which hand move?" && s.cta === "Continue")
   assert.deepEqual(s.kind === "chips" && s.chips.map((c) => c.label), ["1 · Start", "2", "3", "4", "5", "6", "7", "8"])
   r.chips("5")
   s = r.scr()
@@ -66,20 +66,20 @@ const NEW: ProjectStart = { pid: "p1", name: "Techo negro", colour: "black", wal
   assert.ok(s.kind === "chips" && !s.single && s.emptyCta === "Skip" && s.chips.length === 8)
   r.chips("hip", "body")
   s = r.scr()
-  assert.ok(s.kind === "choices" && s.fill && s.eyebrow === "Single move · move 5")
-  // Suggested: the first not tried yet — another beta.
-  assert.deepEqual(s.kind === "choices" && s.choices.filter((c) => c.suggested).map((c) => c.id), ["beta"])
+  assert.ok(s.kind === "choices" && s.eyebrow === "Single move · move 5")
+  // Suggested: micro-adjusting first.
+  assert.deepEqual(s.kind === "choices" && s.choices.filter((c) => c.suggested).map((c) => c.id), ["adjust"])
   r.pick("adjust")
   s = r.scr()
   assert.ok(s.kind === "circle" && s.title === "Keep micro-adjusting" && s.eyebrow === "Back on the wall · your plan")
   r.circle()
   s = r.scr()
   assert.ok(s.kind === "cards" && s.title === "Did micro-adjusting work?" && s.minor?.label === "I worked on something else")
-  // Not yet → the key again, then the suggestion moves on to the next untried plan.
+  // Not yet → the key again; one micro-adjust so far, still the suggestion.
   r.pick("notYet")
   r.chips()
   s = r.scr()
-  assert.deepEqual(s.kind === "choices" && s.choices.filter((c) => c.suggested).map((c) => c.id), ["beta"])
+  assert.deepEqual(s.kind === "choices" && s.choices.filter((c) => c.suggested).map((c) => c.id), ["adjust"])
   r.pick("nextMove")
   s = r.scr()
   assert.ok(s.kind === "circle" && s.title === "Work move 6")
@@ -94,7 +94,7 @@ const NEW: ProjectStart = { pid: "p1", name: "Techo negro", colour: "black", wal
   assert.ok(s.kind === "cards" && s.title === "Did the link go?")
   r.pick("fell")
   s = r.scr()
-  assert.ok(s.kind === "chips" && s.title === "Where did you fall?" && s.cta === "Focus on it" && s.eyebrow === "Link")
+  assert.ok(s.kind === "chips" && s.title === "On which hand move did you fall?" && s.cta === "Focus on it" && s.eyebrow === "Link")
   r.chips("4")
   s = r.scr()
   assert.ok(s.kind === "circle" && s.title === "Focus on move 4" && s.body === "Link again once it goes.")
@@ -112,6 +112,36 @@ const NEW: ProjectStart = { pid: "p1", name: "Techo negro", colour: "black", wal
     "Kept micro-adjusting", "Not there yet", "Moved on to the next move", "Move 6 went", "Fell on move 4",
   ])
   assert.deepEqual(logStrip(r.state().log), { title: "Session log · 17 notes", last: "Missing: move 4" })
+}
+
+// ── "What will you try next?": micro-adjust, then another beta after two
+// micro-adjusts on the same hand move (Federico 2026-12-08) ──
+{
+  const r = run(NEW)
+  r.skip(); r.circle(); r.pick("single"); r.chips("3"); r.pick("yes"); r.chips()
+  const sug = () => { const s = r.scr(); assert.equal(s.kind, "choices"); return s.kind === "choices" ? s.choices.filter((c) => c.suggested).map((c) => c.id) : [] }
+  const notYet = () => { r.circle(); r.pick("notYet"); r.chips() }
+  assert.deepEqual(sug(), ["adjust"])
+  r.pick("adjust"); notYet()
+  assert.deepEqual(sug(), ["adjust"])
+  r.pick("adjust"); notYet()
+  assert.deepEqual(sug(), ["beta"])
+  assert.equal(suggestedPlan(r.state().log), "beta")
+  // Back on "What did you work on?", the same move again: the count stays.
+  r.pick("fromStart"); r.circle(); r.pick("other"); r.pick("single"); r.chips("3"); r.pick("yes"); r.chips()
+  assert.deepEqual(sug(), ["beta"])
+  // Another beta starts the count again.
+  r.pick("beta"); notYet()
+  assert.deepEqual(sug(), ["adjust"])
+  r.pick("adjust"); notYet()
+  assert.deepEqual(sug(), ["adjust"])
+  // The next move has its own count.
+  r.pick("nextMove"); notYet()
+  assert.equal(currentMove(r.state().log), 4)
+  assert.deepEqual(sug(), ["adjust"])
+  r.pick("adjust"); notYet()
+  r.pick("adjust"); notYet()
+  assert.deepEqual(sug(), ["beta"])
 }
 
 // ── "Not really" → climb aware of your body; a link with a missing move ──
@@ -137,14 +167,15 @@ const NEW: ProjectStart = { pid: "p1", name: "Techo negro", colour: "black", wal
   assert.ok(s.kind === "cards" && s.title === "Do you have all the moves?")
   r.pick("missing")
   s = r.scr()
-  assert.ok(s.kind === "chips" && s.title === "Which move is missing?" && s.chips.length === 8)
+  assert.ok(s.kind === "chips" && s.title === "Which hand move is missing?" && s.chips.length === 8)
   r.chips("3")
   r.circle()
   r.pick("went")
   r.circle()
   r.pick("topped")
   s = r.scr()
-  assert.ok(s.kind === "choices" && s.title === "You topped it" && s.choices.map((c) => c.label).join("|") === "Climb it again|Finish the block")
+  assert.ok(s.kind === "cards" && s.title === "You topped it" && s.minor === null)
+  assert.deepEqual(s.kind === "cards" && s.cards.map((c) => [c.label, c.art]), [["Climb it again", "again"], ["Finish the block", "finish"]])
   r.pick("again")
   s = r.scr()
   assert.ok(s.kind === "circle" && s.title === "Climb from the start")
@@ -218,7 +249,7 @@ const NEW: ProjectStart = { pid: "p1", name: "Techo negro", colour: "black", wal
   r.back(); r.back()
   r.pick("before")
   s = r.scr()
-  assert.ok(s.kind === "chips" && s.title === "Where did you fall?" && s.eyebrow === "Go 1")
+  assert.ok(s.kind === "chips" && s.title === "On which hand move did you fall?" && s.eyebrow === "Go 1")
   assert.deepEqual(s.kind === "chips" && s.chips.map((c) => c.id), ["1", "2", "3"])
   r.chips("2")
   s = r.scr()
@@ -321,8 +352,10 @@ const sessionLog: Entry[] = [
   assert.ok(!msgs.includes("pg-aware"))
   const unaware = { ...l, recentAware: [false, true, false, false] }
   assert.ok(projectMessages(unaware, NOW).some((m) => m.key === "pg-aware" && m.text.includes("Step back more often")))
-  const adjusting: ProjectList = { ...l, projects: l.projects.map((x) => (x.id === "p1" ? { ...x, adjust: 3 } : x)) }
-  assert.ok(projectMessages(adjusting, NOW).some((m) => m.text === "Focusing on micro-adjustments doesn't seem to be working on Techo negro. *Perhaps try another beta*, if there is one."))
+  // Micro-adjusting picked twice since the last beta (Federico 2026-12-08).
+  const adjusting = (n: number): ProjectList => ({ ...l, projects: l.projects.map((x) => (x.id === "p1" ? { ...x, adjust: n } : x)) })
+  assert.ok(projectMessages(adjusting(2), NOW).some((m) => m.text === "Focusing on micro-adjustments doesn't seem to be working on Techo negro. *Perhaps try another beta*, if there is one."))
+  assert.ok(!projectMessages(adjusting(1), NOW).some((m) => m.key === "pg-adjust"))
   assert.ok(!projectMessages(l, NOW + 30 * DAY).some((m) => m.key === "pg-topped"))
 }
 

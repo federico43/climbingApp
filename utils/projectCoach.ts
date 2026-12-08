@@ -207,16 +207,32 @@ export function planBody(plan: PlanId | null, remember: string | null): string |
   return (plan && PLAN_BODY[plan]) || null
 }
 
-// "What will you try next?": the first one not tried yet this session.
+// "Keep micro-adjusting" picks on a move before "Try another beta" is the
+// suggestion (Federico 2026-12-08).
+export const ADJUSTS_BEFORE_BETA = 2
+
+// "What will you try next?" (Federico 2026-12-08): micro-adjust first; once
+// "Keep micro-adjusting" was picked twice for the hand move being worked
+// (this block), "Try another beta". Picking another beta for it starts the
+// count again.
 export function suggestedPlan(log: Entry[]): PlanId {
-  const tried = new Set(log.flatMap((e) => (e.k === "plan" ? [e.plan] : [])))
-  return (["beta", "adjust", "nextMove"] as PlanId[]).find((p) => !tried.has(p)) ?? "fromStart"
+  const n = currentMove(log)
+  let at: number | null = null
+  let adjusts = 0
+  for (const e of log) {
+    if (e.k === "move" || e.k === "missing") at = e.n
+    else if (e.k === "plan" && at === n) {
+      if (e.plan === "adjust") adjusts++
+      else if (e.plan === "beta") adjusts = 0
+    }
+  }
+  return adjusts >= ADJUSTS_BEFORE_BETA ? "beta" : "adjust"
 }
 
 // ─── Screens ──────────────────────────────────────────────────────────────────
 
 // The drawings on the two-answer cards (the design's card-drawings.png).
-export type Art = "single" | "link" | "watchYes" | "watchNo" | "allMoves" | "oneMissing" | "went" | "notYet" | "topped" | "fell"
+export type Art = "single" | "link" | "watchYes" | "watchNo" | "allMoves" | "oneMissing" | "went" | "notYet" | "topped" | "fell" | "again" | "finish"
 export type ChoiceIcon = "beta" | "adjust" | "nextMove" | "fromStart"
 
 export interface Choice {
@@ -243,7 +259,8 @@ export type Screen =
       skip: { label: string; event: CoachEvent } | null
     }
   | { kind: "cards"; eyebrow: string; title: string; cards: Choice[]; minor: Choice | null }
-  | { kind: "choices"; eyebrow: string; title: string; fill: boolean; choices: Choice[] }
+  // The options fill the room under the title (Federico 2026-12-08).
+  | { kind: "choices"; eyebrow: string; title: string; choices: Choice[] }
   | {
       kind: "chips"; eyebrow: string; title: string; chips: Chip[]; single: boolean
       cta: string
@@ -319,7 +336,8 @@ export function screen(s: CoachState): Screen {
       }
     case "whichMove":
       return {
-        kind: "chips", eyebrow: "Single move", title: "Which move?", chips: moveChips(), single: true, cta: "Continue", emptyCta: null,
+        // Hand moves (Federico 2026-12-08), counted from the start.
+        kind: "chips", eyebrow: "Single move", title: "Which hand move?", chips: moveChips(), single: true, cta: "Continue", emptyCta: null,
         event: (picked) => event("single", [{ k: "move", n: chipMove(picked) }]),
       }
     case "single":
@@ -348,7 +366,7 @@ export function screen(s: CoachState): Screen {
         return { id, label, icon: id as ChoiceIcon, suggested: id === sug, event: event("workingAgain", e, id) }
       }
       return {
-        kind: "choices", eyebrow: moveEyebrow("Still not going"), title: "What will you try next?", fill: true,
+        kind: "choices", eyebrow: moveEyebrow("Still not going"), title: "What will you try next?",
         choices: [
           pick("beta", "Try another beta"),
           pick("adjust", "Keep micro-adjusting"),
@@ -371,7 +389,7 @@ export function screen(s: CoachState): Screen {
       return {
         kind: "chips",
         eyebrow: before != null ? "Go 1" : "Link",
-        title: fell ? "Where did you fall?" : "Which move is missing?",
+        title: fell ? "On which hand move did you fall?" : "Which hand move is missing?",
         chips: moveChips(before != null ? Math.max(1, before - 1) : MOVE_CHIPS),
         single: true, cta: "Focus on it", emptyCta: null,
         event: (picked) => event("workingAgain", [{ k: "missing", n: chipMove(picked) }], "focus"),
@@ -396,11 +414,12 @@ export function screen(s: CoachState): Screen {
       }
     }
     case "sent":
+      // Big drawn cards like the other answers (Federico 2026-12-08).
       return {
-        kind: "choices", eyebrow: "Project", title: "You topped it", fill: false,
-        choices: [
-          { id: "again", label: "Climb it again", event: event("workingAgain", [{ k: "again" }], "fromStart") },
-          { id: "finish", label: "Finish the block", event: event("summary") },
+        kind: "cards", eyebrow: "Project", title: "You topped it", minor: null,
+        cards: [
+          { id: "again", label: "Climb it again", art: "again", event: event("workingAgain", [{ k: "again" }], "fromStart") },
+          { id: "finish", label: "Finish the block", art: "finish", event: event("summary") },
         ],
       }
     case "howFar": {
@@ -485,6 +504,7 @@ export function autoStep(s: CoachState, t: Timing): Step | null {
 export function autoEvent(to: Step): CoachEvent {
   return { v: COACH_V, to, auto: true }
 }
+
 
 // ─── Summary ──────────────────────────────────────────────────────────────────
 

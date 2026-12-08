@@ -8,6 +8,9 @@ import Svg, { Path } from "react-native-svg"
 // as a dotted arc, a link as a line through the holds, the eye for "were
 // you aware", a check badge for done, a flag for a top, a dashed ring for
 // the missing move. 220 × 110, drawn from the same numbers as the design.
+// "You topped it" (Federico 2026-12-08, big drawn cards there too): the
+// topped line with a dotted arrow from the top back to the start ("Climb it
+// again"), and the summary sheet with a check ("Finish the block").
 
 const f = (v: number) => Math.round(v * 10) / 10
 
@@ -67,17 +70,28 @@ function parts(kind: Art, dark: boolean): Part[] {
       tex, { d: line(R5.slice(0, 3)), stroke: BLUE, sw: 4.5 }, { d: line([R5[2], R5[3]]), stroke: BLUE, sw: 4, dash: "0.1 9" },
       H5(R5[0], INK), H5(R5[1], INK), H5(R5[2], INK), ring(R5[3], BLUE),
     ]
+    case "again": return [
+      tex, { d: line(R5), stroke: MINT, sw: 4.5 }, H5(R5[0], MINT), H5(R5[1], INK), H5(R5[2], INK), H5(R5[3], INK), big(R5[4], MINT),
+      { d: "M168 18 Q 96 -14 38 73", stroke: INK, sw: 4, dash: "0.1 9" }, { d: "M49.2 68.6 L38 73 L37.7 61.0", stroke: INK, sw: 4 },
+    ]
+    case "finish": return [
+      tex, { d: "M88 12 H132 Q140 12 140 20 V94 Q140 102 132 102 H88 Q80 102 80 94 V20 Q80 12 88 12 Z", fill: WHITE, stroke: INK, sw: 4 },
+      { d: "M92 28 H112", stroke: INK, sw: 4 }, { d: "M92 46 H128", stroke: MINT, sw: 6 }, { d: "M92 62 H128 M92 78 H116", stroke: GREY, sw: 4 },
+      { d: circ(142, 18, 14), fill: MINT }, { d: "M135 18.5 l5 5 l9.5 -10", stroke: "#121014", sw: 3.5 },
+    ]
   }
 }
 
 // The tint behind a drawing: green for doing it, blue for links and falls,
-// grey for "not really" / "not yet".
+// grey for "not really" / "not yet" and for finishing the block.
 export function artTint(kind: Art, dark: boolean): string {
   if (kind === "link" || kind === "oneMissing" || kind === "fell") return dark ? "rgba(124,147,255,0.16)" : "rgba(75,107,255,0.13)"
-  if (kind === "watchNo" || kind === "notYet") return dark ? "rgba(241,236,228,0.06)" : "rgba(18,16,20,0.06)"
+  if (kind === "watchNo" || kind === "notYet" || kind === "finish") return dark ? "rgba(241,236,228,0.06)" : "rgba(18,16,20,0.06)"
   return dark ? "rgba(138,214,162,0.14)" : "rgba(47,158,99,0.14)"
 }
 
+// `width` 220 by default; the big cards pass the room they have, so the
+// drawing grows with the card.
 export function CardArt({ kind, width = 220 }: { kind: Art; width?: number }) {
   const t = usePaper()
   const list = parts(kind, t.mode === "dark")

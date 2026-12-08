@@ -168,7 +168,7 @@ export function ProjectCoachBlock({ block, logAttempt, undoLastAttempt, attempts
   const strip = logStrip(state.log)
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ flex: 1, paddingHorizontal: 16, paddingTop: 16, paddingBottom: STRIP_SPACE }}>
+      <View style={{ flex: 1, paddingBottom: STRIP_SPACE }}>
         <CoachScreen key={state.events} screen={scr} onEvent={(ev) => log(ev)} onFilm={setFilming} />
       </View>
       <LogStrip title={strip.title} last={strip.last} bottom={12} />
