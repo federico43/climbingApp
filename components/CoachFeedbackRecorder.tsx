@@ -3,14 +3,19 @@ import { PaperDark, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { DebugLogOverlay } from "@/components/DebugLogOverlay"
 import { DrawingCanvas } from "@/components/DrawingCanvas"
 import { useFeedbackReplay } from "@/hooks/useFeedbackReplay"
-import { createVideoFeedback, Stroke, TimelineEvent, uploadBubbleVideo, VideoRow } from "@/services/videoStorage"
-import { getCachedVideoAspect, loadVideoAspect, VideoAspectSize } from "@/services/videoAspect"
+import { canHoldRecordingAudio, holdRecordingAudio } from "@/services/recordingAudio"
 import { COACH_BUBBLE_BITRATE, RECORDING_CODEC } from "@/services/recordingQuality"
-import { Audio, InterruptionModeAndroid, InterruptionModeIOS } from "expo-av"
+import { getCachedVideoAspect, loadVideoAspect, VideoAspectSize } from "@/services/videoAspect"
+import { createVideoFeedback, Stroke, TimelineEvent, uploadBubbleVideo, VideoRow } from "@/services/videoStorage"
+import { elapsedLabel, formatBytes, recorderContextLine } from "@/utils/recordingAttempt"
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from "expo-camera"
+import Constants from "expo-constants"
+import * as Device from "expo-device"
+import * as FileSystem from "expo-file-system/legacy"
+import * as Updates from "expo-updates"
 import { useVideoPlayer, VideoPlayer, VideoView } from "expo-video"
 import { useEffect, useRef, useState } from "react"
-import { ActivityIndicator, Alert, PanResponder, Pressable, StyleSheet, Text, View } from "react-native"
+import { ActivityIndicator, Alert, Linking, PanResponder, Platform, Pressable, StyleSheet, Text, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
 function formatTime(ms: number): string {
@@ -21,36 +26,17 @@ function formatTime(ms: number): string {
 }
 
 // Deliberately not gated on __DEV__: DebugLogOverlay (rendered below) is how
-// these get read back on a real device with no Metro/Xcode console attached
-// (e.g. a standalone/ad-hoc build, where __DEV__ is false and these would
-// otherwise never be captured anywhere).
+// these get read back on a real phone with no Metro/Xcode console attached
+// (🐞 → Share).
 function dbg(...args: any[]) {
   console.log("[feedback]", ...args)
 }
 
-// Re-wins the AVAudioSession category against expo-video's VideoManager,
-// which force-reassigns it to `.playback` (see the mount-effect comment
-// below for why) any time a VideoPlayer's play/pause/mute state changes —
-// which happens constantly in this flow (the coach playing/pausing/seeking
-// `player` while narrating, and bubblePlayer's own creation). Called at the
-// moments that most need `.playAndRecord` to have actually won: right after
-// we change player state ourselves, and right before the camera is asked to
-// (re)start recording.
-function reassertRecordingAudioMode() {
-  Audio.setAudioModeAsync({
-    allowsRecordingIOS: true,
-    playsInSilentModeIOS: true,
-    staysActiveInBackground: false,
-    interruptionModeIOS: InterruptionModeIOS.MixWithOthers,
-    interruptionModeAndroid: InterruptionModeAndroid.DuckOthers,
-    shouldDuckAndroid: true,
-  }).catch((e: any) => console.warn("[feedback] setAudioModeAsync failed:", e?.message ?? e))
-}
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // How long "reviewing" is allowed to sit without a bubbleUri before we give
 // the coach an escape hatch instead of leaving them on an unexplained spinner
-// forever (see the CameraView-mount comment on handleStop below for why this
-// can happen).
+// forever (the camera can fail to finish the file).
 const FINALIZE_TIMEOUT_MS = 12_000
 
 // How long "recording" is allowed to sit without the camera ever reporting
@@ -58,14 +44,32 @@ const FINALIZE_TIMEOUT_MS = 12_000
 // never calling recordAsync() at all.
 const CAMERA_READY_TIMEOUT_MS = 5_000
 
+const MAX_RECORDING_MS = 180_000
+
 // ready → recording → reviewing → sending → sent. "reviewing" (preview the
 // take, discard-and-retry or send) exists so a botched recording doesn't
-// force sending garbage or fully closing the modal — mirrors the old
-// single-frame flow's re-record affordance.
+// force sending garbage or fully closing the modal.
 type RecPhase = "ready" | "recording" | "reviewing" | "sending" | "sent"
 type InteractionMode = "control" | "draw"
 
-const MAX_RECORDING_MS = 180_000
+// One Start → recording → saved (or failed) cycle. A late result from a take
+// the coach already left (discarded, closed, started again) is ignored.
+interface Take {
+  id: number
+  tappedAt: number
+  // When recordAsync was called, 0 before that: the recording's t=0, which
+  // every timeline event's atMs counts from.
+  startedAt: number
+  stopRequested: boolean
+  stoppedAt: number
+}
+
+let takeCount = 0
+
+// "fb#2 +4.1s": which take, and the time since its Start tap.
+function tag(take: Take): string {
+  return `fb#${take.id} ${elapsedLabel(take.tappedAt, Date.now())}`
+}
 
 interface Props {
   player: VideoPlayer
@@ -106,168 +110,147 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
   const [videoAspect, setVideoAspect] = useState<VideoAspectSize | null>(() => getCachedVideoAspect(video))
   const [finalizeTimedOut, setFinalizeTimedOut] = useState(false)
   // Surfaced on the "Finalizing recording…" screen so a stuck finalize is
-  // visibly a stuck finalize (a climbing counter, not a frozen spinner) even
-  // without device console access — see the effect below.
+  // visibly a stuck finalize (a climbing counter, not a frozen spinner).
   const [finalizeElapsedSec, setFinalizeElapsedSec] = useState(0)
   // Frozen snapshot of timelineRef.current taken the moment recording stops.
   // The live timelineRef mutates on every draw/seek during "recording"
   // without triggering a re-render (that's the point — see logEvent), so it
-  // can't be handed to useFeedbackReplay directly: the hook would only ever
-  // see whatever stale array happened to be current on the last unrelated
-  // re-render. This copy is what "reviewing" replays from instead.
+  // can't be handed to useFeedbackReplay directly. This copy is what
+  // "reviewing" replays from instead.
   const [reviewTimeline, setReviewTimeline] = useState<TimelineEvent[]>([])
   const [replayStrokes, setReplayStrokes] = useState<Stroke[]>([])
-  // A non-null cameraRef only proves the JS ref object exists — on Android
-  // the native view is registered with the UIManager asynchronously over the
-  // bridge, and can still lag behind that. onCameraReady (set on <CameraView>
-  // below) is expo-camera's own signal that the native view + hardware are
-  // actually ready for calls like recordAsync(); gating on it too is what
-  // fixes the "Unable to find the class ExpoCameraView view with tag N"
-  // native rejection.
+  // onCameraReady is expo-camera's own signal that the native view and
+  // hardware are ready for recordAsync() (a non-null ref isn't: on Android
+  // the native view registers asynchronously, "Unable to find the class
+  // ExpoCameraView view with tag N").
   const [cameraReady, setCameraReady] = useState(false)
+  // True while recordAsync() runs. The clip, the drawing and the scrub bar
+  // only respond from then on, so nothing the coach does lands before the
+  // recording's t=0 (it would be missing from the athlete's replay).
+  const [recordingLive, setRecordingLive] = useState(false)
+  const [recElapsedMs, setRecElapsedMs] = useState(0)
+  // player.playing for the Control button: a native property, so changing it
+  // doesn't re-render this screen by itself.
+  const [clipPlaying, setClipPlaying] = useState(false)
   const [cameraPermission, requestCameraPermission] = useCameraPermissions()
   const [micPermission, requestMicPermission] = useMicrophonePermissions()
 
   const cameraRef = useRef<CameraView>(null)
   const timelineRef = useRef<TimelineEvent[]>([])
-
-  // On iOS, the reference clip's AVPlayer (`player`, muted but still
-  // actively playing) and the camera's AVCaptureSession end up competing for
-  // the same audio session — unlike VideoRecorder.tsx (the athlete's own
-  // camera recorder), which only ever has the mic active, never a
-  // simultaneous AVPlayer too. Without explicitly allowing them to coexist,
-  // iOS's default audio session behavior can leave the capture session
-  // unable to properly finalize, which looks exactly like recordAsync()'s
-  // promise never resolving after stopRecording() — stuck on "Finalizing
-  // recording…" with no error, because the failure never reaches JS at all.
-  // Same fix VideoRecorder.tsx already needed for its own (simpler) case.
-  //
-  // This alone isn't durable, though: expo-video's native VideoManager (see
-  // its ios/VideoManager.swift) recomputes and force-reassigns the shared
-  // AVAudioSession category to `.playback` — never `.playAndRecord` — every
-  // single time *any* VideoPlayer's isPlaying/isMuted changes, anywhere in
-  // the app, on its own async dispatch queue (up to ~70ms later). `player`
-  // gets played/paused/seeked constantly while the coach narrates, and each
-  // one silently reasserts `.playback`, clobbering the `.playAndRecord`
-  // session the camera's still-active AVCaptureSession needs. That's a
-  // plausible cause of both the stuck-finalizing hang above and a
-  // transparent bubble immediately after Stop (bubblePlayer's own creation
-  // triggers the same clobber right as its VideoView is first attaching to
-  // the window). We can't stop expo-video from doing this, so
-  // reassertRecordingAudioMode (below) re-wins the race at the moments that
-  // matter most instead.
+  const takeRef = useRef<Take | null>(null)
+  const recordedDurationMsRef = useRef(0)
+  const progressBarWidthRef = useRef(0)
+  // The recording's async work outlives renders: it reads the player through
+  // this, and stops touching state once the screen is gone.
+  const playerRef = useRef(player)
+  playerRef.current = player
+  const unmountedRef = useRef(false)
   useEffect(() => {
-    reassertRecordingAudioMode()
+    unmountedRef.current = false
+    return () => { unmountedRef.current = true }
   }, [])
 
+  // Which phone, build and update these logs come from, and whether this
+  // build can keep the clip from cutting the recording's sound (see
+  // services/recordingAudio.ts).
+  useEffect(() => {
+    const hold = canHoldRecordingAudio()
+      ? "yes"
+      : Platform.OS === "ios"
+        ? "NO, this build predates the fix (playing the clip can cut the recording)"
+        : "not needed"
+    dbg(`open · ${recorderContextLine({
+      model: Device.modelName,
+      os: Platform.OS,
+      osVersion: Platform.Version,
+      nativeBuild: Platform.OS === "ios" ? Constants.platform?.ios?.buildNumber : null,
+      updateId: Updates.updateId,
+      updateCreatedAt: Updates.createdAt,
+      channel: Updates.channel,
+    })} · clip ${video.$id} from ${clipFileUri ? "a file on the phone" : "the stream"} · clip audio hold: ${hold}`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per screen
+  }, [])
+
+  // The clip stays muted on this screen: only the coach's narration matters,
+  // and the bubble's mic shouldn't pick the clip up (it also stays muted in
+  // "reviewing", same as the athlete's replay). Muting resets the audio
+  // session (expo-video), so it happens here, long before Start, rather than
+  // as the camera starts. Restored when the coach leaves.
+  useEffect(() => {
+    try {
+      if (!player.muted) player.muted = true
+    } catch {}
+    return () => {
+      try {
+        player.muted = false
+      } catch (e) {
+        // `player` belongs to VideoPlayerModal. Closing the whole modal
+        // unmounts both with no ordering guarantee, so it may already be
+        // released: nothing to restore then.
+        if (__DEV__) console.log("[feedback] player already released on cleanup, skipping unmute:", (e as any)?.message ?? e)
+      }
+    }
+  }, [player])
+
   // `player` autoplays as soon as its source loads (see VideoPlayerModal),
-  // and when this screen is entered directly — tapping the pencil icon on a
-  // clip card skips the normal "watch" phase, which is the only place that
-  // otherwise calls player.pause() (enterCoachRecording) — nothing stops it.
-  // Left alone, the clip keeps playing behind the "ready" screen (whose
-  // tap-to-play is disabled until recPhase === "recording") for however long
-  // the coach takes to read the hint and tap Start, and *that* elapsed
-  // position — not 0, not wherever the coach actually meant to start — became
-  // the recording's first "play" event. Pausing here catches it as soon as
-  // "ready" mounts/returns to, freezing it wherever it happens to be instead.
+  // and the pencil icon on a clip card opens this screen directly. Without
+  // this the clip would keep playing behind "ready" while the coach reads
+  // the hint, and that elapsed position would become the recording's start.
   useEffect(() => {
     if (recPhase === "ready") player.pause()
   }, [recPhase, player])
 
-  const recordingStartedAtRef = useRef(0)
-  const recordedDurationMsRef = useRef(0)
-  const progressBarWidthRef = useRef(0)
-  // Only flips true on genuine component teardown — guards the recordAsync
-  // effect below from updating state after unmount, without being tripped by
-  // the recPhase change (Stop) that happens well before that promise settles.
-  const unmountedRef = useRef(false)
-  useEffect(() => () => { unmountedRef.current = true }, [])
-
-  // handleStart mutes `player` (the shared reference-clip player — see the
-  // Props comment on why it's shared with the "watch" phase) so the bubble's
-  // mic doesn't pick up the clip's own audio, and it stays muted through
-  // "reviewing" so the composited preview doesn't double up audio with the
-  // narration. Restoring it is scoped to this component's lifetime, not to
-  // any particular recPhase, so it can't get skipped by discarding out
-  // partway through instead of sending.
-  useEffect(() => () => {
-    try {
-      player.muted = false
-    } catch (e) {
-      // `player` is a native shared object owned by VideoPlayerModal
-      // (useVideoPlayer there). Closing the whole modal mid-flow unmounts
-      // that and this component together with no ordering guarantee between
-      // them, so the player can already be released by the time this cleanup
-      // runs — nothing to restore on a released player, so just swallow it.
-      if (__DEV__) console.log("[feedback] player already released on cleanup, skipping unmute:", (e as any)?.message ?? e)
-    }
+  useEffect(() => {
+    const sub = player.addListener("playingChange", ({ isPlaying }) => {
+      setClipPlaying(isPlaying)
+      const take = takeRef.current
+      if (take?.startedAt && !take.stopRequested) {
+        dbg(`${tag(take)} clip ${isPlaying ? "playing" : "stopped"} at ${formatTime(player.currentTime * 1000)}`)
+      }
+    })
+    return () => sub.remove()
   }, [player])
 
+  // The camera stays mounted until the recording's file is saved (see
+  // cameraShouldBeMounted in the render), and clips stay off the audio
+  // session for exactly that long: every play, pause or end of the clip
+  // would otherwise switch the phone to "playback only" and cut the
+  // microphone mid-recording (services/recordingAudio.ts).
+  const cameraShouldBeMounted = recPhase === "recording" || (recPhase === "reviewing" && !bubbleUri)
+  useEffect(() => {
+    if (!cameraShouldBeMounted) return
+    return holdRecordingAudio()
+  }, [cameraShouldBeMounted])
+
   // Preview of the just-recorded bubble during "reviewing"/"sending"/"sent" —
-  // autoplay + loop, same convention as VideoRecorder.tsx's own preview.
-  // timeUpdateEventInterval defaults to effectively never firing — without
-  // it, useFeedbackReplay below (which drives the whole composited preview
-  // off this player's timeUpdate) never gets a tick, so the reference clip
-  // just sits frozen wherever it was when Stop was tapped. Matches
-  // FeedbackViewer.tsx's bubblePlayer, which needs the same thing.
+  // autoplay + loop. timeUpdateEventInterval defaults to effectively never
+  // firing; useFeedbackReplay below drives the whole composited preview off
+  // this player's timeUpdate. Matches FeedbackViewer.tsx's bubblePlayer.
   const bubblePlayer = useVideoPlayer(bubbleUri ? { uri: bubbleUri } : null, (p) => {
     p.loop = true
     p.timeUpdateEventInterval = 0.1
-    // Deliberately not calling p.play() here — see the statusChange effect
-    // below, which is now the only place that starts playback.
+    // Not playing here: the statusChange listener below starts it once it
+    // has loaded, a beat after its VideoView first attaches (playing in the
+    // same commit sometimes rendered the bubble blank).
   })
 
-  // The bubble sometimes renders blank (not black, not frozen — genuinely
-  // transparent). Calling .play() synchronously in the setup callback above
-  // used to flip this player's isPlaying to true in the very same commit
-  // that its <VideoView> (an AVPlayerViewController on iOS) first attaches
-  // to the window — which is also exactly when expo-video's VideoManager
-  // reassigns the shared AVAudioSession (see reassertRecordingAudioMode's
-  // comment). That reassignment lands on an async dispatch queue up to
-  // ~70ms later, so it can arrive mid-attach, and a session reconfiguration
-  // landing while an AVPlayerViewController's view is still attaching is a
-  // plausible way to get a transient blank/transparent render. Waiting for
-  // an actual statusChange → "readyToPlay" event (this listener's other
-  // job: catching a .play() that fired before the player had loaded enough
-  // data and got silently dropped, since expo-video never surfaces that as
-  // a thrown error) pushes our own .play() call — and its session
-  // clobber — a beat later than the view's initial attach instead of
-  // exactly concurrent with it.
   useEffect(() => {
     const sub = bubblePlayer.addListener("statusChange", ({ status, error }) => {
       console.log("[feedback] bubblePlayer status:", status, error ? `error: ${error.message}` : "")
-      if (status === "readyToPlay" && !bubblePlayer.playing) {
-        console.log("[feedback] bubblePlayer ready but not playing — retrying play()")
-        bubblePlayer.play()
-      }
+      if (status === "readyToPlay" && !bubblePlayer.playing) bubblePlayer.play()
     })
     return () => sub.remove()
   }, [bubblePlayer])
 
   // Drives the reference clip + drawing overlay during "reviewing" off the
   // bubble's own clock — the same engine FeedbackViewer.tsx uses for the
-  // athlete's replay — so the coach previews the actual composited "screen
-  // recording" illusion the athlete will see (reference clip + strokes, with
-  // the coach's talking-head bubble small in the corner) instead of just a
-  // fullscreen selfie video. No-ops harmlessly before Stop, since
-  // reviewTimeline is empty and bubblePlayer has no source yet.
+  // athlete's replay — so the coach previews what the athlete will see.
+  // No-ops before Stop (reviewTimeline is empty, bubblePlayer has no source).
   useFeedbackReplay(reviewTimeline, bubblePlayer, player, setReplayStrokes)
 
-  // DrawingCanvas needs the reference clip's actual displayed aspect ratio.
-  // player.videoTrack.size looked like the obvious source, but it reports
-  // raw encoded dimensions — phone-recorded portrait clips carry a rotation
-  // transform, so the encoded track is often landscape even though the clip
-  // displays portrait, which threw off DrawingCanvas's letterboxing.
-  // expo-video-thumbnails' width/height reflect the actual visual frame
-  // (rotation already applied), matching what the old single-frame capture
-  // flow used — same fix documented in the expo-video maintainers' own
-  // guidance for getting a clip's intrinsic aspect ratio.
-  //
-  // This used to render immediately with a hardcoded 16:9 guess while the
-  // lookup was in flight, which visibly stretched portrait clips for the
-  // first moment then snapped to the right shape once it resolved. Render is
-  // now gated on videoAspect below instead — a beat of spinner instead of a
-  // visible aspect-ratio jump.
+  // DrawingCanvas needs the clip's displayed aspect ratio (rotation applied,
+  // which player.videoTrack.size doesn't do). Render waits on it instead of
+  // guessing 16:9 and visibly snapping once it resolves.
   useEffect(() => {
     const cached = getCachedVideoAspect(video)
     if (cached) { setVideoAspect(cached); return }
@@ -279,27 +262,22 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on clip identity, not the video object
   }, [video.$id, video.url, video.thumb, clipFileUri])
 
-  // recPhase flips to "reviewing" as soon as Stop is tapped, but bubbleUri
-  // only lands once recordAsync()'s promise resolves. That's normally near-
-  // instant, but if the camera view gets torn down before the native
-  // recorder finishes flushing the file, that promise can sit pending
-  // indefinitely (see the CameraView render below) — leaving the coach
-  // parked on "Finalizing recording…" with no way out. This is the backstop:
-  // surface an escape hatch rather than assume it'll always resolve.
+  // After Stop the file still has to be written. If that never finishes,
+  // offer a way out instead of an endless spinner.
   useEffect(() => {
     if (recPhase !== "reviewing" || bubbleUri) {
       setFinalizeTimedOut(false)
       return
     }
     const t = setTimeout(() => {
-      console.warn("[feedback] bubble recording did not finalize within", FINALIZE_TIMEOUT_MS, "ms")
+      const take = takeRef.current
+      console.warn(`${take ? tag(take) : "[feedback]"} recording still not saved ${FINALIZE_TIMEOUT_MS / 1000}s after stop`)
       setFinalizeTimedOut(true)
     }, FINALIZE_TIMEOUT_MS)
     return () => clearTimeout(t)
   }, [recPhase, bubbleUri])
 
-  // Ticks once a second alongside the timeout above, purely for the on-screen
-  // counter — see finalizeElapsedSec.
+  // Ticks once a second alongside the timeout above, for the on-screen counter.
   useEffect(() => {
     if (recPhase !== "reviewing" || bubbleUri) {
       setFinalizeElapsedSec(0)
@@ -310,203 +288,236 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
     return () => clearInterval(id)
   }, [recPhase, bubbleUri])
 
-  // Backstop for the stage *before* the one above: if onCameraReady never
-  // fires (e.g. no camera hardware — the iOS Simulator hits this — or some
-  // other native-side failure to initialize), recPhase would otherwise sit
-  // on "recording" forever with recordAsync() never even attempted and
-  // nothing telling the coach why. This turns that silent hang into a
-  // visible alert instead, and its wording tells us which stage actually
-  // failed even without console access.
+  // If onCameraReady never fires (no camera hardware — the iOS Simulator —
+  // or a native failure to start), say so instead of sitting on "recording"
+  // with recordAsync() never attempted.
   useEffect(() => {
     if (recPhase !== "recording" || cameraReady) return
     const t = setTimeout(() => {
-      console.warn("[feedback] camera did not report ready within", CAMERA_READY_TIMEOUT_MS, "ms")
+      const take = takeRef.current
+      console.warn(`${take ? tag(take) : "[feedback]"} camera did not report ready within ${CAMERA_READY_TIMEOUT_MS / 1000}s`)
+      takeRef.current = null
+      resetToReady()
       Alert.alert(
         "Camera didn't start",
-        "The camera never became ready to record. If you're on a simulator, this feature needs a real device. Otherwise, try again — if it keeps happening, this points at a different issue."
+        "The camera never became ready to record. If you're on a simulator, this feature needs a real device. Otherwise, try again."
       )
-      setRecPhase("ready")
     }, CAMERA_READY_TIMEOUT_MS)
     return () => clearTimeout(t)
   }, [recPhase, cameraReady])
 
+  // The recording's clock for the header.
+  useEffect(() => {
+    if (recPhase !== "recording" || !recordingLive) return
+    const id = setInterval(() => {
+      const startedAt = takeRef.current?.startedAt
+      if (startedAt) setRecElapsedMs(Date.now() - startedAt)
+    }, 500)
+    return () => clearInterval(id)
+  }, [recPhase, recordingLive])
+
   function elapsedMs() {
-    return Date.now() - recordingStartedAtRef.current
+    const startedAt = takeRef.current?.startedAt
+    return startedAt ? Date.now() - startedAt : 0
   }
 
   function logEvent(ev: TimelineEvent) {
     timelineRef.current = [...timelineRef.current, ev]
   }
 
+  // Back to "ready" with nothing recorded. Also called from the recording's
+  // async work, so it only uses refs and state setters.
+  function resetToReady() {
+    setBubbleUri(null)
+    timelineRef.current = []
+    setStrokes([])
+    setReviewTimeline([])
+    setReplayStrokes([])
+    setRecordingLive(false)
+    setCameraReady(false)
+    setInteractionMode("control")
+    try {
+      playerRef.current.pause()
+      playerRef.current.currentTime = 0
+    } catch {}
+    setRecPhase("ready")
+  }
+
   async function handleStart() {
     const cam = cameraPermission?.granted ? cameraPermission : await requestCameraPermission()
     const mic = micPermission?.granted ? micPermission : await requestMicPermission()
     if (!cam.granted || !mic.granted) {
-      Alert.alert("Camera & microphone access needed", "Enable camera and microphone access to record feedback.")
+      dbg(`start: camera ${cam.granted ? "allowed" : "not allowed"}, microphone ${mic.granted ? "allowed" : "not allowed"}`)
+      Alert.alert("Camera & microphone access needed", "Allow both for this app in Settings to record feedback.", [
+        { text: "Cancel", style: "cancel" },
+        { text: "Open Settings", onPress: () => { Linking.openSettings().catch(() => {}) } },
+      ])
       return
     }
-    // Silences the clip's own audio so the bubble's mic doesn't pick it up —
-    // the coach's narration is the only audio track that matters here.
-    player.muted = true
+    const take: Take = { id: ++takeCount, tappedAt: Date.now(), startedAt: 0, stopRequested: false, stoppedAt: 0 }
+    takeRef.current = take
+    dbg(`${tag(take)} start tapped, clip at ${formatTime(player.currentTime * 1000)}`)
     timelineRef.current = []
     setStrokes([])
     setInteractionMode("control")
     setCameraReady(false)
+    setRecordingLive(false)
+    setRecElapsedMs(0)
     setRecPhase("recording")
-    // Deliberately NOT calling player.play() here — the clip stays paused
-    // (wherever the "ready" phase's own pause effect left it, normally 0)
-    // until the coach explicitly taps the Control play button. It used to
-    // autoplay the instant recording started, which meant a coach who went
-    // straight to drawing (never touching play/pause) would see the clip
-    // start moving on its own underneath their strokes — surprising, and
-    // not something they asked for. recordingStartedAtRef and the initial
-    // timeline event are stamped in the effect below instead, once
-    // <CameraView> has actually mounted and recordAsync() has actually
-    // succeeded (it can transiently reject a few times first; see that
-    // effect) — that event now records the clip's real state (playing or
-    // paused) at that moment rather than assuming "play".
+    // The clip stays paused (wherever "ready" left it) until the coach taps
+    // play: it used to start on its own under a coach who went straight to
+    // drawing. The recording's first timeline event records whichever state
+    // it's in when recordAsync() actually starts (see below).
   }
 
-  // Fires recordAsync() once <CameraView> has committed, cameraRef is
-  // attached, AND the native side has confirmed onCameraReady. This can't
-  // happen inline in handleStart: when permissions are already granted (true
-  // on any retry), handleStart runs start-to-finish in one synchronous burst
-  // with no `await`, so calling cameraRef.current?.recordAsync(...) right
-  // after setRecPhase("recording") reads cameraRef.current from the
-  // *previous* render — still null, since <CameraView> only mounts once
-  // recPhase === "recording" commits. Optional-chaining then silently
-  // short-circuits the whole `.recordAsync(...).then().catch()` chain: no
-  // call, no resolve, no reject, nothing — while the camera's native preview
-  // still renders fine regardless (it doesn't depend on our ref), so nothing
-  // looks wrong until the coach hits Stop and bubbleUri never arrives.
-  // Waiting for this effect (which runs after the commit) fixes that part —
-  // but on Android, a non-null cameraRef still only proves the JS ref object
-  // exists; the native view gets registered with the UIManager
-  // asynchronously over the bridge and can lag behind, so recordAsync() can
-  // still be rejected with "Unable to find the class ExpoCameraView view
-  // with tag N". onCameraReady (see <CameraView> below) is expo-camera's own
-  // signal that the native view + hardware are truly ready, which is what
-  // actually closes that gap for Android.
+  // Fires recordAsync() once <CameraView> has mounted (it only renders in
+  // "recording", so cameraRef is still null inside handleStart) AND the
+  // native side has confirmed onCameraReady.
   //
-  // On iOS there's a *further* gap onCameraReady doesn't cover: for
-  // mode="video", expo-camera's own native code sets up the
-  // AVCaptureMovieFileOutput recordAsync() actually needs via a separate
-  // async dispatch (triggered by the `mode` prop's didSet, not by
-  // startSession()'s ready callback) — so recordAsync() can transiently
-  // reject with "Camera is not ready yet. Wait for 'onCameraReady' callback"
-  // even though onCameraReady already fired, for a brief window while that
-  // output is still being set up. It resolves itself within a beat (a manual
-  // re-tap moments later works), so this retries automatically instead of
-  // surfacing it as a user-facing error.
+  // On iOS, mode="video" sets up the movie output in a separate async step
+  // that can trail onCameraReady, so recordAsync() can briefly reject with
+  // "Camera is not ready yet". That resolves itself within a beat, so it's
+  // retried here instead of shown as an error.
+  //
+  // Deliberately no cleanup: recordAsync()'s promise settles *after* Stop
+  // has already moved recPhase on, and the take (takeRef) is what decides
+  // whether its result still counts.
   useEffect(() => {
     if (recPhase !== "recording" || !cameraReady) return
-    if (!cameraRef.current) {
-      console.warn("[feedback] recPhase is 'recording' and camera reported ready, but cameraRef is still null — recording will not start")
+    const take = takeRef.current
+    if (!take || take.startedAt || take.stopRequested) return
+    const camera = cameraRef.current
+    if (!camera) {
+      console.warn(`${tag(take)} camera reported ready but its ref is missing, recording not started`)
       return
     }
-    const camera = cameraRef.current
+    const isCurrent = () => takeRef.current === take && !unmountedRef.current
+    dbg(`${tag(take)} camera ready`)
 
     async function startWithRetry() {
-      // player.muted = true in handleStart triggers expo-video's own
-      // audio-session recalculation (VideoManager.setAppropriateAudioSessionOrWarn,
-      // see reassertRecordingAudioMode's comment — any isMuted/isPlaying
-      // transition on any registered player does, muting included) on an
-      // async native queue — it isn't guaranteed to land before this runs.
-      // If it lands *after*
-      // camera.recordAsync() has already committed the capture session's
-      // audio input instead of before, the session gets silently switched
-      // out from under an already-recording session — which matches what
-      // was actually observed: recordAsync() hanging forever on Stop
-      // specifically on the attempts where the camera was ready
-      // immediately (no "not ready yet" retry, so no natural gap for
-      // expo-video's clobber to land and settle first), never on the ones
-      // that needed a retry. This waits it out deliberately, then
-      // reasserts once more so our setting is unambiguously the last one
-      // applied before recordAsync() actually starts.
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      reassertRecordingAudioMode()
-
+      await wait(300)
       const maxAttempts = 8
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        // Re-stamped on every attempt, not just the first: whichever attempt
-        // actually succeeds is the recording's true t=0, and every later
-        // event's atMs is measured against this. A stale stamp from an
-        // earlier failed attempt would drift the whole timeline by however
-        // long the retries took. Same reasoning for re-reading
-        // player.currentTime here rather than trusting whatever handleStart
-        // saw before any of these retries happened.
-        recordingStartedAtRef.current = Date.now()
-        // type reflects player's actual state at t=0, not assumed "play" —
-        // handleStart no longer autoplays the clip (see its comment), so a
-        // coach who goes straight to drawing without touching Control has a
-        // genuinely paused clip at this point, and the replay needs to
-        // reproduce that rather than starting the clip moving on its own.
-        timelineRef.current = [{ type: player.playing ? "play" : "pause", atMs: 0, videoPositionMs: player.currentTime * 1000 }]
-        // player.muted = true in handleStart already re-triggered expo-video's
-        // audio-session clobber once (see reassertRecordingAudioMode) — make
-        // sure `.playAndRecord` has actually won by the time we ask the
-        // camera to start.
-        reassertRecordingAudioMode()
-        dbg("recordAsync: starting (attempt", attempt, "of", maxAttempts, ")")
+        if (!isCurrent()) return
+        if (take!.stopRequested) {
+          dbg(`${tag(take!)} stopped before the recording started`)
+          takeRef.current = null
+          resetToReady()
+          return
+        }
+        const p = playerRef.current
+        // Stamped right before each attempt: whichever one succeeds is the
+        // recording's t=0, and the clip's state at that moment (playing or
+        // paused, and where) is the replay's starting point.
+        take!.startedAt = Date.now()
+        timelineRef.current = [{ type: p.playing ? "play" : "pause", atMs: 0, videoPositionMs: p.currentTime * 1000 }]
+        setRecordingLive(true)
+        dbg(`${tag(take!)} recordAsync (attempt ${attempt} of ${maxAttempts})`)
         try {
           // The codec makes iOS apply the bubble's videoBitrate (services/recordingQuality.ts).
-          const result = await camera.recordAsync({ maxDuration: MAX_RECORDING_MS / 1000, codec: RECORDING_CODEC })
-          dbg("recordAsync: resolved after", elapsedMs(), "ms, uri:", result?.uri)
-          if (unmountedRef.current) return
-          if (result) setBubbleUri(result.uri)
-          else console.warn("[feedback] recordAsync resolved with no result")
+          const result = await camera!.recordAsync({ maxDuration: MAX_RECORDING_MS / 1000, codec: RECORDING_CODEC })
+          if (!isCurrent()) {
+            dbg(`${tag(take!)} saved after the coach left this take, ignored`)
+            return
+          }
+          if (!result?.uri) throw new Error("The camera returned no file")
+          onTakeSaved(take!, result.uri)
           return
         } catch (e: any) {
-          const notReadyYet = typeof e?.message === "string" && e.message.toLowerCase().includes("not ready yet")
-          if (notReadyYet && attempt < maxAttempts) {
-            dbg("recordAsync: camera output not ready yet, retrying in 250ms")
-            await new Promise((resolve) => setTimeout(resolve, 250))
+          const message = e?.message ?? String(e)
+          if (!isCurrent()) return
+          if (message.toLowerCase().includes("not ready yet") && attempt < maxAttempts) {
+            take!.startedAt = 0
+            setRecordingLive(false)
+            dbg(`${tag(take!)} camera output not ready yet, retrying in 250 ms`)
+            await wait(250)
             continue
           }
-          if (unmountedRef.current) return
-          console.warn("[feedback] recordAsync rejected:", e?.message ?? e)
-          Alert.alert("Recording failed", e?.message ?? "Please try again.")
-          setRecPhase("ready")
+          onTakeFailed(take!, message)
           return
         }
       }
     }
 
     startWithRetry()
-    // Deliberately no cleanup here: recordAsync()'s promise is expected to
-    // resolve *after* recPhase has already moved on to "reviewing" — Stop
-    // doesn't (and shouldn't) wait for it. A cleanup that fires on every
-    // recPhase change would race ahead of that resolve and silently drop the
-    // result, which was exactly the previous bug (recordAsync resolved fine,
-    // but bubbleUri never got set). unmountedRef is the only thing that
-    // should suppress this, and only on genuine component teardown.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recPhase, cameraReady])
 
+  // The file is saved: after Stop, or because the camera ended the
+  // recording by itself (the 3-minute limit, or the phone cut it).
+  function onTakeSaved(take: Take, uri: string) {
+    if (take.stopRequested) {
+      dbg(`${tag(take)} saved ${Date.now() - take.stoppedAt} ms after stop`)
+    } else {
+      take.stopRequested = true
+      take.stoppedAt = Date.now()
+      recordedDurationMsRef.current = take.stoppedAt - take.startedAt
+      console.warn(`${tag(take)} the camera ended the recording by itself after ${(recordedDurationMsRef.current / 1000).toFixed(1)}s`)
+      setReviewTimeline(timelineRef.current)
+      setRecPhase("reviewing")
+      const atLimit = recordedDurationMsRef.current >= MAX_RECORDING_MS - 2000
+      Alert.alert(
+        atLimit ? "3 minutes reached" : "Recording stopped",
+        atLimit
+          ? "Feedback recordings are up to 3 minutes. Check it, then send it or record again."
+          : `The phone stopped the recording at ${formatTime(recordedDurationMsRef.current)}. Check what was saved, then send it or record again.`
+      )
+    }
+    // Only now, with the file saved, does the clip get touched: back to the
+    // recording's first frame, paused, for the review to start from there.
+    // (Pausing it while the file was still being written could cut its
+    // sound on builds without the audio hold.)
+    const first = timelineRef.current[0]
+    try {
+      const p = playerRef.current
+      if (first?.type === "play" || first?.type === "pause") p.currentTime = first.videoPositionMs / 1000
+      p.pause()
+    } catch {}
+    setRecordingLive(false)
+    setBubbleUri(uri)
+  }
+
+  function onTakeFailed(take: Take, message: string) {
+    console.warn(`${tag(take)} recording failed${take.stopRequested ? " after stop" : ""}: ${message}`)
+    takeRef.current = null
+    resetToReady()
+    Alert.alert(
+      take.stopRequested ? "Couldn't save the recording" : "Recording failed",
+      "Please try again. If it keeps happening, tap 🐞, then Share, and send the log."
+    )
+  }
+
   function handleTogglePlayPause() {
-    if (interactionMode !== "control" || recPhase !== "recording") return
+    const take = takeRef.current
+    if (interactionMode !== "control" || recPhase !== "recording" || !recordingLive || !take) return
     if (player.playing) {
       player.pause()
+      setClipPlaying(false)
       logEvent({ type: "pause", atMs: elapsedMs(), videoPositionMs: player.currentTime * 1000 })
-    } else {
-      player.play()
-      logEvent({ type: "play", atMs: elapsedMs(), videoPositionMs: player.currentTime * 1000 })
+      dbg(`${tag(take)} pause tapped at ${formatTime(player.currentTime * 1000)}`)
+      return
     }
-    // player.play()/pause() just flipped expo-video's global isPlaying
-    // state, which reassigns the shared audio session away from
-    // `.playAndRecord` (see reassertRecordingAudioMode) — every play/pause
-    // during "recording" is a fresh chance to knock the camera's recording
-    // session sideways, so fight back after each one.
-    reassertRecordingAudioMode()
+    // At the end of the clip, play starts it over (AVPlayer would just sit
+    // on the last frame).
+    const atEnd = player.duration > 0 && player.currentTime >= player.duration - 0.25
+    const fromMs = atEnd ? 0 : player.currentTime * 1000
+    if (atEnd) {
+      player.currentTime = 0
+      logEvent({ type: "seek", atMs: elapsedMs(), videoPositionMs: 0 })
+    }
+    player.play()
+    setClipPlaying(true)
+    logEvent({ type: "play", atMs: elapsedMs(), videoPositionMs: fromMs })
+    dbg(`${tag(take)} play tapped at ${formatTime(fromMs)}${atEnd ? " (from the start)" : ""}`)
   }
 
   function handleSeek(fraction: number) {
-    if (recPhase !== "recording" || durationMs <= 0) return
+    if (recPhase !== "recording" || !recordingLive || durationMs <= 0) return
     const ms = Math.max(0, Math.min(durationMs, fraction * durationMs))
     player.currentTime = ms / 1000
     logEvent({ type: "seek", atMs: elapsedMs(), videoPositionMs: ms })
   }
-  // PanResponder below is created once (via useRef) — this ref keeps it
+  // PanResponder below is created once (via useRef) — these refs keep it
   // seeing the current handleSeek/interactionMode closure instead of the one
   // from whichever render first mounted it.
   const handleSeekRef = useRef(handleSeek)
@@ -532,7 +543,7 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
   ).current
 
   function handleStrokesChange(next: Stroke[]) {
-    if (recPhase !== "recording") return
+    if (recPhase !== "recording" || !recordingLive) return
     if (next.length > strokes.length) {
       logEvent({ type: "stroke", atMs: elapsedMs(), stroke: next[next.length - 1] })
     } else if (next.length < strokes.length) {
@@ -542,59 +553,42 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
   }
 
   function handleClear() {
-    if (strokes.length === 0) return
+    if (strokes.length === 0 || !recordingLive) return
     setStrokes([])
     logEvent({ type: "clear", atMs: elapsedMs() })
   }
 
   function handleStop() {
-    // Captured before "reviewing"/"sending" elapses further wall-clock time —
-    // this is the coach's actual recording length, not however long they
-    // spend deciding whether to send it.
-    recordedDurationMsRef.current = elapsedMs()
-    dbg("stop: recorded", recordedDurationMsRef.current, "ms, stopping camera")
-    dbg("stop: timeline (", timelineRef.current.length, "events):", JSON.stringify(timelineRef.current))
-    setRecPhase("reviewing")
-    // Freeze the timeline for useFeedbackReplay to drive the "reviewing"
-    // preview from — see the reviewTimeline declaration above for why this
-    // can't just be timelineRef.current directly.
-    setReviewTimeline(timelineRef.current)
-    // Seek `player` to the timeline's real starting position and freeze it
-    // there, right away, synchronously — both matter. Seeking alone isn't
-    // enough: if `player` was still playing when Stop was tapped, it just
-    // keeps playing from the new (correct) position, drifts forward during
-    // the gap before bubbleUri arrives, and then visibly snaps *backward*
-    // once useFeedbackReplay's replay engine catches up and re-applies this
-    // same starting event (seek-then-play) a beat later — a played-then-
-    // rewound glitch. Pausing here too means it's simply frozen at the
-    // right frame the whole time; useFeedbackReplay's later seek is then a
-    // no-op and its play() is what actually starts it moving, with no jump
-    // either way. startWithRetry seeds index 0 with the clip's real state
-    // (play or pause — see its comment), hence checking for both rather
-    // than a plain array-index read.
-    const firstEvent = timelineRef.current[0]
-    if (firstEvent?.type === "play" || firstEvent?.type === "pause") {
-      player.currentTime = firstEvent.videoPositionMs / 1000
-      player.pause()
+    const take = takeRef.current
+    if (!take || take.stopRequested) return
+    take.stopRequested = true
+    take.stoppedAt = Date.now()
+    if (!take.startedAt) {
+      // Stopped before the camera got going: nothing was recorded.
+      dbg(`${tag(take)} stop tapped before the recording started`)
+      takeRef.current = null
+      resetToReady()
+      return
     }
-    cameraRef.current?.stopRecording()
-    // Stays muted through "reviewing" — the composited preview plays the
-    // reference clip back (see useFeedbackReplay above), and only the
-    // coach's narration should be audible, same as the athlete's eventual
-    // replay. Restored on unmount below, once the coach actually leaves the
-    // feedback flow (discarding back out or finishing a send).
+    recordedDurationMsRef.current = take.stoppedAt - take.startedAt
+    dbg(`${tag(take)} stop tapped after ${(recordedDurationMsRef.current / 1000).toFixed(1)}s of recording, ${timelineRef.current.length} timeline events`)
+    // The camera first, and nothing touches the clip until the file is saved
+    // (onTakeSaved): a pause now could still cut the sound while it's written.
+    try {
+      cameraRef.current?.stopRecording()
+    } catch (e: any) {
+      console.warn(`${tag(take)} stopRecording threw: ${e?.message ?? e}`)
+    }
+    // Frozen for the review: the live timelineRef keeps no more events.
+    setReviewTimeline(timelineRef.current)
+    setRecPhase("reviewing")
   }
 
   function handleDiscard() {
-    dbg("discard")
-    setBubbleUri(null)
-    timelineRef.current = []
-    setStrokes([])
-    setReviewTimeline([])
-    setReplayStrokes([])
-    player.pause()
-    player.currentTime = 0
-    setRecPhase("ready")
+    const take = takeRef.current
+    dbg(`${take ? tag(take) : "[feedback]"} discard`)
+    takeRef.current = null
+    resetToReady()
   }
 
   async function handleSend() {
@@ -602,7 +596,8 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
     setRecPhase("sending")
     const startedAt = Date.now()
     try {
-      dbg("send: uploading bubble video")
+      const info = await FileSystem.getInfoAsync(bubbleUri).catch(() => null)
+      dbg(`send: uploading the bubble (${formatBytes(info?.exists ? info.size : null)}, ${(recordedDurationMsRef.current / 1000).toFixed(0)}s)`)
       const bubble = await uploadBubbleVideo(bubbleUri)
       dbg("send: bubble uploaded after", Date.now() - startedAt, "ms")
       // The player's own measured duration (once loaded) is more accurate
@@ -631,14 +626,7 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
 
   const displayProgress = durationMs > 0 ? Math.min(1, positionMs / durationMs) : 0
   const progressPct = `${(displayProgress * 100).toFixed(1)}%` as any
-  // The camera has to stay mounted until bubbleUri actually lands, not just
-  // while recPhase === "recording" — recordAsync()'s promise resolves when
-  // the native recorder finishes flushing the file, which can trail Stop by
-  // a beat. Unmounting <CameraView> before that happens risks that promise
-  // never settling (see handleStop), which is what left the coach stuck on
-  // "Finalizing recording…" indefinitely. It's kept invisible once we've
-  // left "recording" so it doesn't reappear as a floating bubble.
-  const cameraShouldBeMounted = recPhase === "recording" || (recPhase === "reviewing" && !bubbleUri)
+  const canInteract = recPhase === "recording" && recordingLive
 
   return (
     <View style={styles.root}>
@@ -650,7 +638,7 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={handleTogglePlayPause}
-            disabled={interactionMode !== "control" || recPhase !== "recording"}
+            disabled={interactionMode !== "control" || !canInteract}
           />
           {videoAspect ? (
             // DrawingCanvas always renders the video (its children) — only its
@@ -659,13 +647,13 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
             // tap-to-play Pressable / scrub bar underneath.
             <View
               style={StyleSheet.absoluteFill}
-              pointerEvents={interactionMode === "draw" && recPhase === "recording" ? "auto" : "none"}
+              pointerEvents={interactionMode === "draw" && canInteract ? "auto" : "none"}
             >
               <DrawingCanvas
                 naturalSize={videoAspect}
                 strokes={strokes}
                 onStrokesChange={handleStrokesChange}
-                editable={interactionMode === "draw" && recPhase === "recording"}
+                editable={interactionMode === "draw" && canInteract}
                 style={styles.canvasFill}
                 debugLabel="recording"
               >
@@ -683,6 +671,10 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
         </>
       )}
 
+      {/* Stays mounted until bubbleUri lands, not just while recording:
+          recordAsync() resolves once the file is written, which trails Stop
+          by a beat, and unmounting the camera before that can leave it
+          never settling. Invisible once "recording" is over. */}
       {cameraPermission?.granted && micPermission?.granted && cameraShouldBeMounted && (
         <CameraView
           ref={cameraRef}
@@ -692,7 +684,7 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
           videoQuality="720p"
           videoBitrate={COACH_BUBBLE_BITRATE}
           pointerEvents="none"
-          onCameraReady={() => { dbg("camera ready"); setCameraReady(true) }}
+          onCameraReady={() => setCameraReady(true)}
         />
       )}
 
@@ -702,9 +694,7 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
           // FeedbackViewer.tsx — reference clip + drawn strokes as the main
           // view, coach's talking-head bubble small in the corner, both
           // driven by the timeline off the bubble's own clock (see
-          // useFeedbackReplay above). This is what the coach is actually
-          // sending, so it's what they should preview here — not just a
-          // fullscreen selfie video.
+          // useFeedbackReplay above).
           <View style={StyleSheet.absoluteFill}>
             {videoAspect ? (
               <DrawingCanvas naturalSize={videoAspect} strokes={replayStrokes} editable={false} style={styles.canvasFill} debugLabel="reviewing">
@@ -717,20 +707,15 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
             )}
             <View style={styles.bubble} pointerEvents="none">
               {/* Android's default SurfaceView rendering doesn't composite
-                  normally with the rest of the view hierarchy when two
-                  VideoViews overlap on screen (this one + the fullscreen
-                  reference clip above) — the non-frontmost one can render
-                  fully transparent while its container View (this border)
-                  still shows fine. textureView is expo-video's documented
-                  fix for exactly this "overlapping video views" case. */}
+                  two overlapping VideoViews (this one + the fullscreen clip
+                  above): the back one can render transparent. textureView is
+                  expo-video's documented fix for overlapping video views. */}
               <VideoView player={bubblePlayer} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} surfaceType="textureView" />
             </View>
           </View>
         ) : (
           // recPhase flips to "reviewing" immediately on Stop, but bubbleUri
-          // only lands once recordAsync()'s promise resolves — the camera
-          // needs a moment to finalize the file. Without this, that gap was
-          // just a black screen.
+          // only lands once the camera has finished the file.
           <View style={[StyleSheet.absoluteFill, styles.centerFill]}>
             <ActivityIndicator color={C.green} size="large" />
             <Text style={styles.hint}>Finalizing recording{finalizeElapsedSec > 0 ? ` (${finalizeElapsedSec}s)` : "…"}</Text>
@@ -756,7 +741,9 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
           </Pressable>
           <Text style={styles.headerTitle}>
             {recPhase === "ready" && "Record feedback"}
-            {recPhase === "recording" && "Recording…"}
+            {recPhase === "recording" && (recordingLive
+              ? `● ${formatTime(recElapsedMs)} / ${formatTime(MAX_RECORDING_MS)}`
+              : "Starting camera…")}
             {recPhase === "reviewing" && "Review"}
             {recPhase === "sending" && "Sending…"}
             {recPhase === "sent" && "Sent"}
@@ -795,7 +782,7 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
                 style={[styles.modeBtn, interactionMode === "control" && styles.modeBtnActive]}
                 onPress={() => setInteractionMode("control")}
               >
-                <Text style={styles.modeBtnText}>{player.playing ? "⏸" : "▶"} Control</Text>
+                <Text style={styles.modeBtnText}>{clipPlaying ? "⏸" : "▶"} Control</Text>
               </Pressable>
               <Pressable
                 style={[styles.modeBtn, interactionMode === "draw" && styles.modeBtnActive]}
