@@ -3,7 +3,6 @@ import { Melt, PosterHeadline, posterSize } from "@/components/paper"
 import { ScFooter, ScPhoto, useSheetColor } from "@/components/sc/ui"
 import { usePaper } from "@/theme/paper/PaperThemeProvider"
 import { font } from "@/theme/paper/tokens"
-import { useHeaderBack, useHeaderLeft } from "@/utils/blockTimer"
 import React from "react"
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 
@@ -20,26 +19,23 @@ export interface IntroRow {
 }
 
 // The S&C block's first screen (Federico's canvas "Intro B", 2026-12-08):
-// "Strength & conditioning" on the header's left, the block name as the
+// "Strength & conditioning" on the header's left (the block sets it), the block name as the
 // poster, one white card per exercise with its photo, target and load, on
 // the green melt (no purple), and Start. The cards share the room; past four
 // they scroll.
-export function ScIntro({ title, rows, note, startLabel = "Start", startDisabled, onStart, onBack, overlay }: {
+export function ScIntro({ title, rows, note, startLabel = "Start", startDisabled, onStart, overlay }: {
   title: string
   rows: IntroRow[]
   note?: string | null
   startLabel?: string
   startDisabled?: boolean
   onStart: () => void
-  onBack?: () => void
   /** The first time: the "New look" card over the intro. */
   overlay?: React.ReactNode
 }) {
   const t = usePaper()
   const sheetColor = useSheetColor()
   const { width, height } = useWindowDimensions()
-  useHeaderBack(onBack)
-  useHeaderLeft({ kind: "label", text: "Strength & conditioning" })
   const size = Math.min(82, posterSize(title, 82, width))
   const small = height < 700
   const fill = rows.length <= 4

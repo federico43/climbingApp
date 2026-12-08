@@ -28,7 +28,7 @@ import { ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, T
 
 // ─── A clock for the screen (the scale's last reading goes stale) ──────────
 
-function useNow(ms: number): number {
+export function useNow(ms: number): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), ms)
@@ -37,7 +37,7 @@ function useNow(ms: number): number {
   return now
 }
 
-function fmtKg(kg: number, unit: WeightUnit): string {
+export function fmtKg(kg: number, unit: WeightUnit): string {
   const v = convertWeight(kg, "kg", unit)
   return (Math.round(v * 10) / 10).toFixed(1)
 }
@@ -84,7 +84,7 @@ export function ScaleCard({ unit }: { unit: WeightUnit }) {
 }
 
 // Where the scale is at, and what to do about it.
-function ScaleStatusLine({ s, now, unit }: { s: ScaleSnapshot; now: number; unit: WeightUnit }) {
+export function ScaleStatusLine({ s, now, unit }: { s: ScaleSnapshot; now: number; unit: WeightUnit }) {
   const C = useC()
   const styles = useSheet(sheet)
   const live = scaleLive(s, now)
@@ -208,17 +208,10 @@ function play(which: "go" | "tick") {
 // The hold. Target mode: pull to the target and keep it there; max mode:
 // pull as hard as you can. `onDone` once, when the clock is done or the
 // athlete lets go / stops.
-export function ScaleHold({ mode, unit, label, onDone, wayOut = true }: {
-  mode: HoldMode
-  unit: WeightUnit
-  label: string
-  onDone: (r: ScaleHoldResult) => void
-  // "Use weights instead", and what to do when the scale is lost (off where
-  // a ScaleCard on the same screen already has both).
-  wayOut?: boolean
-}) {
-  const C = useC()
-  const styles = useSheet(sheet)
+// The scale hold's logic (shared by ScaleHold and the S&C hold columns,
+// components/sc/HoldColumns.tsx): the hold state from the scale's readings,
+// pause / stop, the last-3-s ticks and the words for where it's at.
+export function useScaleHold(mode: HoldMode, unit: WeightUnit, onDone: (r: ScaleHoldResult) => void) {
   const s = useScale()
   const now = useNow(100)
   // The hold as rendered; the refs are the same for the Bluetooth listener
@@ -296,7 +289,6 @@ export function ScaleHold({ mode, unit, label, onDone, wayOut = true }: {
 
   const target = mode.kind === "target" ? mode.targetKg : null
   const zone = target ? pullZone(kg, target, holding) : kg > 0 ? "on" : "low"
-  const kgColor = zone === "on" ? C.green : C.textPrimary
   // Gauge: 0 → a bit over the target (max pull: over the best so far).
   const top = target ? target * 1.25 : Math.max(20, h.peak * 1.15, kg * 1.15)
   const fill = Math.max(0, Math.min(1, kg / top))
@@ -311,6 +303,27 @@ export function ScaleHold({ mode, unit, label, onDone, wayOut = true }: {
       : holding
         ? zone === "on" ? "Hold it there" : "Pull harder: the clock waits"
         : `Pull to ${fmtKg(target!, unit)} ${unit} to start the clock`
+  return {
+    s, now, live, kg, h, paused, holding, left, shownMs, goalMs, target, zone, words, top, fill, targetAt,
+    togglePause, stop,
+  }
+}
+
+export type ScaleHoldApi = ReturnType<typeof useScaleHold>
+
+export function ScaleHold({ mode, unit, label, onDone, wayOut = true }: {
+  mode: HoldMode
+  unit: WeightUnit
+  label: string
+  onDone: (r: ScaleHoldResult) => void
+  // "Use weights instead", and what to do when the scale is lost (off where
+  // a ScaleCard on the same screen already has both).
+  wayOut?: boolean
+}) {
+  const C = useC()
+  const styles = useSheet(sheet)
+  const { s, now, live, kg, h, paused, holding, left, shownMs, goalMs, target, zone, words, fill, targetAt, togglePause, stop } = useScaleHold(mode, unit, onDone)
+  const kgColor = zone === "on" ? C.green : C.textPrimary
 
   return (
     <View style={{ gap: 14 }}>

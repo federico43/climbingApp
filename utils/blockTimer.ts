@@ -146,18 +146,17 @@ let headerLeftIds = 0
  */
 export function useHeaderLeft(left: HeaderLeft | null, priority = 0) {
   const register = useContext(HeaderLeftContext)
-  const id = useRef<string | null>(null)
-  if (id.current == null) id.current = `hl${++headerLeftIds}`
+  const [id] = useState(() => `hl${++headerLeftIds}`)
   const latest = useRef(left)
   useEffect(() => { latest.current = left })
   const sig = headerLeftSignature(left)
   useEffect(() => {
     const l = latest.current
-    register(id.current!, !l ? null : l.kind === "clock"
+    register(id, !l ? null : l.kind === "clock"
       ? { ...l, now: () => (latest.current?.kind === "clock" ? latest.current.now() : Date.now()), toggle: () => { if (latest.current?.kind === "clock") latest.current.toggle() } }
       : l, priority)
-  }, [register, sig, priority])
-  useEffect(() => () => register(id.current!, null, priority), [register, priority])
+  }, [register, id, sig, priority])
+  useEffect(() => () => register(id, null, priority), [register, id, priority])
 }
 
 // Where the header's ⋯ button is on screen, for the first-time tour's
