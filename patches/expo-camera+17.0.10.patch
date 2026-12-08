@@ -1,3 +1,27 @@
+diff --git a/node_modules/expo-camera/ios/CameraViewModule.swift b/node_modules/expo-camera/ios/CameraViewModule.swift
+index 6410204..fded14d 100644
+--- a/node_modules/expo-camera/ios/CameraViewModule.swift
++++ b/node_modules/expo-camera/ios/CameraViewModule.swift
+@@ -19,6 +19,19 @@ public final class CameraViewModule: Module, ScannerResultHandler {
+ 
+     Events("onModernBarcodeScanned")
+ 
++    // See CameraSessionManager.recordingAudioStrategy. Applies to cameras
++    // created after the call.
++    Function("setRecordingAudioStrategy") { (strategy: String) in
++      DispatchQueue.main.async {
++        CameraSessionManager.recordingAudioStrategy = strategy
++      }
++    }
++
++    // See CameraSessionManager.describeAudioSession.
++    Function("describeRecordingAudio") { () -> String in
++      return CameraSessionManager.describeAudioSession()
++    }
++
+     OnCreate {
+       let permissionsManager = self.appContext?.permissions
+       EXPermissionsMethodsDelegate.register(
 diff --git a/node_modules/expo-camera/ios/Common/CameraExceptions.swift b/node_modules/expo-camera/ios/Common/CameraExceptions.swift
 index 8a2bad6..dddcbab 100644
 --- a/node_modules/expo-camera/ios/Common/CameraExceptions.swift
@@ -18,22 +42,47 @@ index 8a2bad6..dddcbab 100644
    override var reason: String {
      "Could not decode image metadata"
 diff --git a/node_modules/expo-camera/ios/Current/CameraSessionManager.swift b/node_modules/expo-camera/ios/Current/CameraSessionManager.swift
-index dc2a548..073f086 100644
+index dc2a548..abc94e8 100644
 --- a/node_modules/expo-camera/ios/Current/CameraSessionManager.swift
 +++ b/node_modules/expo-camera/ios/Current/CameraSessionManager.swift
-@@ -37,6 +37,11 @@ class CameraSessionManager: NSObject {
+@@ -34,9 +34,36 @@ class CameraSessionManager: NSObject {
+   private var photoOutput: AVCapturePhotoOutput?
+   private var videoFileOutput: AVCaptureMovieFileOutput?
+ 
++  // How a camera that records with the mic treats music already playing in
++  // another app (Spotify etc.). Set from JS before a camera opens
++  // (ExpoCamera.setRecordingAudioStrategy), read when it's created:
++  // - "auto" (default): iOS sets the audio session up itself, like the Camera
++  //   app, and is told to mix with other apps' audio.
++  // - "manual": the app sets the audio session up (activateRecordingAudioSession)
++  //   and iOS is still told to mix.
++  // - "legacy": the app sets the audio session up and nothing else (builds
++  //   before 2026-12-08).
++  // Since iOS 18 a capture session interrupts other apps' audio unless
++  // configuresApplicationAudioSessionToMixWithOthers is on: a .mixWithOthers
++  // audio session alone still stopped Spotify the moment the camera opened
++  // (iPhone 12 Pro Max, iOS 27.2.1, 2026-12-08). Before iOS 18 that setting
++  // doesn't exist, so every strategy works like "legacy" there.
++  static var recordingAudioStrategy = "auto"
++
    init(delegate: CameraSessionManagerDelegate) {
      self.delegate = delegate
      super.init()
-+    // Without this, AVCaptureSession silently overrides the app's audio
-+    // session (and its .mixWithOthers option) whenever it starts running
-+    // with a microphone input, killing any music/podcast already playing
-+    // in another app the moment video recording begins.
-+    session.automaticallyConfiguresApplicationAudioSession = false
++    let strategy = CameraSessionManager.recordingAudioStrategy
++    if #available(iOS 18.0, *), strategy != "legacy" {
++      session.configuresApplicationAudioSessionToMixWithOthers = true
++      session.automaticallyConfiguresApplicationAudioSession = strategy != "manual"
++    } else {
++      // Without this, AVCaptureSession silently overrides the app's audio
++      // session (and its .mixWithOthers option) whenever it starts running
++      // with a microphone input, killing any music/podcast already playing
++      // in another app the moment video recording begins.
++      session.automaticallyConfiguresApplicationAudioSession = false
++    }
    }
  
    func initializeCaptureSessionInput() {
-@@ -144,6 +149,16 @@ class CameraSessionManager: NSObject {
+@@ -144,6 +171,16 @@ class CameraSessionManager: NSObject {
      }
  
      if !delegate.isMuted && delegate.mode == .video {
@@ -50,7 +99,7 @@ index dc2a548..073f086 100644
        if let audioCapturedevice = AVCaptureDevice.default(for: .audio) {
          do {
            let audioDeviceInput = try AVCaptureDeviceInput(device: audioCapturedevice)
-@@ -157,6 +172,24 @@ class CameraSessionManager: NSObject {
+@@ -157,6 +194,51 @@ class CameraSessionManager: NSObject {
      }
    }
  
@@ -72,11 +121,38 @@ index dc2a548..073f086 100644
 +    }
 +  }
 +
++  // One log line: the audio session as it is now, and whether another app
++  // (Spotify etc.) is still playing. Logged by the app when the camera opens,
++  // while it records and after it stops, so a log shows what stopped music.
++  static func describeAudioSession() -> String {
++    let audioSession = AVAudioSession.sharedInstance()
++    let options = audioSession.categoryOptions
++    var optionNames: [String] = []
++    if options.contains(.mixWithOthers) {
++      optionNames.append("mix")
++    }
++    if options.contains(.duckOthers) {
++      optionNames.append("duck")
++    }
++    if options.contains(.allowBluetoothA2DP) {
++      optionNames.append("a2dp")
++    }
++    if options.contains(.defaultToSpeaker) {
++      optionNames.append("speaker")
++    }
++    let outputs = audioSession.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: "+")
++    let inputs = audioSession.currentRoute.inputs.map { $0.portType.rawValue }.joined(separator: "+")
++    let otherAudio = audioSession.isOtherAudioPlaying ? "yes" : "no"
++    let category = audioSession.category.rawValue.replacingOccurrences(of: "AVAudioSessionCategory", with: "")
++    let mode = audioSession.mode.rawValue.replacingOccurrences(of: "AVAudioSessionMode", with: "")
++    return "other app audio playing: \(otherAudio) · \(category)/\(mode) [\(optionNames.joined(separator: ","))] · out \(outputs) · in \(inputs) · camera audio \(recordingAudioStrategy)"
++  }
++
    func enableTorch() {
      guard let delegate, let device = captureDeviceInput?.device, device.hasTorch else {
        return
 diff --git a/node_modules/expo-camera/ios/Current/CameraVideoRecording.swift b/node_modules/expo-camera/ios/Current/CameraVideoRecording.swift
-index 0cf1b56..fd19824 100644
+index 0cf1b56..c7616ac 100644
 --- a/node_modules/expo-camera/ios/Current/CameraVideoRecording.swift
 +++ b/node_modules/expo-camera/ios/Current/CameraVideoRecording.swift
 @@ -8,6 +8,7 @@ protocol CameraVideoRecordingDelegate: AnyObject {
@@ -107,7 +183,7 @@ index 0cf1b56..fd19824 100644
    init(delegate: CameraVideoRecordingDelegate) {
      self.delegate = delegate
      super.init()
-@@ -47,10 +61,31 @@ class CameraVideoRecording: NSObject, AVCaptureFileOutputRecordingDelegate {
+@@ -47,10 +61,32 @@ class CameraVideoRecording: NSObject, AVCaptureFileOutputRecordingDelegate {
        return
      }
  
@@ -123,11 +199,12 @@ index 0cf1b56..fd19824 100644
      let fileUrl = URL(fileURLWithPath: path)
 -    videoRecordedPromise = promise
  
-+    // `session.automaticallyConfiguresApplicationAudioSession = false` (see
-+    // CameraSessionManager) means AVCaptureSession no longer activates the
-+    // app's audio session for us, so it's the app's job. Re-asserted here
-+    // too because expo-video forces .playback whenever any player changes
-+    // state, which may have happened since the mic input was added.
++    // With `session.automaticallyConfiguresApplicationAudioSession = false`
++    // (see CameraSessionManager, "manual" and "legacy" strategies)
++    // AVCaptureSession no longer sets the app's audio session up for us, so
++    // it's the app's job. Re-asserted here too because expo-video forces
++    // .playback whenever any player changes state, which may have happened
++    // since the mic input was added.
 +    audioSetupError = nil
 +    if session?.automaticallyConfiguresApplicationAudioSession != true {
 +      audioSetupError = CameraSessionManager.activateRecordingAudioSession()
@@ -140,7 +217,7 @@ index 0cf1b56..fd19824 100644
      videoFileOutput.startRecording(to: fileUrl, recordingDelegate: self)
    }
  
-@@ -64,6 +99,7 @@ class CameraVideoRecording: NSObject, AVCaptureFileOutputRecordingDelegate {
+@@ -64,6 +100,7 @@ class CameraVideoRecording: NSObject, AVCaptureFileOutputRecordingDelegate {
    }
  
    func stopRecording(videoFileOutput: AVCaptureMovieFileOutput?) {
@@ -148,7 +225,7 @@ index 0cf1b56..fd19824 100644
      videoFileOutput?.stopRecording()
    }
  
-@@ -113,14 +149,99 @@ class CameraVideoRecording: NSObject, AVCaptureFileOutputRecordingDelegate {
+@@ -113,14 +150,100 @@ class CameraVideoRecording: NSObject, AVCaptureFileOutputRecordingDelegate {
        success = value == true ? true : false
      }
  
@@ -174,8 +251,9 @@ index 0cf1b56..fd19824 100644
 +  }
 +
 +  // When the first attempt fails right away, hand audio session setup back
-+  // to AVCaptureSession and try once more. That may pause music playing in
-+  // another app, but it records.
++  // to AVCaptureSession and try once more. Before iOS 18 that may pause music
++  // playing in another app (since iOS 18 the session keeps mixing, see
++  // CameraSessionManager.recordingAudioStrategy), but it records.
 +  private func retryWithAutomaticAudioIfPossible(output: AVCaptureFileOutput, failedFileURL: URL, error: Error?) -> Bool {
 +    guard !retriedWithAutomaticAudio,
 +      let startedAt = recordingStartedAt,
