@@ -9,7 +9,7 @@ import { Palette, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { ringFill, timerColor, TimerRing } from "@/components/IntervalVisuals"
 import { shared_stylesSheet } from "@/utils/BlockStyles"
 import { amountLabel, ExerciseUnit, isTimedExercise } from "@/utils/exerciseUnit"
-import { useBlockTimer, useReportBlockProgress } from "@/utils/blockTimer"
+import { useBlockTimer, useHeaderBack, useReportBlockProgress } from "@/utils/blockTimer"
 import { adjustRest, loggedText, nextAfter, scBlockFraction } from "@/utils/scFlow"
 import { loadWeightUnit, saveWeightUnit, WeightUnit } from "@/utils/weightUnit"
 import { getSessions, getUsers, setBandCombos, setEdgeLiftMax, setHangMax, setPullupTest, type ExerciseRow as LibraryExercise, type SessionRow } from "@/services/BoulderGraphService"
@@ -759,6 +759,24 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     return [amount, load].filter(Boolean).join(" · ")
   }
 
+  // The workout header's Back (useHeaderBack): one step back inside the
+  // circuit (previous exercise, then the previous round, then the intro);
+  // the intro's BlockIntro sets its own; rest and review show no Back.
+  const headerBack = phase === "circuit"
+    ? () => {
+        setToast(null)
+        if (currentExerciseIndex > 0) {
+          setCurrentExerciseIndex((i) => i - 1)
+        } else if (currentRound > 0) {
+          setCurrentRound((r) => r - 1)
+          setCurrentExerciseIndex(block.exercises.length - 1)
+        } else {
+          setPhase("intro")
+        }
+      }
+    : phase === "intro" ? goToPreviousBlock : null
+  useHeaderBack(headerBack)
+
   if (phase === "intro") {
     const blockTitle = (block as any).blockName || "Strength & conditioning"
     const plural = (n: number, w: string) => `${n} ${w}${n !== 1 ? "s" : ""}`
@@ -859,17 +877,6 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
           left={`Round ${currentRound + 1} / ${block.rounds}`}
           right={`Exercise ${currentExerciseIndex + 1} / ${block.exercises.length}`}
           toast={stripToast}
-          onBack={() => {
-            setToast(null)
-            if (currentExerciseIndex > 0) {
-              setCurrentExerciseIndex((i) => i - 1)
-            } else if (currentRound > 0) {
-              setCurrentRound((r) => r - 1)
-              setCurrentExerciseIndex(block.exercises.length - 1)
-            } else {
-              setPhase("intro")
-            }
-          }}
         />
         {exercise.type !== "7/3s" && exercise.maxTest && isMaxHang(exercise) ? (
           <HangTestUI

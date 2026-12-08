@@ -34,8 +34,12 @@ The scale advertises as `IF_B7`. Parser: `utils/scale/whc06.ts`.
   (AsyncStorage `scale.edgeLifts`). The first scale heard is used and
   remembered (`scale.deviceId`).
 - `components/scale/ScaleViews.tsx`: `ScaleCard` (brief: turn on, status,
-  Zero, problems, first-time intro slides), `ScaleHold` (live force, gauge,
-  self-running clock, pause, stop), `ScaleHoldDone`.
+  Zero, problems), `ScaleHold` (live force, gauge, self-running clock, pause,
+  stop), `ScaleHoldDone`.
+- First-time intro slides: `SCALE_INTRO` in `components/FeatureIntros.tsx`,
+  shown in the workout preview before the workout opens (Federico
+  2026-12-08), for workouts with Edge Lifts on a build that can reach the
+  scale. Same seen-flag (`feature-intro-seen:scale-edge-lifts`).
 - `components/StrengthConditioningBlock.tsx`: Edge Lifts warm-up holds, main
   set holds and `MaxTestUI` switch to the scale when it's on.
 - Tests: `scripts/progression-tests/scale.test.ts`.

@@ -1,4 +1,4 @@
-import { IconButton, Mono } from "@/components/paper"
+import { Mono } from "@/components/paper"
 import { usePaper } from "@/theme/paper/PaperThemeProvider"
 import { font } from "@/theme/paper/tokens"
 import { Ionicons } from "@expo/vector-icons"
@@ -6,13 +6,13 @@ import React from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 
 // The S&C block's one strip under the workout header (docs/sc-block-ux.md,
-// Phase 8): back, "Round 1 / 3" and "Exercise 1 / 3". It replaces the block's
+// Phase 8): "Round 1 / 3" and "Exercise 1 / 3". It replaces the block's
 // own top bar and second progress bar (the workout's bar moves set by set).
 // For a few seconds after Done it shows what was logged instead, with Undo.
-export function ScStrip({ left, right, onBack, toast }: {
+// Back lives in the workout header (useHeaderBack in the block).
+export function ScStrip({ left, right, toast }: {
   left: string
   right?: string
-  onBack?: () => void
   toast?: { text: string; onUndo: () => void } | null
 }) {
   const t = usePaper()
@@ -34,8 +34,7 @@ export function ScStrip({ left, right, onBack, toast }: {
     )
   }
   return (
-    <View style={[styles.row, !onBack && styles.rowNoBack]}>
-      {onBack && <IconButton icon="chevron-back" label="Back" size={40} onPress={onBack} />}
+    <View style={[styles.row, styles.rowNoBack]}>
       <Mono color={t.ink} size={11}>{left}</Mono>
       {!!right && <Mono size={11} style={styles.right}>{right}</Mono>}
     </View>

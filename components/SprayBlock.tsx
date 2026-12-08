@@ -11,7 +11,7 @@ import {
 } from "@/services/BoulderGraphService"
 import { shared_stylesSheet, TopBar } from "@/utils/BlockStyles"
 import { useNextBlockLabel } from "@/utils/blockNav"
-import { useBlockTimer, useRestPause } from "@/utils/blockTimer"
+import { useBlockSecondsLeft, useBlockTimer, useRestPause } from "@/utils/blockTimer"
 import { resumedBlockStart } from "@/utils/progression/projectBouldering"
 import { parseVariations, ROUTE_TYPE_LABEL, type RouteType, type RouteVariations } from "@/utils/sequenceVariations"
 import { BoulderLevelOptions, colourLabel } from "@/utils/boulderColours"
@@ -19,8 +19,7 @@ import {
   newSprayRoutes, routeRecords, SPRAY_REST_OPTIONS_S, sprayBlockSteps, sprayShowsAttempts, sprayShowsCoachNotes, SPRAY_SUGGESTION_COUNT, spraySettings, sequenceLevelColour, sprayTargetLevel, suggestSprayRoutes,
 } from "@/utils/sprayBlocks"
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
-import { ringFill, timerColor, TimerBar, TimerRing } from "@/components/IntervalVisuals"
-import { usePauseClock } from "@/hooks/usePauseClock"
+import { ringFill, timerColor, TimerRing } from "@/components/IntervalVisuals"
 import { Ionicons } from "@expo/vector-icons"
 import VideoRecorder from "@/components/VideoRecorder"
 import { saveVideoLocally } from "@/utils/saveVideo"
@@ -106,13 +105,17 @@ export function SprayBlock({
   const timed = isTime || settings.timeCap != null
   const limitSecs = (isTime ? settings.minutes : settings.timeCap ?? 0) * 60
 
-  // Resuming: clock rebuilt from the attempts, back on the last sequence.
-  const [startedAt, setStartedAt] = useState<number | null>(() => resumedBlockStart(attempts.map((a) => a.timestamp)))
-  // Pausable like every timer: the block clock reads `pause.now()`.
-  const pause = usePauseClock()
-  const pauseNow = pause.now
-  const [now, setNow] = useState(Date.now())
-  const secondsLeft = startedAt == null ? limitSecs : limitSecs - Math.floor((now - startedAt) / 1000)
+  // The block's clock is the workout header's timer pill (Federico's design
+  // 2026-12-08), pausable there. Resuming: rebuilt from the attempts, back on
+  // the last sequence.
+  const startedAt = blockTimer.startedAt
+  const left = useBlockSecondsLeft()
+  const secondsLeft = left ?? limitSecs
+  const clockStart = blockTimer.start
+  const resumeAt = resumedBlockStart(attempts.map((a) => a.timestamp))
+  useEffect(() => {
+    if (resumeAt != null && startedAt == null) clockStart({ at: resumeAt, total: timed ? limitSecs : 0 })
+  }, [resumeAt, startedAt, clockStart, timed, limitSecs])
   const [routeId, setRouteId] = useState<string | null>(() => [...attempts].reverse().find((a) => a.routeId)?.routeId ?? null)
   const [phase, setPhase] = useState<Phase>(() => (attempts.some((a) => a.routeId) ? "work" : "intro"))
   const [overtime, setOvertime] = useState(false) // "One more attempt" after the end
@@ -146,13 +149,6 @@ export function SprayBlock({
     getSprayWalls().then((w) => { if (!cancelled) setWalls(w) }).catch(() => { if (!cancelled) setWalls((w) => w ?? []) })
     return () => { cancelled = true }
   }, [athleteId, reloadKey])
-
-  // Tick the block clock (time blocks).
-  useEffect(() => {
-    if (!timed || startedAt == null) return
-    const id = setInterval(() => setNow(pauseNow()), 500)
-    return () => clearInterval(id)
-  }, [timed, startedAt, pauseNow])
 
   // The end: time's up (time blocks) or the attempt target reached — asked
   // once the athlete is between attempts, never mid-rest.
@@ -229,8 +225,7 @@ export function SprayBlock({
   function choose(id: string) {
     setRouteId(id)
     setClipId(null) // a clip filmed on the previous sequence stays in the library, unlinked
-    blockTimer.start()
-    if (startedAt == null) { pause.reset(); setStartedAt(Date.now()); setNow(Date.now()) }
+    blockTimer.start({ total: timed ? limitSecs : 0 })
     setPhase("work")
   }
 
@@ -325,20 +320,6 @@ export function SprayBlock({
   const pendingPreviewChoose = useRef<string | null>(null)
   const previewRow = preview ? routes?.get(preview) ?? null : null
 
-  // The block clock: a compact strip with the sequence name on the left
-  // (Federico 2026-11-28: the 46 pt ring was too small, but the wall photo
-  // must keep its height). Tap anywhere on it to pause.
-  const timeBar = (lead: React.ReactNode) => timed && startedAt != null && (
-    <TimerBar
-      compact
-      lead={lead}
-      total={limitSecs}
-      left={secondsLeft}
-      text={secondsLeft > 0 ? clock(secondsLeft) : "0:00"}
-      paused={pause.paused}
-      onTogglePause={secondsLeft > 0 ? pause.toggle : undefined}
-    />
-  )
   // Attempts blocks: one segment per attempt, green = top, red = fell.
   const results = attempts.filter((a) => a.routeId).map((a) => !!a.success)
   const attemptBar = (label: string) => !isTime && (
@@ -621,7 +602,7 @@ export function SprayBlock({
               </Text>
             </>
           )
-          return timeBar(lead) || (
+          return (
             <View style={s.workHeader}>
               <View style={{ flex: 1 }}>{lead}</View>
             </View>

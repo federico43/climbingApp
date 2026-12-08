@@ -1,6 +1,8 @@
 // The short rotating messages at the top of the athlete's home (Federico's
 // mock-up 2026-12-05): when they last climbed, "you're training right now",
-// a nudge after a few days off. Pure: no React Native imports.
+// a nudge after a few days off, and the coach's notes from Project bouldering
+// (utils/projects.ts projectMessages, his design 2026-12-08). Also which card
+// Home opens on under them (homeFocus). Pure: no React Native imports.
 //
 // Words wrapped in *asterisks* are highlighted (green marker).
 
@@ -17,6 +19,9 @@ export interface StatusInput {
   workoutInProgress: boolean          // started, then minimized (left to do something else)
   workoutsDoneThisWeek?: number | null  // null = no plan
   workoutsPerWeek?: number
+  // The coach's notes ("You often climb without noticing your body. *Step
+  // back more often.*"): after the nudge, before "You last climbed…".
+  coachNotes?: StatusMessage[]
 }
 
 // From this many days without climbing, the nudge leads the rotation.
@@ -119,7 +124,7 @@ export function buildStatusMessages(input: StatusInput): StatusMessage[] {
     ago === 0 ? `You climbed *today*.${tail}`
     : ago === 1 ? `You last climbed *yesterday*.${tail}`
     : `You last climbed *${ago} days ago*, on ${dayName(last.day)}.${tail}`
-  const out: StatusMessage[] = [{ key: "last", text: lastText }]
+  const out: StatusMessage[] = [...(input.coachNotes ?? []), { key: "last", text: lastText }]
   if (ago >= NUDGE_AFTER_DAYS) {
     out.unshift({ key: "nudge", text: `*${ago} days* without climbing. Your next session is waiting for you.` })
   }
@@ -133,6 +138,33 @@ export function buildStatusMessages(input: StatusInput): StatusMessage[] {
     })
   }
   return out
+}
+
+// ─── Which card Home opens on ─────────────────────────────────────────────────
+
+export type HomeFocus = "project" | "exploration"
+
+const FOCUS_OF: Record<string, HomeFocus> = { project_bouldering: "project", route_exploration: "exploration" }
+
+// Home shows Project bouldering or Route exploration, with a toggle; it opens
+// on the one the last session had (Federico 2026-12-08). With both in one
+// session, the one done last; with neither, the session before; null when no
+// session had either.
+export function homeFocus(sessions: StatusSession[]): HomeFocus | null {
+  const newestFirst = sessions
+    .map((s) => ({ s, day: sessionDay(s) }))
+    .sort((a, b) => b.day.localeCompare(a.day) || b.s.$createdAt.localeCompare(a.s.$createdAt))
+  for (const { s } of newestFirst) {
+    let attempts: unknown
+    try { attempts = JSON.parse(s.attempts || "[]") } catch { continue }
+    if (!Array.isArray(attempts)) continue
+    // Attempts are saved in the order they were logged.
+    for (let i = attempts.length - 1; i >= 0; i--) {
+      const focus = FOCUS_OF[attempts[i]?.type]
+      if (focus) return focus
+    }
+  }
+  return null
 }
 
 // Splits "a *b* c" into plain and highlighted parts.
