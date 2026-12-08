@@ -26,6 +26,8 @@ import { useNextBlockLabel } from "@/utils/blockNav"
 import { useTaskBlockActions } from "@/contexts/WorkoutContext"
 import { amountLabel, isTaskBlock, isTaskIntroBlock, triesLeft, type FocusTaskNote } from "@/utils/sessionTasks"
 import { TaskIntroStep } from "@/components/SessionTasks"
+import { ProjectGuideRun } from "@/components/project/ProjectGuideRun"
+import { isGuideBlock } from "@/utils/projectGuide"
 
 // Project bouldering v2 (docs/project-bouldering-v2.md): work boulders of one
 // grade against the block's clock. One big button logs an attempt and starts
@@ -62,9 +64,14 @@ function clock(secs: number): string {
 
 // The first-task intro block (docs/session-tasks.md) has its own screen until
 // the athlete writes the task; then the block runs as that task (a new
-// component, so the run starts fresh).
+// component, so the run starts fresh). Every other project block is the
+// guided one (docs/project-guide.md), except a block resumed from before the
+// guide with goes already logged, which finishes as it started.
 export function ProjectBoulderingBlock(props: Props) {
   if (isTaskIntroBlock(props.block)) return <TaskIntroStep />
+  if (isGuideBlock(props.block) && (props.block.guide?.project || !props.attempts.some((a) => !a.pg))) {
+    return <ProjectGuideRun {...props} />
+  }
   return <ProjectBoulderingRun {...props} />
 }
 
