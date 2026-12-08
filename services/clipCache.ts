@@ -1,7 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { requireOptionalNativeModule } from "expo"
 import * as FileSystem from "expo-file-system/legacy"
-import type { VideoSource } from "expo-video"
+import { setVideoCacheSizeAsync, type VideoSource } from "expo-video"
+import { Platform } from "react-native"
 import { localCopyOfUpload } from "@/services/videoUploadQueue"
 import {
   canCacheStream,
@@ -16,8 +17,9 @@ import {
 // "Downloading… %" first (docs: the "Faster athlete videos" options doc,
 // options A and E):
 //  - Watching streams the clip (streamSource): it starts after about a
-//    second, and expo-video keeps what was watched in its own cache (1 GB,
-//    oldest dropped first), so reopening a clip is instant.
+//    second, and expo-video keeps what was watched in its own cache
+//    (STREAM_CACHE_BYTES, least recently watched dropped first), so
+//    reopening a clip is instant.
 //  - A clip already on the phone plays from the file instead
 //    (findClipOnPhone): one downloaded here before, or, for an athlete, their
 //    own recording still in their library.
@@ -31,12 +33,19 @@ import {
 //    download never competes with the clip being watched.
 // Files live in the cache folder (the OS may clear it when space runs low)
 // and the oldest go once they pass MAX_CACHE_BYTES. All of it no-ops on web.
+//
+// Sizes: the coach mostly rewatches each athlete's 2-3 newest clips, and
+// old clips are rarely opened again, so both caches stay small for phones
+// with little free space. New clips are about 20 MB a minute.
 
 export interface CacheableClip extends ClipRef {
   url: string
 }
 
-const MAX_CACHE_BYTES = 300 * 1024 * 1024
+// Whole clips on the phone (feedback downloads and background ones).
+const MAX_CACHE_BYTES = 200 * 1024 * 1024
+// What expo-video keeps of streamed clips (its default is 1 GB).
+const STREAM_CACHE_BYTES = 300 * 1024 * 1024
 // The newest clips worth having ready when an athlete's Videos tab opens.
 const PREFETCH_LIMIT = 3
 // New clips (2.5 Mbps, see services/recordingQuality.ts) stay under this
@@ -83,6 +92,16 @@ function clipDir(): string | null {
 function clipFileUri(clip: CacheableClip): string | null {
   const dir = clipDir()
   return dir ? dir + clipFileName(clip.$id, clip.url) : null
+}
+
+// Caps expo-video's cache of streamed clips (the setting persists). It can
+// only change while no video player exists, so this runs once at app start,
+// before any screen renders (app/_layout.tsx).
+export function limitStreamCache(): void {
+  if (Platform.OS !== "ios" && Platform.OS !== "android") return
+  setVideoCacheSizeAsync(STREAM_CACHE_BYTES).catch((e: any) =>
+    console.warn("[clipCache] could not set the video cache size:", e?.message ?? e)
+  )
 }
 
 // What the player streams a remote clip from: expo-video's cache keeps the
