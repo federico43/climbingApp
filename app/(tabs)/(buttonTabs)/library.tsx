@@ -8,12 +8,14 @@ import { FeedbackViewer } from "@/components/FeedbackViewer"
 import { ImportVideoModal } from "@/components/ImportVideoModal"
 import { BLOCK_LABELS, BlockType } from "@/components/workoutBlocks"
 import { ConsumeAuth } from "@/components/auth-context"
+import { knownClipThumb, loadClipThumb } from "@/services/clipThumbs"
 import { getFeedbackForAthlete, getMyVideos, VideoFeedbackRow, VideoRow } from "@/services/videoStorage"
 import { QueuedUpload, retryUpload, UploadStatus, useUploadQueue } from "@/services/videoUploadQueue"
 import { groupByDate } from "@/utils/dateGroups"
 import { deleteVideoFile, listSavedVideos, saveVideoLocally } from "@/utils/saveVideo"
 import { useFocusEffect } from "@react-navigation/native"
 import { Ionicons } from "@expo/vector-icons"
+import { Image as CachedImage } from "expo-image"
 import * as ImagePicker from "expo-image-picker"
 import * as VideoThumbnails from "expo-video-thumbnails"
 import React, { useCallback, useEffect, useMemo, useState } from "react"
@@ -148,23 +150,22 @@ export default function LibraryScreen() {
     getMyVideos()
       .then((rows) => {
         setSubmitted(rows)
-        // Parallel, not sequential — each thumbnail downloads a frame from
-        // the remote clip, so awaiting them one at a time made a library of
-        // more than a few clips take a long time to fill in.
-        const toGenerate: typeof rows = []
+        // Clips saved with a picture show it at once; older ones get a frame
+        // read from the clip in the background (services/clipThumbs.ts, two
+        // at a time, kept on the phone).
+        const toMake: typeof rows = []
         const seeded: Record<string, string> = {}
         for (const row of rows) {
-          const cached = thumbnailCache.get(row.$id)
-          if (cached) seeded[row.$id] = cached
-          else toGenerate.push(row)
+          const known = knownClipThumb(row)
+          if (known) seeded[row.$id] = known
+          else toMake.push(row)
         }
         setSubmittedThumbs((prev) => ({ ...prev, ...seeded }))
-        Promise.all(
-          toGenerate.map(async (row) => {
-            const thumb = await getThumbnail(row.$id, row.url)
+        for (const row of toMake) {
+          loadClipThumb(row).then((thumb) => {
             if (thumb) setSubmittedThumbs((prev) => ({ ...prev, [row.$id]: thumb }))
           })
-        )
+        }
       })
       .catch((e: any) => { console.warn("[feedback] getMyVideos failed:", e?.message ?? e); setSubmitted([]) })
     getFeedbackForAthlete(User.$id)
@@ -393,7 +394,7 @@ export default function LibraryScreen() {
                       onPress={() => (fb ? setViewerTarget({ video: v, feedback: fb }) : setPlayRemote(v))}
                     >
                       {submittedThumbs[v.$id] ? (
-                        <Image source={{ uri: submittedThumbs[v.$id] }} style={styles.thumbnail} />
+                        <CachedImage source={{ uri: submittedThumbs[v.$id] }} style={styles.thumbnail} contentFit="cover" cachePolicy="memory-disk" transition={120} />
                       ) : (
                         <View style={styles.thumbnailPlaceholder}>
                           <Text style={styles.placeholderIcon}>▶</Text>
