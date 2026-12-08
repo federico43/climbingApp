@@ -64,55 +64,60 @@ export const FEATURE_INTROS: FeatureIntro[] = [SCALE_INTRO]
 
 const flagKey = (key: string) => `feature-intro-seen:${key}`
 // Unknown until read: counted as seen, so a slow read never stops a workout.
-const seen = new Map<string, boolean>()
+// A new object on every change, read in renders through useIntroFlags: with
+// the React Compiler, a render that read module state directly kept its first
+// answer, so the "New" row never showed when the flags loaded after the
+// card's first render (seen on the web preview, 2026-12-08).
+type Flags = Readonly<Record<string, boolean>>
+let flags: Flags = {}
 let loadStarted = false
 const listeners = new Set<() => void>()
-let version = 0
-const emit = () => { version += 1; listeners.forEach((l) => l()) }
+const setFlags = (next: Flags) => { flags = next; listeners.forEach((l) => l()) }
 
 export function loadIntroFlags(): void {
   if (loadStarted) return
   loadStarted = true
   AsyncStorage.multiGet(FEATURE_INTROS.map((f) => flagKey(f.key)))
     .then((rows) => {
-      rows.forEach(([, v], i) => { if (!seen.get(FEATURE_INTROS[i].key)) seen.set(FEATURE_INTROS[i].key, v === "1") })
-      emit()
+      const next = { ...flags }
+      rows.forEach(([, v], i) => { const key = FEATURE_INTROS[i].key; if (!next[key]) next[key] = v === "1" })
+      setFlags(next)
     })
     .catch(() => {})
 }
 
-export function isIntroSeen(key: string): boolean {
-  return seen.get(key) ?? true
+export function isIntroSeen(key: string, from: Flags = flags): boolean {
+  return from[key] ?? true
 }
 
 export function markIntroSeen(key: string): void {
-  seen.set(key, true)
-  emit()
+  setFlags({ ...flags, [key]: true })
   AsyncStorage.setItem(flagKey(key), "1").catch(() => {})
 }
 
 // Dev builds: show it again.
 export function resetIntro(key: string): void {
-  seen.set(key, false)
-  emit()
+  setFlags({ ...flags, [key]: false })
   AsyncStorage.removeItem(flagKey(key)).catch(() => {})
 }
 
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l) } }
-const getVersion = () => version
+const getFlags = () => flags
 
-function useIntroFlags(): number {
+// The seen flags (read the first time it's used); the render re-runs when they change.
+function useIntroFlags(): Flags {
   useEffect(loadIntroFlags, [])
-  return useSyncExternalStore(subscribe, getVersion, getVersion)
+  return useSyncExternalStore(subscribe, getFlags, getFlags)
 }
 
-// The unseen intros a workout's blocks need, in order.
-export function dueFeatureIntros(blocks: any[]): FeatureIntro[] {
-  return FEATURE_INTROS.filter((f) => !isIntroSeen(f.key) && f.applies(blocks))
+// The unseen intros a workout's blocks need, in order. In a render, pass the
+// flags from useIntroFlags.
+export function dueFeatureIntros(blocks: any[], from: Flags = flags): FeatureIntro[] {
+  return FEATURE_INTROS.filter((f) => !isIntroSeen(f.key, from) && f.applies(blocks))
 }
 
-export function dueFeatureIntro(blocks: any[]): FeatureIntro | null {
-  return dueFeatureIntros(blocks)[0] ?? null
+export function dueFeatureIntro(blocks: any[], from: Flags = flags): FeatureIntro | null {
+  return dueFeatureIntros(blocks, from)[0] ?? null
 }
 
 // ─── Showing them ─────────────────────────────────────────────────────────────
@@ -166,8 +171,8 @@ export function FeatureIntroHost() {
 // workout, see how it works before starting. Athletes only (`show`).
 export function NewFeatureRow({ blocks, show = true }: { blocks: any[]; show?: boolean }) {
   const t = usePaper()
-  useIntroFlags()
-  const intro = show ? dueFeatureIntro(blocks) : null
+  const flags = useIntroFlags()
+  const intro = show ? dueFeatureIntro(blocks, flags) : null
   if (!intro) return null
   return (
     <Pressable
