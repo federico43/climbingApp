@@ -5,9 +5,10 @@ import assert from "node:assert/strict"
 import {
   boardItem, cantDaysOf, dayWord, dealOf, doneDays, easySummary, everyOf, kindOf, lastDays, makeEasyBlocks,
   monthDay, nudgeMessage, routineReminders, routineState, sessionHasStrength, sortBoard, tally, timeLabel12,
-  withCantDay, withoutCantDay, isRunning, type RoutineRow,
+  withCantDay, withoutCantDay, isRunning, versionMinutes, type RoutineRow,
 } from "@/utils/routines"
 import type { ProgressSession } from "@/utils/planProgress"
+import { mobilityRoutineBlocks } from "@/utils/routineBuild"
 
 // Local times, so the tests pass in any time zone.
 const at = (day: string, h = 10) => {
@@ -217,5 +218,21 @@ assert.deepEqual(sorted.map((i) => i.athleteName), ["Bo", "Sam", "Mia", "Ana", "
 assert.match(nudgeMessage(boardItem(routine(), "Sam Lee", [], today)), /^Hey Sam, your mobility is waiting\. Even the \d+ min version counts\.$/)
 assert.match(nudgeMessage(boardItem(routine({ deal: null }), "Mia", [], today)), /^Hey Mia, I sent you a mobility routine\./)
 assert.match(nudgeMessage(boardItem(sickSince, "Ana", [], today)), /^Thanks for telling me, Ana\./)
+
+// ── made by the app ──
+const ex = (id: string, name: string, movementType: string, extra: any = {}) =>
+  ({ $id: id, $createdAt: "", name, type: "reps", movementType, ...extra })
+const library: any[] = [
+  ex("p1", "Push-ups", "push"),
+  ex("m1", "Frogs", "mobility"), ex("m2", "pancake", "mobility"), ex("m3", "Deep Squat", "mobility"),
+  ex("m4", "Cosack Squat", "mobility"), ex("m5", "kneeling lunge stretch", "mobility", { type: "both_sides" }),
+]
+const mob = mobilityRoutineBlocks(library, [], "2026-12-08")
+assert.deepEqual(mob.blocks.map((b) => [b.blockName, b.exercises.length, b.rounds, b.restBetweenRounds]), [["Mobility", 4, 3, 30]])
+assert.deepEqual(mob.warnings, [])
+assert.equal(versionMinutes(JSON.stringify(mob.blocks)), 14)
+assert.equal(versionMinutes(JSON.stringify(makeEasyBlocks(mob.blocks))), 4)
+// The coach's picks only.
+assert.deepEqual(mobilityRoutineBlocks(library, [], "2026-12-08", ["m1", "m2"]).blocks[0].exercises.map((e: any) => e.name).sort(), ["Frogs", "pancake"])
 
 console.log("routines tests passed")
