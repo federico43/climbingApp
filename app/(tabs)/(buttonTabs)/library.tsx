@@ -126,6 +126,8 @@ export default function LibraryScreen() {
   // Importing a video from the device's camera roll — picked first, then
   // tagged with a type in ImportVideoModal before it's copied into the library.
   const [pickedVideoUri, setPickedVideoUri] = useState<string | null>(null)
+  // The picked clip is being converted to 720p (iPhone, see pickVideo).
+  const [preparingImport, setPreparingImport] = useState(false)
 
   useFocusEffect(
     useCallback(() => { loadVideos() }, [])
@@ -230,18 +232,45 @@ export default function LibraryScreen() {
     ])
   }
 
+  // On iPhone a picked clip is converted to 720p H.264 first: a 1080p or 4K
+  // camera-roll clip is otherwise 100+ MB to send and for the coach to open.
+  // That takes a few seconds after picking (the spinner below). Android has
+  // no such option, so its imports stay as they are. `fullSize` skips the
+  // conversion, for a clip iOS can't convert.
+  async function pickVideo(fullSize: boolean) {
+    setPreparingImport(true)
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: "videos",
+        quality: 1,
+        videoExportPreset: fullSize
+          ? ImagePicker.VideoExportPreset.Passthrough
+          : ImagePicker.VideoExportPreset.H264_1280x720,
+      })
+      if (result.canceled || !result.assets[0]) return
+      setPickedVideoUri(result.assets[0].uri)
+    } catch (e: any) {
+      console.warn("[import] could not prepare the picked video:", e?.message ?? e)
+      if (fullSize) {
+        Alert.alert("Import failed", "Could not add this video. Please try again.")
+        return
+      }
+      Alert.alert("Couldn't shrink this video", "Pick it again to add it at full size. It will take longer to reach your coach.", [
+        { text: "Cancel", style: "cancel" },
+        { text: "Pick again", onPress: () => { pickVideo(true) } },
+      ])
+    } finally {
+      setPreparingImport(false)
+    }
+  }
+
   async function handlePickVideo() {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
     if (!permission.granted) {
       Alert.alert("Permission needed", "Allow photo library access to add a video.")
       return
     }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: "videos",
-      quality: 1,
-    })
-    if (result.canceled || !result.assets[0]) return
-    setPickedVideoUri(result.assets[0].uri)
+    await pickVideo(false)
   }
 
   async function handleImportVideo(blockType: BlockType, notifyCoach: boolean) {
@@ -467,6 +496,16 @@ export default function LibraryScreen() {
         onClose={() => setPickedVideoUri(null)}
         onImport={handleImportVideo}
       />
+
+      {/* Covers the screen while a picked clip is converted (the picker
+          itself is on top until a clip is picked). Centered, so it stays
+          clear of the notch. */}
+      {preparingImport && (
+        <View style={styles.importOverlay}>
+          <ActivityIndicator color="#fff" size="large" />
+          <Text style={styles.importOverlayText}>Preparing video…</Text>
+        </View>
+      )}
     </SafeAreaView>
     </ScreenGradient>
   )
@@ -476,6 +515,12 @@ export default function LibraryScreen() {
 
 const stylesSheet = paperSheet((C) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: "transparent" },
+  importOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center", justifyContent: "center", gap: 12,
+    backgroundColor: "rgba(0,0,0,0.55)",
+  },
+  importOverlayText: { color: "#fff", fontSize: 14, fontWeight: "600" },
 
   header: {
     flexDirection: "row",
