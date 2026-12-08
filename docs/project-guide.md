@@ -47,6 +47,8 @@ A new feature's intro shows in the **workout preview, before starting**, never a
 - The preview cards (Home slide 2 `HomeWorkoutCard`, no-plan Home `LatestWorkoutCard`) show a "New in this workout · Project guide · see how it works" row above Start when the workout has a guided block and the athlete hasn't seen it.
 - Tapping Start with an unseen intro shows its slides first (new → name → why → how), then the workout opens ("Start workout" on the last slide).
 - Seen once per phone (`feature-intro-seen:project-guide`), athletes only. Dev builds: "Dev · show the project guide intro again" on the block's done screen.
+- The Edge Lifts scale intro (#140) moved here too: it used to pop up a second after the S&C block appeared, which is what the rule is against. Same seen-flag.
+- Several due intros show one after the other, the last one ends on "Start workout".
 - New features add a `FeatureIntro` entry to `FEATURE_INTROS` instead of building their own pop-up.
 
 ## Session tasks, editable outside a workout (Federico, 2026-12-08)
