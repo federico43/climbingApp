@@ -22,6 +22,9 @@ export interface VideoRow {
   durationSec?: number
   // Pulled in from the camera roll rather than recorded live during a block.
   imported?: boolean
+  // Small picture + displayed size, made on the athlete's phone at upload
+  // (JSON, utils/videoThumb.ts). Unset on older clips.
+  thumb?: string | null
 }
 
 export interface VideoMeta {

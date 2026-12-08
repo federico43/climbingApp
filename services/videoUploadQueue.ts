@@ -94,6 +94,18 @@ export async function removeFromUploadQueue(filename: string): Promise<void> {
   await save(q.filter((e) => e.filename !== filename))
 }
 
+// The athlete's own file of an uploaded clip (by its `videos` row id), while
+// it's still in their library — it plays with no download. Uploaded entries
+// are kept for KEEP_UPLOADED_MS, so older clips aren't found.
+export async function localCopyOfUpload(remoteId: string): Promise<string | null> {
+  if (!FileSystem.documentDirectory) return null
+  const entry = (await load()).find((e) => e.remoteId === remoteId)
+  if (!entry) return null
+  const uri = videoDir() + entry.filename
+  const info = await FileSystem.getInfoAsync(uri).catch(() => null)
+  return info?.exists ? uri : null
+}
+
 // Manual "retry now" from the Library: skip the backoff wait.
 export async function retryUpload(filename: string): Promise<void> {
   await update(filename, { status: "pending", nextAttemptAt: undefined })

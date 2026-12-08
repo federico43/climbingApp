@@ -69,6 +69,9 @@ const MAX_RECORDING_MS = 180_000
 interface Props {
   player: VideoPlayer
   video: VideoRow
+  // The whole clip on the phone, when `player` plays from a file (see
+  // VideoPlayerModal): read for the clip's shape instead of R2.
+  clipFileUri?: string | null
   positionMs: number
   durationMs: number
   onClose: () => void
@@ -90,7 +93,7 @@ export function CoachFeedbackRecorder(props: Props) {
   )
 }
 
-function CoachFeedbackRecorderBody({ player, video, positionMs, durationMs, onClose, onSent }: Props) {
+function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, durationMs, onClose, onSent }: Props) {
   const C = useC()
   const styles = useSheet(stylesSheet)
   // A reload here would lose unsaved work — see utils/updateHold.ts.
@@ -99,7 +102,7 @@ function CoachFeedbackRecorderBody({ player, video, positionMs, durationMs, onCl
   const [interactionMode, setInteractionMode] = useState<InteractionMode>("control")
   const [strokes, setStrokes] = useState<Stroke[]>([])
   const [bubbleUri, setBubbleUri] = useState<string | null>(null)
-  const [videoAspect, setVideoAspect] = useState<VideoAspectSize | null>(() => getCachedVideoAspect(video.$id))
+  const [videoAspect, setVideoAspect] = useState<VideoAspectSize | null>(() => getCachedVideoAspect(video))
   const [finalizeTimedOut, setFinalizeTimedOut] = useState(false)
   // Surfaced on the "Finalizing recording…" screen so a stuck finalize is
   // visibly a stuck finalize (a climbing counter, not a frozen spinner) even
@@ -265,14 +268,15 @@ function CoachFeedbackRecorderBody({ player, video, positionMs, durationMs, onCl
   // now gated on videoAspect below instead — a beat of spinner instead of a
   // visible aspect-ratio jump.
   useEffect(() => {
-    const cached = getCachedVideoAspect(video.$id)
+    const cached = getCachedVideoAspect(video)
     if (cached) { setVideoAspect(cached); return }
     let cancelled = false
-    loadVideoAspect(video.$id, video.url).then((size) => {
+    loadVideoAspect(video, clipFileUri).then((size) => {
       if (!cancelled) setVideoAspect(size)
     })
     return () => { cancelled = true }
-  }, [video.$id, video.url])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on clip identity, not the video object
+  }, [video.$id, video.url, video.thumb, clipFileUri])
 
   // recPhase flips to "reviewing" as soon as Stop is tapped, but bubbleUri
   // only lands once recordAsync()'s promise resolves. That's normally near-

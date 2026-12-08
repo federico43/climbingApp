@@ -2,6 +2,7 @@ import { PaperDark, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { DebugLogOverlay } from "@/components/DebugLogOverlay"
 import { DrawingCanvas } from "@/components/DrawingCanvas"
 import { useFeedbackReplay } from "@/hooks/useFeedbackReplay"
+import { findClipOnPhone, streamSource } from "@/services/clipCache"
 import { markFeedbackViewed, Stroke, VideoFeedbackRow, VideoRow } from "@/services/videoStorage"
 import { getCachedVideoAspect, loadVideoAspect, VideoAspectSize } from "@/services/videoAspect"
 import { useVideoPlayer, VideoView } from "expo-video"
@@ -35,18 +36,47 @@ interface Props {
 export function FeedbackViewer(props: Props) {
   return (
     <PaperDark>
-      <FeedbackViewerBody {...props} />
+      <FeedbackViewerLoader {...props} />
     </PaperDark>
   )
 }
 
-function FeedbackViewerBody({ feedback, video, title, onClose }: Props) {
+// The athlete's own clip plays from their phone when the recording it was
+// uploaded from is still in their library (no download, and the replay's
+// seeks never wait on the network). Looked up first, a moment, so the
+// reference player is created once with the right source.
+function FeedbackViewerLoader(props: Props) {
+  const styles = useSheet(stylesSheet)
+  // undefined while looking; null = no copy on the phone, stream it.
+  const [localClip, setLocalClip] = useState<string | null | undefined>(undefined)
+  const { video } = props
+  useEffect(() => {
+    let cancelled = false
+    findClipOnPhone(video)
+      .catch(() => null)
+      .then((uri) => { if (!cancelled) setLocalClip(uri) })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on clip identity, not the video object
+  }, [video.$id, video.url])
+  if (localClip === undefined) {
+    return (
+      <View style={[styles.root, styles.centered]}>
+        <ActivityIndicator color="#fff" />
+      </View>
+    )
+  }
+  return <FeedbackViewerBody {...props} localClip={localClip} />
+}
+
+function FeedbackViewerBody({ feedback, video, title, onClose, localClip }: Props & { localClip: string | null }) {
   const C = useC()
   const styles = useSheet(stylesSheet)
-  const bubblePlayer = useVideoPlayer({ uri: feedback.bubbleVideoUrl }, (p) => {
+  // Streams use expo-video's cache, so watching the feedback again is
+  // instant (services/clipCache.ts).
+  const bubblePlayer = useVideoPlayer(streamSource(feedback.bubbleVideoUrl), (p) => {
     p.timeUpdateEventInterval = 0.1
   })
-  const referencePlayer = useVideoPlayer({ uri: video.url }, (p) => {
+  const referencePlayer = useVideoPlayer(localClip ? { uri: localClip } : streamSource(video.url), (p) => {
     // The coach's narration is the only audio track that matters here.
     p.muted = true
   })
@@ -64,7 +94,7 @@ function FeedbackViewerBody({ feedback, video, title, onClose }: Props) {
   }, [bubblePlayer])
 
   const [strokes, setStrokes] = useState<Stroke[]>([])
-  const [videoAspect, setVideoAspect] = useState<VideoAspectSize | null>(() => getCachedVideoAspect(video.$id))
+  const [videoAspect, setVideoAspect] = useState<VideoAspectSize | null>(() => getCachedVideoAspect(video))
   const [isPlaying, setIsPlaying] = useState(false)
   const [positionMs, setPositionMs] = useState(0)
   const [durationMs, setDurationMs] = useState(0)
@@ -94,14 +124,15 @@ function FeedbackViewerBody({ feedback, video, title, onClose }: Props) {
   // fix as CoachFeedbackRecorder.tsx). Gating render on this (below) instead
   // of guessing 16:9 avoids the same aspect-ratio flash bug.
   useEffect(() => {
-    const cached = getCachedVideoAspect(video.$id)
+    const cached = getCachedVideoAspect(video)
     if (cached) { setVideoAspect(cached); return }
     let cancelled = false
-    loadVideoAspect(video.$id, video.url).then((size) => {
+    loadVideoAspect(video, localClip).then((size) => {
       if (!cancelled) setVideoAspect(size)
     })
     return () => { cancelled = true }
-  }, [video.$id, video.url])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on clip identity, not the video object
+  }, [video.$id, video.url, video.thumb, localClip])
 
   // The bubble recording is the master clock — its own play/pause/position
   // drive the header controls below.
@@ -213,6 +244,7 @@ function FeedbackViewerBody({ feedback, video, title, onClose }: Props) {
 
 const stylesSheet = paperSheet((C) => StyleSheet.create({
   root: { ...StyleSheet.absoluteFillObject, backgroundColor: "#000", zIndex: 100 },
+  centered: { alignItems: "center", justifyContent: "center" },
   safe: { flex: 1 },
   header: {
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",

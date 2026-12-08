@@ -1,8 +1,9 @@
 import { PaperDark, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { CoachFeedbackRecorder } from "@/components/CoachFeedbackRecorder"
+import { downloadClip, findClipOnPhone, holdPrefetch, markClipOpened, streamSource } from "@/services/clipCache"
 import { VideoRow } from "@/services/videoStorage"
-import * as FileSystem from "expo-file-system/legacy"
-import { useVideoPlayer, VideoPlayerStatus, VideoView } from "expo-video"
+import { canCacheStream, isFullyBuffered } from "@/utils/clipCachePlan"
+import { useVideoPlayer, VideoPlayerStatus, VideoSource, VideoView } from "expo-video"
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import {
   ActivityIndicator,
@@ -94,26 +95,40 @@ function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, sta
   const scrubCurrentRef = useRef<number | null>(null)
   const [scrubProgress, setScrubProgress] = useState<number | null>(null)
 
-  // The clip downloads to local cache first, then plays entirely from disk —
-  // like WhatsApp's video previews — instead of streaming straight off R2.
-  // Streaming works, but on a constrained connection (cellular in particular)
-  // the player's buffer drains faster than the network refills it, so
-  // playback stutters every few seconds. Downloading first trades a visible
-  // upfront wait for smooth, uninterrupted playback once it starts. Only
-  // applies when we have a VideoRow — local file:// uris (already-local
-  // clips) skip straight to playback.
-  const [localUri, setLocalUri] = useState<string | null>(null)
-  const [downloadProgress, setDownloadProgress] = useState(0)
-  const [downloadFailed, setDownloadFailed] = useState(false)
+  // Where the clip plays from (services/clipCache.ts). A remote clip streams:
+  // it starts after about a second of video while the rest keeps loading,
+  // and expo-video keeps what was watched on the phone, so reopening it is
+  // instant. A whole copy already on the phone (pre-downloaded, downloaded
+  // for an earlier feedback, or the athlete's own recording) plays from the
+  // file instead. This used to download the entire clip before the first
+  // frame (15-20 s at home), because streaming the big phone-default-bitrate
+  // files stuttered on mobile data; new clips are recorded far smaller (see
+  // services/recordingQuality.ts).
+  //
+  // Recording feedback still needs the whole clip on the phone first: the
+  // coach plays, pauses and seeks while talking, and a stall mid-sentence
+  // would be in the recording. That download only happens when the coach
+  // opens the feedback flow, and is skipped when the stream already holds
+  // the whole clip.
+  //
+  // undefined = still looking for a copy on the phone; null = none, stream.
+  const [fileUri, setFileUri] = useState<string | null | undefined>(video ? undefined : null)
+  // Whole-clip download for feedback: its progress (0-1), null when none.
+  const [preparing, setPreparing] = useState<number | null>(null)
+  const downloadRef = useRef<{ cancel: () => void } | null>(null)
+  // Where the coach was when they tapped Feedback, to carry over to the
+  // player that plays the downloaded file.
+  const resumeAtRef = useRef(0)
 
-  // No source at all until we know what to play: a local file:// uri plays
-  // immediately, a remote VideoRow waits for the download below (or its
-  // failure, in which case we fall back to streaming rather than get stuck).
-  // Nothing is created/fetched while waiting, so there's no bandwidth
-  // contention between a download and a parallel stream.
-  const isWaitingForDownload = !!video && !localUri && !downloadFailed
-  const sourceUri = !video ? uri : (localUri ?? (downloadFailed ? uri : null))
-  const player = useVideoPlayer(sourceUri ? { uri: sourceUri } : null, (p) => {
+  const streamUrl = video?.url ?? uri
+  let source: VideoSource | null = null
+  if (!video) source = uri ? { uri } : null
+  else if (fileUri) source = { uri: fileUri }
+  // No stream while the whole clip downloads (or while the phone is checked
+  // for a copy), so nothing competes with it for the connection.
+  else if (fileUri === null && preparing === null && streamUrl) source = streamSource(streamUrl)
+  const isLocalFile = !!fileUri || (!video && !!uri && !/^https?:/i.test(uri))
+  const player = useVideoPlayer(source, (p) => {
     p.timeUpdateEventInterval = 0.1
     p.play()
   })
@@ -128,62 +143,68 @@ function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, sta
     setIsPlaying(false)
     setPositionMs(0)
     setDurationMs(0)
-    setLocalUri(null)
-    setDownloadProgress(0)
-    setDownloadFailed(false)
+    setFileUri(video ? undefined : null)
+    setPreparing(null)
     setLoadStatus("idle")
     positionMsRef.current = 0
     durationMsRef.current = 0
+    resumeAtRef.current = 0
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uri, video?.$id])
 
-  // Kick off the local-file download once per clip, as soon as the modal
-  // opens — regardless of watch vs. feedback phase, so casual viewers get
-  // the same smooth-playback benefit as the coach's recording flow.
-  const downloadStartedRef = useRef(false)
-  useEffect(() => { downloadStartedRef.current = false }, [video?.$id])
-
-  useEffect(() => {
-    if (downloadStartedRef.current) return
-    if (!video || !FileSystem.cacheDirectory) return
-    downloadStartedRef.current = true
-    let cancelled = false
-    const dest = FileSystem.cacheDirectory + `clip-${video.$id}.mp4`
-    let resumable: FileSystem.DownloadResumable | null = null
-    try {
-      resumable = FileSystem.createDownloadResumable(video.url, dest, {}, ({ totalBytesWritten, totalBytesExpectedToWrite }) => {
-        if (cancelled || totalBytesExpectedToWrite <= 0) return
-        setDownloadProgress(totalBytesWritten / totalBytesExpectedToWrite)
+  // The whole clip onto the phone, then into the feedback flow playing from
+  // that file. If the download fails, record over the stream rather than get
+  // stuck here.
+  function prepareForFeedback() {
+    if (!video) return
+    setPreparing(0)
+    const download = downloadClip(video, (fraction) => setPreparing(fraction))
+    downloadRef.current = download
+    download.promise
+      .then((local) => {
+        if (downloadRef.current !== download) return
+        downloadRef.current = null
+        setFileUri(local)
+        setPreparing(null)
+        setPhase("coach-recording")
       })
-      resumable.downloadAsync()
-        .then((result) => {
-          if (cancelled || !result) return
-          setLocalUri(result.uri)
-        })
-        .catch(() => { if (!cancelled) setDownloadFailed(true) })
-    } catch {
-      if (!cancelled) setDownloadFailed(true)
-    }
+      .catch((e: any) => {
+        // Cancelled by closing (or switching clips): nothing left to update.
+        if (downloadRef.current !== download) return
+        downloadRef.current = null
+        console.warn("[video] whole-clip download failed, recording over the stream:", e?.message ?? e)
+        setFileUri(null)
+        setPreparing(null)
+        setPhase("coach-recording")
+      })
+  }
+
+  // Once per clip: look for a copy on the phone, then stream or play the
+  // file (or, straight into feedback, download it first). Background clip
+  // downloads wait while this is open, and the clip no longer needs one.
+  useEffect(() => {
+    if (!video) return
+    let cancelled = false
+    const releasePrefetch = holdPrefetch()
+    markClipOpened(video.$id).catch(() => {})
+    findClipOnPhone(video)
+      .catch(() => null)
+      .then((local) => {
+        if (cancelled) return
+        setFileUri(local)
+        if (!local && startInFeedbackMode) prepareForFeedback()
+      })
     return () => {
       cancelled = true
-      // Closing (or switching clips) mid-download shouldn't keep burning the
-      // viewer's data in the background for a clip they're no longer looking at.
-      resumable?.cancelAsync().catch(() => {})
+      releasePrefetch()
+      // Closing (or switching clips) mid-download shouldn't keep using the
+      // coach's data for a clip they're no longer looking at.
+      const download = downloadRef.current
+      downloadRef.current = null
+      download?.cancel()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on clip identity, not the video object
   }, [video?.$id, video?.url])
-
-  // Cleanup is independent of the trigger above — scoped purely to clip
-  // identity so it isn't re-run (and doesn't delete a download in progress)
-  // on every phase change within the feedback flow.
-  useEffect(() => {
-    if (!video || !FileSystem.cacheDirectory) return
-    const dest = FileSystem.cacheDirectory + `clip-${video.$id}.mp4`
-    return () => {
-      FileSystem.deleteAsync(dest, { idempotent: true }).catch(() => {})
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on clip identity, not the video object
-  }, [video?.$id])
 
   useEffect(() => {
     return () => {
@@ -215,15 +236,21 @@ function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, sta
     // The player otherwise fails silently — a video that's stuck loading or
     // that errored out looks identical from the outside (frame 0, 0:00,
     // tapping play does nothing), so surface which one it actually is.
+    const sourceUri = source && typeof source === "object" ? source.uri : null
     const statusSub = player.addListener("statusChange", ({ status, error }) => {
       setLoadStatus(status)
+      // Switched to the downloaded file for feedback: carry on from where
+      // the coach was in the stream.
+      if (status === "readyToPlay" && resumeAtRef.current > 0) {
+        player.currentTime = resumeAtRef.current
+        resumeAtRef.current = 0
+      }
       if (status === "error") {
         console.warn("[video] failed to load", sourceUri, error?.message)
       } else if (__DEV__) {
-        // Confirms whether a "loading" flicker is really re-streaming from
-        // the local file (shouldn't stall) vs. still pointed at the remote
-        // URL for some reason.
-        console.log("[video] status:", status, "isLocal:", sourceUri === localUri, "source:", sourceUri)
+        // Shows whether a clip plays from a file on the phone or streams
+        // (and whether that stream may use expo-video's cache).
+        console.log("[video] status:", status, isLocalFile ? "file" : "stream", "source:", sourceUri)
       }
     })
     return () => {
@@ -231,7 +258,7 @@ function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, sta
       timeSub.remove()
       statusSub.remove()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- sourceUri/localUri are only logged; don't resubscribe when they change
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the source is only logged; a new source means a new player anyway
   }, [player])
 
   // ── Controls visibility (watch phase only) ──────────────────────────────────
@@ -361,7 +388,16 @@ function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, sta
 
   function enterCoachRecording() {
     player.pause()
-    setPhase("coach-recording")
+    // A file on the phone, or a cached stream that already holds the whole
+    // clip (expo-video's cache then serves any seek back): record right away.
+    const streamHoldsClip =
+      !!streamUrl && canCacheStream(streamUrl) && isFullyBuffered(player.bufferedPosition, player.duration)
+    if (!video || isLocalFile || streamHoldsClip) {
+      setPhase("coach-recording")
+      return
+    }
+    resumeAtRef.current = player.currentTime
+    prepareForFeedback()
   }
 
   // ── Render ──────────────────────────────────────────────────────────────────
@@ -370,6 +406,9 @@ function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, sta
   const displayProgress = isScrubbing ? scrubProgress! : (durationMs > 0 ? Math.min(1, positionMs / durationMs) : 0)
   const progressPct = `${(displayProgress * 100).toFixed(1)}%` as any
   const showFeedbackButton = phase === "watch" && !!video && !!canGiveFeedback
+  // The whole-clip download for feedback, or (straight into feedback) the
+  // moment spent checking the phone for a copy first.
+  const showPreparing = !!video && (preparing !== null || (phase === "coach-recording" && fileUri === undefined))
 
   return (
     // A RN <Modal> renders into its own native window, so it inherits neither
@@ -384,19 +423,22 @@ function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, sta
       style={[styles.root, { transform: [{ translateY }] }]}
       {...(phase === "watch" ? panResponder.panHandlers : {})}
     >
-      {isWaitingForDownload ? (
+      {showPreparing ? (
         <SafeAreaView style={fb.safe} edges={["top", "bottom"]}>
           <View style={fb.header}>
             <Pressable style={fb.closeBtn} onPress={onClose} hitSlop={8}>
               <Text style={fb.closeBtnText}>✕</Text>
             </Pressable>
-            <Text style={fb.headerTitle}>Downloading…</Text>
+            <Text style={fb.headerTitle}>{preparing !== null ? "Downloading…" : ""}</Text>
             <View style={{ width: 40 }} />
           </View>
           <View style={fb.centerFill}>
             <ActivityIndicator color={C.green} size="large" />
-            {downloadProgress > 0 && (
-              <Text style={fb.recordHint}>{Math.round(downloadProgress * 100)}%</Text>
+            {preparing !== null && preparing > 0 && (
+              <Text style={fb.recordHint}>{Math.round(preparing * 100)}%</Text>
+            )}
+            {preparing !== null && (
+              <Text style={fb.prepareHint}>The whole clip loads first, so it won&apos;t pause while you record.</Text>
             )}
           </View>
         </SafeAreaView>
@@ -421,7 +463,7 @@ function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, sta
           and one that's actually broken both just look like a frozen frame
           at 0:00, so make the state visible instead of leaving a dead-looking
           play button. */}
-      {phase === "watch" && loadStatus === "loading" && (
+      {phase === "watch" && (loadStatus === "loading" || !source) && (
         <View style={styles.loadOverlay} pointerEvents="none">
           <ActivityIndicator color="#fff" size="large" />
         </View>
@@ -502,6 +544,7 @@ function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, sta
         <CoachFeedbackRecorder
           player={player}
           video={video}
+          clipFileUri={fileUri}
           positionMs={positionMs}
           durationMs={durationMs}
           onClose={onClose}
@@ -673,9 +716,9 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
 
 // ─── Styles (feedback flow phases) ─────────────────────────────────────────────
 
-// Only used by the "Downloading…" screen above — the rest of the old
-// feedback-flow styles moved to CoachFeedbackRecorder.tsx along with the JSX
-// that used them.
+// Only used by the "Downloading…" screen above (whole clip before feedback)
+// — the rest of the old feedback-flow styles moved to
+// CoachFeedbackRecorder.tsx along with the JSX that used them.
 const fbSheet = paperSheet((C) => StyleSheet.create({
   safe: { flex: 1 },
   header: {
@@ -690,4 +733,7 @@ const fbSheet = paperSheet((C) => StyleSheet.create({
   headerTitle: { color: "#fff", fontSize: 15, fontWeight: "700" },
   centerFill: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   recordHint: { color: "rgba(255,255,255,0.7)", fontSize: 13, fontWeight: "600" },
+  prepareHint: {
+    color: "rgba(255,255,255,0.55)", fontSize: 12, textAlign: "center", paddingHorizontal: 40,
+  },
 }))
