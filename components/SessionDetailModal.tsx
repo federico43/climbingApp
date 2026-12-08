@@ -3,8 +3,9 @@ import { AdaptationDonut, AdaptationDonutLegend, DonutSlice } from "@/components
 import { deleteSession, getSprayRoute, getSprayWall, SessionRow, updateSession } from "@/services/BoulderGraphService"
 import { SprayWallViewer } from "@/components/SprayWallViewer"
 import { ProjectSummaryCard } from "@/components/ProjectBoulderingBlock"
-import { GuideSummary, goLine } from "@/components/project/GuideSummary"
-import { guideGoes, type BlockGuide } from "@/utils/projectGuide"
+import { CoachSummaryCard, MomentsRow } from "@/components/project/CoachSummaryView"
+import { isCoachEvent, logNotes, replay, summarize } from "@/utils/projectCoach"
+import { colourName, wallName } from "@/utils/projects"
 import { VideoPlayerModal } from "@/components/VideoPlayerModal"
 import { getVideoById, type VideoRow } from "@/services/videoStorage"
 import { fallReasonLabel, PROJECT_V2 } from "@/utils/progression/projectBouldering"
@@ -190,28 +191,23 @@ function ProjectBlockView({ attempts, canGiveFeedback }: { attempts: any[]; canG
   )
 }
 
-// ─── Guided project view ──────────────────────────────────────────────────────
+// ─── Project coach view ───────────────────────────────────────────────────────
 
-// The guided Project bouldering block (docs/project-guide.md). On the
-// session's last guided block: the project, its moves after the session and
-// the athlete's answers (the whole session's goes). Then this block's goes in
-// words, each with its clip.
-function GuideBlockView({ guide, attempts, allAttempts, last, canGiveFeedback }: {
-  guide: BlockGuide
-  attempts: any[]
-  allAttempts: any[]
-  last: boolean
-  canGiveFeedback?: boolean
-}) {
+// The Project bouldering block (docs/project-guide.md): the project, what
+// to start with next time and the keys, the session's moments, the clips
+// (the first go, a good go at the end) and the athlete's answers.
+function CoachBlockView({ attempts, canGiveFeedback }: { attempts: any[]; canGiveFeedback?: boolean }) {
   const C = useC()
   const styles = useSheet(stylesSheet)
   const [video, setVideo] = useState<VideoRow | null>(null)
   const [loadingId, setLoadingId] = useState<string | null>(null)
-  const sessionGoes = guideGoes(allAttempts)
-  const goes = attempts.filter((a) => a.pg)
-  // A go on a project worked earlier in the session (a new one after a send).
-  const movesOf = (pid: string) =>
-    (pid === guide.project.id ? guide.project : guide.earlier?.find((e) => e.project.id === pid)?.project ?? guide.project).moves
+  const [showLog, setShowLog] = useState(false)
+  const own = attempts.filter((a) => isCoachEvent(a.pe))
+  const state = replay(own.map((a) => a.pe))
+  const sum = summarize(state.log)
+  const notes = logNotes(state.log)
+  const clips = own.filter((a) => a.videoId)
+  const start = state.start
 
   async function openClip(id: string) {
     setLoadingId(id)
@@ -222,26 +218,41 @@ function GuideBlockView({ guide, attempts, allAttempts, last, canGiveFeedback }:
   }
 
   return (
-    <View style={{ gap: 10, marginTop: 8 }}>
-      {last && <GuideSummary guide={guide} attempts={allAttempts} />}
-      {goes.length > 0 && (
+    <View style={{ gap: 12, marginTop: 8 }}>
+      {start && (
+        <Text style={styles.attemptLabel} numberOfLines={2}>
+          {`${start.name} · ${colourName(start.colour)} · ${wallName(start.wall)} · ${start.session === 1 ? "new project" : `session ${start.session}`}`}
+        </Text>
+      )}
+      <CoachSummaryCard summary={sum} compact />
+      {sum.moments.length > 0 && <MomentsRow moments={sum.moments} size={26} />}
+      {clips.length > 0 && (
         <View style={styles.attemptList}>
-          {goes.map((a, i) => (
-            <View key={i} style={[styles.attemptRow, i === goes.length - 1 && { borderBottomWidth: 0 }]}>
-              <View style={[styles.attemptBody, { flexDirection: "row", alignItems: "center", gap: 8 }]}>
-                <Text style={[styles.attemptLabel, { color: C.textSecondary, minWidth: 28 }]}>#{sessionGoes.indexOf(a) + 1}</Text>
-                <Text style={[styles.attemptLabel, { flex: 1, color: a.success ? C.green : C.textPrimary }]} numberOfLines={2}>
-                  {goLine(a.pg, movesOf(a.pg.pid))}
-                </Text>
-                {a.reviewClip && <Text style={styles.attemptTimestamp}>for you</Text>}
-                {!!a.videoId && (
+          {clips.map((a, i) => {
+            const last = !!a.pe?.e?.some((x: any) => x.k === "film" && x.last)
+            return (
+              <View key={a.videoId} style={[styles.attemptRow, i === clips.length - 1 && { borderBottomWidth: 0 }]}>
+                <View style={[styles.attemptBody, { flexDirection: "row", alignItems: "center", gap: 8 }]}>
+                  <Text style={[styles.attemptLabel, { flex: 1 }]}>{last ? "A good go, at the end" : "First go"}</Text>
                   <Pressable onPress={() => openClip(a.videoId)} hitSlop={8} disabled={loadingId === a.videoId} accessibilityLabel="Play the clip">
                     <Ionicons name={loadingId === a.videoId ? "hourglass-outline" : "play-circle"} size={22} color={C.green} />
                   </Pressable>
-                )}
+                </View>
               </View>
-            </View>
-          ))}
+            )
+          })}
+        </View>
+      )}
+      {notes.length > 0 && (
+        <Pressable onPress={() => setShowLog((v) => !v)} hitSlop={6} accessibilityRole="button">
+          <Text style={[styles.attemptTimestamp, { color: C.textSecondary }]}>
+            {showLog ? "Hide their answers" : `Their answers · ${notes.length}`}
+          </Text>
+        </Pressable>
+      )}
+      {showLog && (
+        <View style={{ gap: 4 }}>
+          {notes.map((n, i) => <Text key={i} style={[styles.attemptTimestamp, { color: C.textPrimary }]}>{`${i + 1}. ${n}`}</Text>)}
         </View>
       )}
       {video && (
@@ -940,8 +951,6 @@ export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdat
 
                   {/* ── VIEW MODE blocks ── */}
                   {!isEditing && viewBlocks.map((block) => {
-                    // The guided project's answers show once, on its last block.
-                    const lastGuideIndex = Math.max(-1, ...viewBlocks.filter((b) => b.block?.guide?.project).map((b) => b.blockIndex))
                     const blockAttempts = rawAttempts.filter((a) => a.blockIndex === block.blockIndex)
                     const sends = blockAttempts.filter((a) => a.success).length
                     const total = blockAttempts.length
@@ -981,14 +990,8 @@ export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdat
                           <FreeSessionBlockView block={block.block} attempts={blockAttempts} />
                         ) : block.blockType === "route_exploration" ? (
                           <ExplorationBlockView attempts={blockAttempts} />
-                        ) : block.blockType === "project_bouldering" && block.block?.guide?.project ? (
-                          <GuideBlockView
-                            guide={block.block.guide}
-                            attempts={blockAttempts}
-                            allAttempts={rawAttempts}
-                            last={block.blockIndex === lastGuideIndex}
-                            canGiveFeedback={canGiveFeedback}
-                          />
+                        ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => isCoachEvent(a.pe)) ? (
+                          <CoachBlockView attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
                         ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => a.pbv === PROJECT_V2) ? (
                           <ProjectBlockView attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
                         ) : block.blockType !== "constraint_warmup" && (

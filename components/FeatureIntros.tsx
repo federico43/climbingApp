@@ -1,7 +1,6 @@
 import { Body, Mono, Slides, usePaper, type Slide } from "@/components/paper"
 import { scaleSupported } from "@/services/scale"
 import { isEdgeLift } from "@/utils/edgeWarmup"
-import { isGuideBlock } from "@/utils/projectGuide"
 import { Ionicons } from "@expo/vector-icons"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { useEffect, useState, useSyncExternalStore } from "react"
@@ -21,38 +20,6 @@ export interface FeatureIntro {
   slides: Slide[]
   // Whether a workout's blocks use the feature.
   applies: (blocks: any[]) => boolean
-}
-
-export const PROJECT_GUIDE_INTRO: FeatureIntro = {
-  key: "project-guide",
-  name: "Project guide",
-  applies: (blocks) => blocks.some(isGuideBlock),
-  slides: [
-    {
-      poster: "New",
-      icon: "sparkles",
-      title: "Your Project block guides you now",
-      text: "It no longer just counts your goes. It helps you work your project one move at a time.",
-    },
-    {
-      poster: "Project guide",
-      icon: "compass",
-      title: "Project guide",
-      text: "It runs inside every Project bouldering block and remembers your project from one session to the next.",
-    },
-    {
-      poster: "Why",
-      icon: "bulb",
-      title: "Every go should teach you something",
-      text: "Try, change one thing, try again. Repeating the same go teaches nothing. The guide makes each go count, and you leave with a lesson.",
-    },
-    {
-      poster: "How",
-      icon: "list",
-      title: "Tell it where you came off",
-      text: "Stuck on a move? 3 tries, each changing one thing. Got it: link it. Not yet: film it for your coach and keep going. At the end, 3 quick questions, and next time starts from there.",
-    },
-  ],
 }
 
 // Edge Lifts on the WH-C06 scale (PR #140, docs/portable-scale.md): only
@@ -89,7 +56,9 @@ export const SCALE_INTRO: FeatureIntro = {
 ],
 }
 
-export const FEATURE_INTROS: FeatureIntro[] = [PROJECT_GUIDE_INTRO, SCALE_INTRO]
+// The Project bouldering redo has no entry: its strategy slides open the
+// workout's first Project block (Federico's design, 2026-12-08).
+export const FEATURE_INTROS: FeatureIntro[] = [SCALE_INTRO]
 
 // ─── Seen flags ───────────────────────────────────────────────────────────────
 

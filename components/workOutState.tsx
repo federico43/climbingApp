@@ -27,7 +27,8 @@ import Animated, {
 } from "react-native-reanimated"
 import { router } from "expo-router"
 import { ProjectSummaryCard } from "./ProjectBoulderingBlock"
-import { GuideSummary } from "@/components/project/GuideSummary"
+import { CoachSummaryCard } from "@/components/project/CoachSummaryView"
+import { isCoachEvent, replay, summarize } from "@/utils/projectCoach"
 import { mainSwapFor } from "@/utils/mainSwap"
 import { isTaskBlock, isTaskIntroBlock, isTaskSlot, type SessionTask } from "@/utils/sessionTasks"
 import { NextSessionCard, TaskSheet } from "./SessionTasks"
@@ -402,9 +403,9 @@ export function WorkOutState({
                   </View>
                   {!!projectAttempts?.length && (
                     <View style={styles.summaryProject}>
-                      {block.guide?.project ? (
-                        // The guided block: the project and its moves after the session.
-                        <GuideSummary guide={block.guide} attempts={attempts} compact />
+                      {projectAttempts.some((a) => isCoachEvent(a.pe)) ? (
+                        // The coach: what to start with next time, the keys.
+                        <CoachSummaryCard summary={summarize(replay(projectAttempts.map((a) => a.pe)).log)} compact />
                       ) : (
                         <ProjectSummaryCard attempts={projectAttempts} compact />
                       )}

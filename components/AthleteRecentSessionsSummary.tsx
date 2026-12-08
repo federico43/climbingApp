@@ -5,7 +5,7 @@ import { font } from "@/theme/paper/tokens"
 import { getSessionsByUserId, SessionRow } from "@/services/BoulderGraphService"
 import { colourLabel } from "@/utils/boulderColours"
 import { fallReasonLabel, PROJECT_V2, summarizeProjectAttempts } from "@/utils/progression/projectBouldering"
-import { guideLine } from "@/utils/projectGuide"
+import { coachLine, isCoachEvent } from "@/utils/projectCoach"
 import { Ionicons } from "@expo/vector-icons"
 import { useEffect, useState } from "react"
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
@@ -141,8 +141,8 @@ function summarizeSession(session: SessionRow, attempts: any[]): SessionSummary 
       warmup: block.type === "constraint_warmup" || resolveAdaptation(block) === "general",
       isSC,
       scLines: isSC ? scSummaryLines(blockAttempts.filter((a: any) => a.scData).map((a: any) => a.scData)) : [],
-      projectLine: block.type === "project_bouldering" && block.guide?.project
-        ? guideLine(block.guide, blockAttempts.length, attempts)
+      projectLine: block.type === "project_bouldering" && blockAttempts.some((a: any) => isCoachEvent(a.pe))
+        ? coachLine(blockAttempts.map((a: any) => a.pe), blockAttempts.filter((a: any) => a.videoId).length)
         : block.type === "project_bouldering" && !block.coached && blockAttempts.some((a: any) => a.pbv === PROJECT_V2)
           ? projectLine(blockAttempts)
           : undefined,
