@@ -4,10 +4,12 @@ import { font } from "@/theme/paper/tokens"
 import { BoulderLevelOptions } from "@/utils/boulderColours"
 import { AthleteWorkoutBuilder } from "@/components/AthleteWorkoutBuilder"
 import { AthleteVideos } from "@/components/AthleteVideos"
+import { AthleteHomePreview } from "@/components/home/AthleteHomePreview"
 import { PlanTimelineCard } from "@/components/PlanTimelineCard"
 import { SessionDetailModal } from "@/components/SessionDetailModal"
 import { AthleteCard, useFlashLevel } from "@/components/coach/AthleteCard"
 import { HomeworkCard } from "@/components/coach/HomeworkCard"
+import { AthleteTasksCard } from "@/components/coach/AthleteTasksCard"
 import { PlanCard } from "@/components/coach/PlanCard"
 import { RecentActivityCard } from "@/components/coach/RecentActivityCard"
 import { ActivePill } from "@/components/coach/ActivePill"
@@ -34,12 +36,13 @@ import { useRouter } from "expo-router"
 import { useCallback, useEffect, useState } from "react"
 import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 
-type Tab = "overview" | "stats" | "templates" | "videos"
+type Tab = "overview" | "stats" | "templates" | "videos" | "home"
 const TABS: { key: Tab; label: string }[] = [
   { key: "overview", label: "Overview" },
   { key: "stats", label: "Stats" },
   { key: "templates", label: "Templates" },
   { key: "videos", label: "Videos" },
+  { key: "home", label: "Their home" },
 ]
 
 const shortDate = (d: string) => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })
@@ -164,6 +167,8 @@ export function AthleteDetail({
       onChanged={() => { reloadHomework(); onChanged() }}
     />
   )
+  // Right under homework: both are what the athlete does next.
+  const tasksCard = <AthleteTasksCard key={`tasks-${athlete.$id}`} athlete={athlete} />
   const planCard = (
     <PlanCard
       athlete={athlete}
@@ -306,6 +311,7 @@ export function AthleteDetail({
                 <View style={styles.sideCol}>
                   {athleteCard}
                   {homeworkCard}
+                  {tasksCard}
                   {cardioCard}
                 </View>
               </View>
@@ -313,6 +319,7 @@ export function AthleteDetail({
               // One column: homework first — it's the reason to open the screen.
               <View style={styles.stack}>
                 {homeworkCard}
+                {tasksCard}
                 {planCard}
                 {timelineCard}
                 {athleteCard}
@@ -323,6 +330,7 @@ export function AthleteDetail({
             {pane("stats", statsCard)}
             {pane("templates", templatesCard)}
             {pane("videos", videos)}
+            {pane("home", <AthleteHomePreview key={athlete.$id} athlete={athlete} plan={plan} sessions={sessions} planWorkouts={planWorkouts} />)}
           </View>
           <View style={{ height: 40 }} />
         </ScrollView>
@@ -372,6 +380,7 @@ export function AthleteDetail({
             </View>
             <View style={styles.sideCol}>
               {homeworkCard}
+              {tasksCard}
               {activityCard}
               {cardioCard}
               {athleteCard}
@@ -381,6 +390,7 @@ export function AthleteDetail({
           // One column: homework first — it's the reason to open the screen.
           <>
             {homeworkCard}
+            {tasksCard}
             {planCard}
             {timelineCard}
             {statsCard}

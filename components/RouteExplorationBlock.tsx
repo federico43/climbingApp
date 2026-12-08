@@ -1,38 +1,49 @@
+import { ActiveScreen } from "@/components/ActiveScreen"
 import { BlockIntro } from "@/components/BlockIntro"
 import { minutesLabel } from "@/utils/blockIntro"
 import CustomButton from "@/components/customButton"
 import { BlockNotes } from "@/components/BlockNotes"
+import { ExplorationFocusSlides, useExplorationFocusFirstTime } from "@/components/ExplorationFocusSlides"
 import { ConsumeAuth } from "@/components/auth-context"
 import type { Attempt } from "@/hooks/WorkoutHook"
 import { getSessions, getUsers } from "@/services/BoulderGraphService"
-import { shared_stylesSheet, topBar_stylesSheet, TopBar } from "@/utils/BlockStyles"
+import { SetHeaderBack, shared_stylesSheet, topBar_stylesSheet, TopBar } from "@/utils/BlockStyles"
 import { useNextBlockLabel } from "@/utils/blockNav"
-import { BoulderLevelOptions, colourLabel } from "@/utils/boulderColours"
+import { BoulderLevelOptions, colourIndex, colourLabel } from "@/utils/boulderColours"
 import { FALL_REASONS } from "@/utils/progression/projectBouldering"
 import {
-  EXPLORATION_MAX_TRIES, EXPLORATION_PART_MIN, EXPLORATION_PROJECT_NOTES,
-  explorationDescription, explorationNotes, explorationStartColour, formatPoints, lastExploration, nextExplorationColour,
-  routePoints, summarizeExploration, wallLabel, WALLS, type ExplorationSummary,
+  BREATH_IN_MS, BREATH_OUT_MS, EXPLORATION_BREATHING_MIN, EXPLORATION_BREATHING_NOTES,
+  EXPLORATION_INTRO_NOTES, EXPLORATION_MAX_TRIES, EXPLORATION_PART_MIN, EXPLORATION_PROJECT_NOTES, EXPLORATION_WARMUP_MIN, EXPLORATION_WARMUP_NOTES,
+  explorationDescription, explorationNotes, explorationStartColour, formatPoints, lastExploration,
+  routePoints, summarizeExploration, wallLabel, WALLS, warmupColours, type ExplorationSummary,
 } from "@/utils/routeExploration"
 import { Palette, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
-import { ringFill, timerColor, TimerRing } from "@/components/IntervalVisuals"
+import { clockText } from "@/utils/timerDial"
+import { useBlockSecondsLeft, useBlockTimer } from "@/utils/blockTimer"
 import * as Haptics from "expo-haptics"
-import { useBlockTimerAlert } from "@/hooks/useBlockTimerAlert"
+import { usePopupTurn } from "@/utils/popupTurn"
 import React, { useEffect, useRef, useState } from "react"
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
 
 // Route exploration (utils/routeExploration.ts), laid out like the Density
-// test (ExplorationSessionBlock). Part 1 Flash: pick wall, colour and go,
-// then "+ Log route"; "Tried all" moves up a colour (all sent) or on to
-// part 2. Part 2 Project: a timer on the routes that didn't go, then "what
-// did you realise you did wrong". Routes live in the logged attempts, so a
-// resumed workout picks up where it was.
+// test (ExplorationSessionBlock). Part 1 Explore: pick colour, wall and go,
+// then "+ Log route"; the athlete moves up a colour on their own, and
+// "Finish early" ends the part. Right after it (review, then "what did you
+// realise you did wrong"), Part 2 Project: a timer on the routes that
+// didn't go. Routes live in the logged attempts, so a resumed workout picks
+// up where it was.
+// Each screen shows only the instructions for its own step (audit
+// 2026-11-26): the intro the four parts, Part 1's coach notes on its intro,
+// a cue line while logging.
+// Before part 1 (coach 2026-11-12): a timed warm-up on easy routes, then
+// guided breathing, then a "ready" screen that starts part 1's timer. The
+// first time, slides explain why (components/ExplorationFocusSlides.tsx).
 
 // review = part 1's points vs last time, before part 2 (coach 2026-11-05).
-type Phase = "intro" | "flash" | "review" | "projectIntro" | "project" | "question" | "done"
+type Phase = "intro" | "warmup" | "breathingIntro" | "breathing" | "flashIntro" | "flash" | "review" | "question" | "projectIntro" | "project" | "done"
 
 const RESULTS = [
-  { label: "Flash", tries: 1, sent: true },
+  { label: "1st go", tries: 1, sent: true },
   { label: "2nd go", tries: 2, sent: true },
   { label: "3rd go", tries: 3, sent: true },
   { label: "Not sent", tries: EXPLORATION_MAX_TRIES, sent: false },
@@ -55,34 +66,6 @@ function resultLabel(r: { sent: boolean; tries: number }): string {
   return r.sent ? RESULTS[r.tries - 1]?.label ?? "Sent" : "Not sent"
 }
 
-function formatTime(seconds: number): string {
-  const m = Math.floor(seconds / 60)
-  return `${m}:${String(seconds % 60).padStart(2, "0")}`
-}
-
-// Countdown from `minutes` while `running`; calls onEnd once at zero. Beeps at
-// zero, and notifies (as `label`) when it runs out with the app in the background.
-function useCountdown(minutes: number, running: boolean, label: string, onEnd: () => void) {
-  const [left, setLeft] = useState(minutes * 60)
-  const [endsAt, setEndsAt] = useState<number | null>(null)
-  useBlockTimerAlert(running ? endsAt : null, label)
-  const onEndRef = useRef(onEnd)
-  onEndRef.current = onEnd
-  useEffect(() => {
-    if (!running) return
-    const end = Date.now() + minutes * 60 * 1000
-    setEndsAt(end)
-    setLeft(minutes * 60)
-    const id = setInterval(() => {
-      const s = Math.max(0, Math.ceil((end - Date.now()) / 1000))
-      setLeft(s)
-      if (s === 0) { clearInterval(id); onEndRef.current() }
-    }, 250)
-    return () => { clearInterval(id); setEndsAt(null) }
-  }, [running, minutes])
-  return left
-}
-
 export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttempt, goToNextBlock, goToPreviousBlock }: Props) {
   const C = useC()
   const shared_styles = useSheet(shared_stylesSheet)
@@ -92,8 +75,12 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
   const { User } = ConsumeAuth()
   const flashMin = block?.timeLimit || EXPLORATION_PART_MIN
   const projectMin = block?.projectTime || EXPLORATION_PART_MIN
+  const warmupMin = block?.warmupTime || EXPLORATION_WARMUP_MIN
+  const breathingMin = block?.breathingTime || EXPLORATION_BREATHING_MIN
   const title = block?.blockName || "Route exploration"
 
+  // The rules line under the timer: shown until the first route is logged, then tucked away so the list keeps its room.
+  const [cueOpen, setCueOpen] = useState(false)
   const summary = summarizeExploration(attempts)
   const routes = summary.routes
   const notSent = routes.filter((r) => !r.sent)
@@ -105,7 +92,6 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
   const [colour, setColour] = useState<string>(routes.length > 0 ? routes[routes.length - 1].colour : startColour)
   const [wall, setWall] = useState<string | null>(routes.length > 0 ? routes[routes.length - 1].wall : null)
   const [result, setResult] = useState(0)
-  const [notice, setNotice] = useState<string | null>(null)
   const [reasons, setReasons] = useState<string[]>([])
   const [notes, setNotes] = useState("")
   // The previous exploration, for the review (undefined = still loading).
@@ -136,32 +122,58 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const flashLeft = useCountdown(flashMin, phase === "flash", `${title} · part 1`, () => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {})
-    setPhase("review")
-  })
-  const projectLeft = useCountdown(projectMin, phase === "project", `${title} · part 2`, () => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {})
-    setPhase("question")
-  })
+  // The "why" slides: by themselves the first time (waiting their turn if
+  // another pop-up is up), and again from "Why breathe?".
+  const firstTime = useExplorationFocusFirstTime()
+  const [slidesSeen, setSlidesSeen] = useState(false)
+  const [slidesOpen, setSlidesOpen] = useState(false)
+  const [slidesStart, setSlidesStart] = useState(0)
+  const autoSlides = usePopupTurn(firstTime && !slidesSeen && phase === "intro")
+  const closeSlides = () => { setSlidesSeen(true); setSlidesOpen(false) }
+  const slides = (
+    <ExplorationFocusSlides
+      visible={autoSlides || slidesOpen}
+      minutes={{ warmup: warmupMin, breathing: breathingMin, flash: flashMin, project: projectMin }}
+      startAt={autoSlides ? 0 : slidesStart}
+      onClose={closeSlides}
+    />
+  )
+
+  // Each timed part (warm-up, breathing, part 1, part 2) runs on the workout
+  // header's timer pill (Federico's design 2026-12-08), pausable there: it
+  // starts with the part and stops when the part is left.
+  const PART_MIN: Partial<Record<Phase, number>> = { warmup: warmupMin, breathing: breathingMin, flash: flashMin, project: projectMin }
+  const partMin = PART_MIN[phase] ?? null
+  const blockTimer = useBlockTimer()
+  const { start: clockStart, stop: clockStop } = blockTimer
+  useEffect(() => {
+    clockStop()
+    if (partMin != null) clockStart({ total: partMin * 60 })
+  }, [phase, partMin, clockStart, clockStop])
+  const left = useBlockSecondsLeft()
+  // At 0:00 the warm-up and breathing move on, part 1 goes to its review;
+  // part 2 says "Time's up" and waits for "Done": no jump to another screen
+  // while they may be mid-attempt.
+  const partOver = partMin != null && left != null && left <= 0
+  useEffect(() => {
+    if (!partOver) return
+    if (phase === "warmup" || phase === "breathing") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
+    else Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {})
+    if (phase === "warmup") setPhase("breathingIntro")
+    else if (phase === "breathing") setPhase("flashIntro")
+    else if (phase === "flash") setPhase("review")
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per part
+  }, [partOver])
 
   function logRoute() {
     if (!wall) return
     const r = RESULTS[result]
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
     logAttempt({ success: r.sent, level: colour, wall, tries: r.tries, part: 1 })
-    setNotice(null)
   }
 
-  function triedAll() {
-    const next = nextExplorationColour(colour, routes)
-    if (next) {
-      setColour(next)
-      setResult(0)
-      setNotice(`Every ${colourLabel(colour).toLowerCase()} sent. Now try every ${colourLabel(next).toLowerCase()}.`)
-    } else {
-      setPhase("review")
-    }
+  function finishEarly() {
+    setPhase("review")
   }
 
   function save() {
@@ -170,20 +182,15 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
     goToNextBlock()
   }
 
-  // Density test's top bar: back, title, timer and count badges.
-  const activeBar = (barTitle: string, left: number, total: number, onBack?: () => void) => (
+  // Density test's top bar: the title and the points badge (the header has
+  // Back and the clock).
+  const activeBar = (barTitle: string, onBack?: () => void) => (
+    <>
+    <SetHeaderBack onBack={onBack} />
     <View style={topBar_styles.bar}>
-      <Pressable
-        onPress={onBack}
-        disabled={!onBack}
-        style={{ width: 40, justifyContent: "center" }}
-        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-      >
-        {onBack ? <Text style={topBar_styles.backText}>←</Text> : null}
-      </Pressable>
+      <View style={{ width: 40 }} />
       <Text style={topBar_styles.title} numberOfLines={1}>{barTitle}</Text>
       <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
-        <TimerRing size={46} fill={ringFill(total, left)} color={timerColor(C, left > 0 ? "work" : "over")} seconds={left} text={formatTime(left)} />
         {routes.length > 0 && (
           <View style={styles.scoreBadge}>
             <Text style={styles.scoreBadgeText}>{formatPoints(summary.points)} pts</Text>
@@ -191,6 +198,7 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
         )}
       </View>
     </View>
+    </>
   )
 
   // Part 1's attempts, in the same order as `routes`, for the ✕ on each row.
@@ -214,15 +222,102 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
 
   // ── Intro ──────────────────────────────────────────────────────────────────
   if (phase === "intro") {
+    const text = explorationNotes(EXPLORATION_INTRO_NOTES, startColour)
+    return (
+      <>
+        <BlockIntro
+          title={title}
+          onBack={goToPreviousBlock}
+          facts={[`Warm-up ${warmupMin} min`, `Breath ${breathingMin} min`, `Part 1 ${flashMin} min`, `Part 2 ${projectMin} min`]}
+          note={text}
+          notesTitle="Today's session"
+          startLabel="Start warm-up"
+          startSub={`Route exploration · ${minutesLabel(warmupMin + breathingMin + flashMin + projectMin)}`}
+          onStart={() => setPhase("warmup")}
+        >
+          <Pressable onPress={() => { setSlidesStart(0); setSlidesOpen(true) }} hitSlop={10} style={{ alignSelf: "flex-start" }}>
+            <Text style={styles.whyLink}>Why start with breathing?</Text>
+          </Pressable>
+        </BlockIntro>
+        {slides}
+      </>
+    )
+  }
+
+  // ── Warm-up ────────────────────────────────────────────────────────────────
+  // Federico's mock-up 2026-11-25 (components/ActiveScreen.tsx): the notes
+  // with the colours to warm up on as chips (the flash colour crossed out),
+  // the dial, and "I'm warm" leading to the breathing.
+  if (phase === "warmup") {
+    const chips = warmupColours(startColour).map((c) => ({ label: colourLabel(c.colour), color: swatch(c.colour, C), struck: c.struck }))
+    return (
+      <ActiveScreen
+        title="Warm-up"
+        meta={`${clockText(warmupMin * 60)} total`}
+        onBack={() => setPhase("intro")}
+        notes={EXPLORATION_WARMUP_NOTES}
+        chips={chips.length ? { 0: chips } : undefined}
+        action={{ label: "I'm warm", next: "Breathing", onPress: () => setPhase("breathingIntro") }}
+      />
+    )
+  }
+
+  // ── Breathing ──────────────────────────────────────────────────────────────
+  if (phase === "breathingIntro") {
+    return (
+      <>
+        <BlockIntro
+          title="Breathing"
+          onBack={() => setPhase("intro")}
+          facts={[`4 s in · 6 s out · ${breathingMin} min`]}
+          note={EXPLORATION_BREATHING_NOTES}
+          notesTitle="How to breathe"
+          startLabel="Start breathing"
+          startSub={minutesLabel(breathingMin) ?? undefined}
+          onStart={() => setPhase("breathing")}
+        >
+          <Pressable onPress={() => { setSlidesStart(1); setSlidesOpen(true) }} hitSlop={10} style={{ alignSelf: "flex-start" }}>
+            <Text style={styles.whyLink}>Why breathe?</Text>
+          </Pressable>
+          <Pressable onPress={() => setPhase("flashIntro")} hitSlop={10} style={{ alignSelf: "flex-start" }}>
+            <Text style={styles.whyLink}>Skip breathing</Text>
+          </Pressable>
+        </BlockIntro>
+        {slides}
+      </>
+    )
+  }
+
+  // The same running screen around the circle: title row, the countdown
+  // strip, and "I'm ready" on the ink bar.
+  if (phase === "breathing") {
+    return (
+      <ActiveScreen
+        title="Breathing"
+        meta={`${clockText(breathingMin * 60)} total`}
+        onBack={() => setPhase("breathingIntro")}
+        action={{ label: "I'm ready", next: "Part 1 · Explore", onPress: () => setPhase("flashIntro") }}
+      >
+        <View style={styles.breathArea}>
+          <BreathingCircle paused={blockTimer.paused} />
+          <Text style={styles.breathHint}>In through the nose · out through the mouth</Text>
+        </View>
+      </ActiveScreen>
+    )
+  }
+
+  // ── Ready for part 1 ───────────────────────────────────────────────────────
+  if (phase === "flashIntro") {
     const text = explorationNotes(explorationDescription(block?.description), startColour)
     return (
       <BlockIntro
-        title={title}
-        onBack={goToPreviousBlock}
-        facts={[`1 · Explore ${flashMin} min`, `2 · Project ${projectMin} min`]}
+        title="Explore"
+        onBack={() => setPhase("breathingIntro")}
+        facts={["Part 1", `${flashMin} min`, "Log every route"]}
         note={text}
         notesTitle="Coach notes"
-        startSub={`Route exploration · ${minutesLabel(flashMin + projectMin)}`}
+        startLabel="Start part 1"
+        startSub={minutesLabel(flashMin) ?? undefined}
         onStart={() => setPhase("flash")}
       />
     )
@@ -232,12 +327,18 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
   if (phase === "flash") {
     return (
       <View style={shared_styles.screen}>
-        {activeBar("Part 1 · Flash", flashLeft, flashMin * 60, () => setPhase("intro"))}
+        {activeBar("Part 1 · Explore", () => setPhase("flashIntro"))}
         <View style={styles.container}>
-          {notice && <Text style={styles.notice}>{notice}</Text>}
+          {routes.length === 0 || cueOpen ? (
+            <Text style={styles.cue}>3 goes max per route. Every go starts from the start holds. Done with a colour? Pick the next one up.</Text>
+          ) : (
+            <Pressable onPress={() => setCueOpen(true)} hitSlop={8} style={styles.cueLink}>
+              <Text style={styles.cueLinkText}>Rules</Text>
+            </Pressable>
+          )}
 
           <View style={styles.pickerSection}>
-            <Text style={styles.pickerLabel}>Grade</Text>
+            <Text style={styles.pickerLabel}>Colour</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
               {BoulderLevelOptions.filter((o) => o.value !== "orange").map((o) => {
                 const on = colour === o.value
@@ -269,7 +370,7 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
           </View>
 
           <View style={styles.pickerSection}>
-            <Text style={styles.pickerLabel}>Attempts · max {EXPLORATION_MAX_TRIES}</Text>
+            <Text style={styles.pickerLabel}>Goes · max {EXPLORATION_MAX_TRIES}</Text>
             <View style={styles.chipRow}>
               {RESULTS.map((r, i) => {
                 const on = result === i
@@ -294,8 +395,8 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
             <Pressable style={[styles.logBoulderBtn, !wall && { opacity: 0.35 }]} onPress={logRoute} disabled={!wall}>
               <Text style={styles.logBoulderBtnText}>+ Log route</Text>
             </Pressable>
-            <Pressable style={styles.finishPill} onPress={triedAll}>
-              <Text style={styles.finishPillText}>Tried all {colourLabel(colour).toLowerCase()}s</Text>
+            <Pressable style={[styles.finishPill, routes.length === 0 && { opacity: 0.35 }]} onPress={finishEarly} disabled={routes.length === 0}>
+              <Text style={styles.finishPillText}>Finish early</Text>
             </Pressable>
           </View>
         </View>
@@ -308,13 +409,14 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
     const running = phase === "project"
     const list = notSent.length > 0
       ? routeRows(notSent, false)
-      : <Text style={styles.emptyText}>Every route went. Work the hardest ones you tried.</Text>
+      : <Text style={styles.emptyText}>Work the hardest ones you tried.</Text>
     if (!running) {
       return (
         <View style={shared_styles.screen}>
           <TopBar title="Part 2 · Project" />
           <ScrollView contentContainerStyle={shared_styles.introContent}>
             <BlockNotes text={EXPLORATION_PROJECT_NOTES} title="Coach notes" />
+            <Text style={styles.listHeading}>{notSent.length > 0 ? "Routes that didn't go" : "Every route went"}</Text>
             <View style={styles.climbListContent}>{list}</View>
           </ScrollView>
           <View style={shared_styles.footer}>
@@ -323,35 +425,34 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
         </View>
       )
     }
-    // Running: like a free session — a big countdown and Stop; what they
-    // realised is asked at the end.
+    // Running (components/ActiveScreen.tsx): the notes with the colours
+    // that didn't go as chips (colour and wall), the countdown dial and
+    // Done. Back goes to the start of part 2.
+    const seen = new Set<string>()
+    const chips = [...notSent]
+      .sort((a, b) => colourIndex(a.colour) - colourIndex(b.colour))
+      .map((r) => ({ label: `${colourLabel(r.colour)} · ${wallLabel(r.wall)}`, color: swatch(r.colour, C) }))
+      .filter((c) => !seen.has(c.label) && !!seen.add(c.label))
     return (
-      <View style={shared_styles.screen}>
-        <TopBar title="Part 2 · Project" />
-        <BlockNotes text={EXPLORATION_PROJECT_NOTES} compact />
-        <View style={styles.centerContent}>
-          <TimerRing
-            fill={ringFill(projectMin * 60, projectLeft)}
-            color={timerColor(C, projectLeft > 0 ? "work" : "over")}
-            title={projectLeft > 0 ? "Remaining" : "Time's up"}
-            seconds={projectLeft}
-            text={formatTime(projectLeft)}
-            glow={projectLeft > 0}
-          />
-          <Pressable style={styles.stopBtn} onPress={() => setPhase("question")}>
-            <Text style={styles.stopBtnText}>Stop</Text>
-          </Pressable>
-        </View>
-      </View>
+      <ActiveScreen
+        title="Part 2 · Project"
+        meta={partOver ? "Time's up" : `${clockText(projectMin * 60)} total`}
+        onBack={() => setPhase("projectIntro")}
+        notes={EXPLORATION_PROJECT_NOTES}
+        chips={chips.length ? { 0: chips } : undefined}
+        action={{ label: "Done", next: nextLabel, onPress: save }}
+      />
     )
   }
 
-  // ── End-of-block question ──────────────────────────────────────────────────
+  // ── Question, right after part 1 ───────────────────────────────────────────
+  // What they realised is kept with the part 2 attempt, saved when part 2
+  // ends (a block with that attempt counts as finished).
   if (phase === "question") {
     const toggle = (key: string) => setReasons((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]))
     return (
       <View style={shared_styles.screen}>
-        <TopBar title="Part 2 · Project" />
+        <TopBar title="Part 1 · What went wrong" />
         <ScrollView contentContainerStyle={styles.questionContent} keyboardShouldPersistTaps="handled">
           <Text style={styles.question}>What did you realise you did wrong in the first {flashMin} minutes?</Text>
           <View style={styles.chipRow}>
@@ -374,7 +475,7 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
           />
         </ScrollView>
         <View style={shared_styles.footer}>
-          <CustomButton title="Save" onPress={save} />
+          <CustomButton title="Go to part 2" onPress={() => setPhase("projectIntro")} />
         </View>
       </View>
     )
@@ -387,14 +488,16 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
   const diff = last ? Math.round((summary.points - last.summary.points) * 10) / 10 : 0
   return (
     <View style={shared_styles.screen}>
-      <TopBar title={phase === "review" ? "Part 1 · Review" : "Session complete"} onBack={phase === "review" ? undefined : goToPreviousBlock} />
+      <TopBar title={phase === "review" ? "Part 1 · Review" : "Exploration complete"} onBack={phase === "review" ? undefined : goToPreviousBlock} />
       <ScrollView contentContainerStyle={styles.reviewScroll}>
         <View style={styles.scoreCard}>
+          {phase === "review" && <Text style={styles.scoreSub}>Part 1 done</Text>}
           <Text style={styles.scoreLabel}>Points today</Text>
           <Text style={styles.scoreValue}>{formatPoints(summary.points)}</Text>
           <Text style={styles.scoreSub}>
             {routes.length} route{routes.length !== 1 ? "s" : ""} · {routes.length - notSent.length} sent
           </Text>
+          <Text style={styles.scoreNote}>Each sent route scores its colour&apos;s points: 1st go ×1, 2nd go ×0.9, 3rd go ×0.8.</Text>
         </View>
 
         <View style={styles.lastCard}>
@@ -447,11 +550,45 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
         )}
         <Pressable
           style={[styles.startButton, { width: "100%" }]}
-          onPress={phase === "review" ? () => setPhase("projectIntro") : goToNextBlock}
+          onPress={phase === "review" ? () => setPhase("question") : goToNextBlock}
         >
-          <Text style={styles.startButtonText}>{phase === "review" ? "Go to part 2" : nextLabel}</Text>
+          <Text style={styles.startButtonText}>{phase === "review" ? "Next · one question" : nextLabel}</Text>
         </Pressable>
       </ScrollView>
+    </View>
+  )
+}
+
+// The breathing guide: a circle that grows while breathing in (4 s) and
+// shrinks while breathing out (6 s), with the cue under it.
+function BreathingCircle({ paused }: { paused?: boolean }) {
+  const styles = useSheet(sheet)
+  const scale = useRef(new Animated.Value(0.55)).current
+  const [cue, setCue] = useState<"in" | "out">("in")
+  useEffect(() => {
+    // Paused with the timer: hold the circle where it is.
+    if (paused) return
+    // Each half starts the next one, so the words always match the circle
+    // (also after the app was in the background, where animations pause).
+    let alive = true
+    const ease = Easing.inOut(Easing.sin)
+    const run = (half: "in" | "out") => {
+      if (!alive) return
+      setCue(half)
+      Animated.timing(scale, {
+        toValue: half === "in" ? 1 : 0.55,
+        duration: half === "in" ? BREATH_IN_MS : BREATH_OUT_MS,
+        easing: ease,
+        useNativeDriver: true,
+      }).start(({ finished }) => { if (finished) run(half === "in" ? "out" : "in") })
+    }
+    run("in")
+    return () => { alive = false; scale.stopAnimation() }
+  }, [scale, paused])
+  return (
+    <View style={styles.breathWrap}>
+      <Animated.View style={[styles.breathCircle, { transform: [{ scale }] }]} />
+      <Text style={styles.breathCue}>{cue === "in" ? "Breathe in" : "Breathe out"}</Text>
     </View>
   )
 }
@@ -473,7 +610,7 @@ const sheet = paperSheet((C) => StyleSheet.create({
   timerText: { fontSize: 14, fontWeight: "700", color: C.textSecondary, fontVariant: ["tabular-nums"] },
   timerTextUrgent: { color: C.red },
 
-  pickerSection: { marginBottom: 12, gap: 6 },
+  pickerSection: { marginBottom: 8, gap: 4 },
   pickerLabel: { fontSize: 12, fontWeight: "600", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.4 },
   chipRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
   gradeChip: { borderWidth: 2, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 7 },
@@ -487,7 +624,7 @@ const sheet = paperSheet((C) => StyleSheet.create({
   attemptsChipText: { fontSize: 14, fontWeight: "600", color: C.textSecondary },
   attemptsChipTextSelected: { color: C.onAccent },
 
-  climbList: { flex: 1 },
+  climbList: { flex: 1, minHeight: 120 },
   climbListContent: { gap: 8, paddingBottom: 8 },
   emptyText: { fontSize: 14, color: C.textMuted, textAlign: "center", paddingTop: 16, lineHeight: 20 },
   climbRow: {
@@ -512,12 +649,15 @@ const sheet = paperSheet((C) => StyleSheet.create({
   startButton: { backgroundColor: C.green, borderRadius: 14, paddingVertical: 15, alignItems: "center" },
   startButtonText: { color: C.onAccent, fontSize: 16, fontWeight: "700", padding: 10 },
 
-  // Part 2's countdown — same as FreeSessionBlock.
-  centerContent: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32, gap: 20 },
-  bigTimerLabel: { fontSize: 13, fontWeight: "600", color: C.textMuted, textTransform: "uppercase", letterSpacing: 1.5 },
-  bigTimer: { fontSize: 72, fontWeight: "700", color: C.textPrimary, fontVariant: ["tabular-nums"], letterSpacing: -2, lineHeight: 80 },
-  stopBtn: { width: "100%", borderRadius: 16, paddingVertical: 18, alignItems: "center", borderWidth: 2, borderColor: C.red, marginTop: 8 },
-  stopBtnText: { fontSize: 18, fontWeight: "700", color: C.red, letterSpacing: 0.3 },
+  whyLink: { fontSize: 15, fontWeight: "700", color: C.green, textDecorationLine: "underline" },
+  breathArea: { flex: 1, alignItems: "center", justifyContent: "center" },
+  breathWrap: { width: 240, height: 240, alignItems: "center", justifyContent: "center" },
+  breathCircle: { position: "absolute", width: 240, height: 240, borderRadius: 120, backgroundColor: C.green, opacity: 0.22 },
+  breathCue: { fontSize: 24, fontWeight: "800", color: C.textPrimary },
+  breathHint: { marginTop: 24, fontSize: 15, fontWeight: "600", color: C.textSecondary, textAlign: "center" },
+  cue: { fontSize: 14, fontWeight: "600", color: C.textSecondary, lineHeight: 20, marginBottom: 10 },
+  cueLink: { alignSelf: "flex-start", marginBottom: 6 },
+  cueLinkText: { fontSize: 13, fontWeight: "600", color: C.textSecondary, textDecorationLine: "underline" },
 
   questionContent: { padding: 20, gap: 14 },
   question: { fontSize: 18, fontWeight: "700", color: C.textPrimary, lineHeight: 24 },
@@ -532,6 +672,8 @@ const sheet = paperSheet((C) => StyleSheet.create({
   scoreLabel: { fontSize: 12, fontWeight: "600", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.5 },
   scoreValue: { fontSize: 64, fontWeight: "800", color: C.yellow, lineHeight: 72, letterSpacing: -2 },
   scoreSub: { fontSize: 14, color: C.textSecondary },
+  scoreNote: { fontSize: 12, color: C.textMuted, textAlign: "center", marginTop: 4 },
+  listHeading: { fontSize: 13, fontWeight: "700", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.4, marginTop: 4 },
   breakdownCard: { width: "100%", backgroundColor: C.surface, borderRadius: 14, padding: 16, gap: 10, marginBottom: 8 },
   breakdownTitle: { fontSize: 13, fontWeight: "700", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 2 },
   breakdownRow: { flexDirection: "row", alignItems: "center", gap: 10 },

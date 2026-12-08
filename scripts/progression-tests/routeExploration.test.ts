@@ -5,7 +5,8 @@
 import assert from "node:assert/strict"
 import {
   EXPLORATION_DEFAULT_DESCRIPTION, explorationDescription, explorationNotes, explorationAllowed, explorationGoes, explorationStartColour, hasExplorationBlock, isMonday, mondayOf,
-  nextExplorationColour, summarizeExploration, routePoints, explorationPoints, formatPoints, lastExploration,
+  nextExplorationColour, notSentColours, summarizeExploration, routePoints, explorationPoints, formatPoints, lastExploration,
+  breathAt, explorationFocusSlides, warmupColours,
 } from "@/utils/routeExploration"
 import { planEndFor, workoutSpec, type BuiltPlanWorkout, type PlanShape } from "@/utils/planRotation"
 import { buildPlanWorkout } from "@/utils/planWorkout"
@@ -23,6 +24,19 @@ assert.equal(nextExplorationColour("blue", [r("blue", true), r("blue", false)]),
 assert.equal(nextExplorationColour("blue", []), null)
 assert.equal(nextExplorationColour("black", [r("black", true)]), null)
 assert.equal(explorationGoes([r("blue", true), r("blue", true, 2), r("green", false)]), 6)
+
+// ── warm-up chips: below the flash from blue up, the flash struck ──
+const chipsOf = (c: string) => warmupColours(c).map((x) => (x.struck ? `~${x.colour}` : x.colour))
+assert.deepEqual(chipsOf("red"), ["blue", "green", "yellow", "~red"]) // the mock-up
+assert.deepEqual(chipsOf("green"), ["blue", "~green"])
+assert.deepEqual(chipsOf("blue"), ["orange", "~blue"])
+assert.deepEqual(chipsOf("black"), ["blue", "green", "yellow", "red", "~black"])
+assert.deepEqual(warmupColours("pink"), [])
+
+// ── part 2: the colours that didn't go, once each, easiest first ──
+assert.deepEqual(notSentColours([r("green", false), r("blue", true), r("yellow", false), r("blue", false), r("green", false)]), ["blue", "green", "yellow"])
+assert.deepEqual(notSentColours([r("blue", true), r("green", true)]), [])
+assert.deepEqual(notSentColours([]), [])
 
 // ── summary from the logged attempts ──
 const sum = summarizeExploration([
@@ -46,6 +60,25 @@ const oldDefault = "Warm up first with *4 orange routes* before you start.\nPart
 assert.equal(explorationDescription(oldDefault), EXPLORATION_DEFAULT_DESCRIPTION)
 assert.equal(explorationDescription(""), EXPLORATION_DEFAULT_DESCRIPTION)
 assert.equal(explorationDescription(" Coach text "), "Coach text")
+// the #65 default (before warm-up + breathing) → current default
+const default65 = "Warm up first with *4 routes below your flash level*.\n*Don't read the routes before the timer starts.*\nPart 1 · Flash (25 min): try every new route of the week at your flash level: *{colour}*.\n*3 goes max* per route. Sent or not, move on to the next one.\n*No trying single moves*: every go starts from the start holds.\nSent every {colour}? Go up one colour and try every route of that colour until time runs out.\nTried every {colour} and there's still time left? Go on to part 2."
+assert.equal(explorationDescription(default65), EXPLORATION_DEFAULT_DESCRIPTION)
+assert.ok(EXPLORATION_DEFAULT_DESCRIPTION.includes("Finish early"))
+const prev8 = "Warm-up (5 min): easy routes *below your flash level*.\nThen *2 min of breathing* to get your head on the wall.\n*Don't read the routes before the timer starts.*\nPart 1 · Flash (25 min): try every new route of the week at your flash level: *{colour}*.\n*3 goes max* per route. Sent or not, move on to the next one.\n*No trying single moves*: every go starts from the start holds.\nSent every {colour}? Go up one colour and try every route of that colour until time runs out.\nTried every {colour} and there's still time left? Go on to part 2."
+assert.equal(explorationDescription(prev8), EXPLORATION_DEFAULT_DESCRIPTION)
+
+// ── breathing: 4 s in, 6 s out ──
+assert.deepEqual(breathAt(0), { phase: "in", progress: 0 })
+assert.deepEqual(breathAt(2000), { phase: "in", progress: 0.5 })
+assert.deepEqual(breathAt(4000), { phase: "out", progress: 0 })
+assert.deepEqual(breathAt(7000), { phase: "out", progress: 0.5 })
+assert.deepEqual(breathAt(10000), { phase: "in", progress: 0 })
+assert.deepEqual(breathAt(-50), { phase: "in", progress: 0 })
+
+// ── first-time slides carry the block's minutes ──
+const slides = explorationFocusSlides({ warmup: 5, breathing: 2, flash: 25, project: 25 })
+assert.equal(slides.length, 2)
+assert.ok(slides[1].text.startsWith("2 minutes"))
 
 // ── dates ──
 assert.equal(isMonday("2026-11-02"), true)

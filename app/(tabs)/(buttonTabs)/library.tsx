@@ -8,12 +8,14 @@ import { FeedbackViewer } from "@/components/FeedbackViewer"
 import { ImportVideoModal } from "@/components/ImportVideoModal"
 import { BLOCK_LABELS, BlockType } from "@/components/workoutBlocks"
 import { ConsumeAuth } from "@/components/auth-context"
+import { knownClipThumb, loadClipThumb } from "@/services/clipThumbs"
 import { getFeedbackForAthlete, getMyVideos, VideoFeedbackRow, VideoRow } from "@/services/videoStorage"
 import { QueuedUpload, retryUpload, UploadStatus, useUploadQueue } from "@/services/videoUploadQueue"
 import { groupByDate } from "@/utils/dateGroups"
 import { deleteVideoFile, listSavedVideos, saveVideoLocally } from "@/utils/saveVideo"
 import { useFocusEffect } from "@react-navigation/native"
 import { Ionicons } from "@expo/vector-icons"
+import { Image as CachedImage } from "expo-image"
 import * as ImagePicker from "expo-image-picker"
 import * as VideoThumbnails from "expo-video-thumbnails"
 import React, { useCallback, useEffect, useMemo, useState } from "react"
@@ -126,6 +128,8 @@ export default function LibraryScreen() {
   // Importing a video from the device's camera roll — picked first, then
   // tagged with a type in ImportVideoModal before it's copied into the library.
   const [pickedVideoUri, setPickedVideoUri] = useState<string | null>(null)
+  // The picked clip is being converted to 720p (iPhone, see pickVideo).
+  const [preparingImport, setPreparingImport] = useState(false)
 
   useFocusEffect(
     useCallback(() => { loadVideos() }, [])
@@ -146,23 +150,22 @@ export default function LibraryScreen() {
     getMyVideos()
       .then((rows) => {
         setSubmitted(rows)
-        // Parallel, not sequential — each thumbnail downloads a frame from
-        // the remote clip, so awaiting them one at a time made a library of
-        // more than a few clips take a long time to fill in.
-        const toGenerate: typeof rows = []
+        // Clips saved with a picture show it at once; older ones get a frame
+        // read from the clip in the background (services/clipThumbs.ts, two
+        // at a time, kept on the phone).
+        const toMake: typeof rows = []
         const seeded: Record<string, string> = {}
         for (const row of rows) {
-          const cached = thumbnailCache.get(row.$id)
-          if (cached) seeded[row.$id] = cached
-          else toGenerate.push(row)
+          const known = knownClipThumb(row)
+          if (known) seeded[row.$id] = known
+          else toMake.push(row)
         }
         setSubmittedThumbs((prev) => ({ ...prev, ...seeded }))
-        Promise.all(
-          toGenerate.map(async (row) => {
-            const thumb = await getThumbnail(row.$id, row.url)
+        for (const row of toMake) {
+          loadClipThumb(row).then((thumb) => {
             if (thumb) setSubmittedThumbs((prev) => ({ ...prev, [row.$id]: thumb }))
           })
-        )
+        }
       })
       .catch((e: any) => { console.warn("[feedback] getMyVideos failed:", e?.message ?? e); setSubmitted([]) })
     getFeedbackForAthlete(User.$id)
@@ -230,18 +233,45 @@ export default function LibraryScreen() {
     ])
   }
 
+  // On iPhone a picked clip is converted to 720p H.264 first: a 1080p or 4K
+  // camera-roll clip is otherwise 100+ MB to send and for the coach to open.
+  // That takes a few seconds after picking (the spinner below). Android has
+  // no such option, so its imports stay as they are. `fullSize` skips the
+  // conversion, for a clip iOS can't convert.
+  async function pickVideo(fullSize: boolean) {
+    setPreparingImport(true)
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: "videos",
+        quality: 1,
+        videoExportPreset: fullSize
+          ? ImagePicker.VideoExportPreset.Passthrough
+          : ImagePicker.VideoExportPreset.H264_1280x720,
+      })
+      if (result.canceled || !result.assets[0]) return
+      setPickedVideoUri(result.assets[0].uri)
+    } catch (e: any) {
+      console.warn("[import] could not prepare the picked video:", e?.message ?? e)
+      if (fullSize) {
+        Alert.alert("Import failed", "Could not add this video. Please try again.")
+        return
+      }
+      Alert.alert("Couldn't shrink this video", "Pick it again to add it at full size. It will take longer to reach your coach.", [
+        { text: "Cancel", style: "cancel" },
+        { text: "Pick again", onPress: () => { pickVideo(true) } },
+      ])
+    } finally {
+      setPreparingImport(false)
+    }
+  }
+
   async function handlePickVideo() {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
     if (!permission.granted) {
       Alert.alert("Permission needed", "Allow photo library access to add a video.")
       return
     }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: "videos",
-      quality: 1,
-    })
-    if (result.canceled || !result.assets[0]) return
-    setPickedVideoUri(result.assets[0].uri)
+    await pickVideo(false)
   }
 
   async function handleImportVideo(blockType: BlockType, notifyCoach: boolean) {
@@ -364,7 +394,7 @@ export default function LibraryScreen() {
                       onPress={() => (fb ? setViewerTarget({ video: v, feedback: fb }) : setPlayRemote(v))}
                     >
                       {submittedThumbs[v.$id] ? (
-                        <Image source={{ uri: submittedThumbs[v.$id] }} style={styles.thumbnail} />
+                        <CachedImage source={{ uri: submittedThumbs[v.$id] }} style={styles.thumbnail} contentFit="cover" cachePolicy="memory-disk" transition={120} />
                       ) : (
                         <View style={styles.thumbnailPlaceholder}>
                           <Text style={styles.placeholderIcon}>▶</Text>
@@ -467,6 +497,16 @@ export default function LibraryScreen() {
         onClose={() => setPickedVideoUri(null)}
         onImport={handleImportVideo}
       />
+
+      {/* Covers the screen while a picked clip is converted (the picker
+          itself is on top until a clip is picked). Centered, so it stays
+          clear of the notch. */}
+      {preparingImport && (
+        <View style={styles.importOverlay}>
+          <ActivityIndicator color="#fff" size="large" />
+          <Text style={styles.importOverlayText}>Preparing video…</Text>
+        </View>
+      )}
     </SafeAreaView>
     </ScreenGradient>
   )
@@ -476,6 +516,12 @@ export default function LibraryScreen() {
 
 const stylesSheet = paperSheet((C) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: "transparent" },
+  importOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center", justifyContent: "center", gap: 12,
+    backgroundColor: "rgba(0,0,0,0.55)",
+  },
+  importOverlayText: { color: "#fff", fontSize: 14, fontWeight: "600" },
 
   header: {
     flexDirection: "row",

@@ -19,7 +19,7 @@ const EXAMPLE_CLASSES: GymClass[] = [
 assert.equal(formatTime(9.5), "9:30")
 assert.equal(formatTime(7), "7:00")
 
-// 46 px per hour: 50 px down → third half hour → 7:00; the class must end by 20:00
+// 46 px per hour: 50 px down → third half hour → 7:00; the class must end by 21:00
 assert.equal(startFromOffset(50, 46), GRID_START + 1)
 assert.equal(startFromOffset(-5, 46), GRID_START)
 assert.equal(startFromOffset(10_000, 46), GRID_END - 2.5)
@@ -70,7 +70,7 @@ const c8 = EXAMPLE_CLASSES.find((c) => c.id === "c8")!
 assert.equal(headcount(c8, plain), c8.roster.length + 1)
 assert.equal(headcount(c8, skipped), c8.roster.length)
 
-// Coach: 2 a day (3 on up to 2 days), no overlaps, nothing in blocked time, nothing past 20:00
+// Coach: 2 a day (3 on up to 2 days), no overlaps, nothing in blocked time, nothing past 21:00
 const blocks = [{ day: 4, start: 12.5, end: GRID_END }]
 assert.equal(addClassProblem(EXAMPLE_CLASSES, blocks, 0, 12.5), null)        // Mon has 9:30 and 15:30: a 3rd fits
 const big = (day: number) => [6, 9, 12].map((start, i) => ({ id: `b${day}${i}`, day, start, roster: [] }))
@@ -81,7 +81,7 @@ assert.equal(addClassProblem(twoBig, [], 4, 12), null)                       // 
 assert.equal(proposeProblem(EXAMPLE_CLASSES, blocks, 0, 12.5), "max")        // athletes can't add a 3rd
 assert.equal(addClassProblem(EXAMPLE_CLASSES, blocks, 5, 10), "overlap")     // Sat 9:30 runs to 12:00
 assert.equal(addClassProblem(EXAMPLE_CLASSES, blocks, 5, 12), null)
-assert.equal(addClassProblem(EXAMPLE_CLASSES, blocks, 6, 18), "late")
+assert.equal(addClassProblem(EXAMPLE_CLASSES, blocks, 6, 19), "late")
 assert.equal(addClassProblem([], blocks, 4, 13), "blocked")
 assert.ok(isBlocked([{ day: 2, start: 6, end: 18, all: true }], 2, 9))
 assert.ok(!isBlocked(blocks, 4, 9.5))                                         // 9:30–12:00 ends before 12:30
@@ -145,7 +145,7 @@ console.log("classSchedule tests passed")
 {
   const { CLASS_STARTS, classesToJoin, missingUsual, usualDayOk } = await import("@/utils/classSchedule")
   assert.equal(CLASS_STARTS[0], GRID_START)
-  assert.equal(CLASS_STARTS.at(-1), 17.5)
+  assert.equal(CLASS_STARTS.at(-1), 18.5)
   assert.equal(usualDayOk([0], 1), false)        // no days in a row
   assert.equal(usualDayOk([0, 2, 4], 6), false)  // 3 at most (and Sun next to Mon)
   assert.equal(usualDayOk([0], 2), true)
@@ -172,6 +172,9 @@ console.log("classSchedule tests passed")
   assert.equal(u.left, 5) // 8 − 2 done − 1 skip past the 2 that carry over
   assert.equal(u.locked, false)
   assert.equal(packageUsage(pkg, [], [], new Date(2026, 11, 2)).locked, true) // past use-by
+  // Virtual classes count too: only on the package's days, not ahead of today
+  const online = [{ date: "2026-11-01" }, { date: "2026-11-04" }, { date: "2026-11-09" }, { date: "2026-11-20" }]
+  assert.equal(packageUsage(pkg, [...done, ...ahead], skips, new Date(2026, 10, 10, 12), online).left, 3)
 }
 
 console.log("usual schedule ok")

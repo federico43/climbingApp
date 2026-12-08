@@ -1,19 +1,23 @@
 import {
   Body, Card, CardTitle, GhostButton, hexAlpha, IconButton, Melt, Mono, PosterHeadline, PrimaryCTA,
-  ProgressBar, SectionHeader, SpecsRow, usePaper, usePaperStyles,
+  SectionHeader, SpecsRow, usePaper, usePaperStyles,
 } from "@/components/paper"
 import { useC } from "@/theme/paper/legacy"
-import { ringFill, timerColor, TimerRing } from "@/components/IntervalVisuals"
 import { font, PaperTheme, radius, space } from "@/theme/paper/tokens"
 import { useBlockTimerAlert } from "@/hooks/useBlockTimerAlert"
+import { usePauseClock } from "@/hooks/usePauseClock"
 import { useWorkout } from "@/hooks/WorkoutHook"
 import { useSessionSyncState } from "@/services/sessionSyncQueue"
 import { BlockRenderer } from "@/utils/blockRenderer"
-import { BlockTimerContext } from "@/utils/blockTimer"
+import {
+  BlockMenuContext, BlockProgressContext, BlockTimerContext, HeaderBackContext, RestPauseContext,
+  type BlockMenuItem, type BlockStart, type BlockTimerApi, type HeaderBack,
+} from "@/utils/blockTimer"
 import { LastBlockContext } from "@/utils/blockNav"
+import { WorkoutHeader } from "@/components/WorkoutHeader"
 import { Ionicons } from "@expo/vector-icons"
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import Animated, {
   useAnimatedStyle,
@@ -23,8 +27,9 @@ import Animated, {
 } from "react-native-reanimated"
 import { router } from "expo-router"
 import { ProjectSummaryCard } from "./ProjectBoulderingBlock"
+import { CoachSummaryCard } from "@/components/project/CoachSummaryView"
+import { isCoachEvent, replay, summarize } from "@/utils/projectCoach"
 import { mainSwapFor } from "@/utils/mainSwap"
-import { isSprayBlock } from "@/utils/sprayBlocks"
 import { isTaskBlock, isTaskIntroBlock, isTaskSlot, type SessionTask } from "@/utils/sessionTasks"
 import { NextSessionCard, TaskSheet } from "./SessionTasks"
 import { openTasksIntro } from "./SessionTasksIntro"
@@ -60,7 +65,6 @@ export function WorkOutState({
   onMinimize,
   autoStart = false,
   workout,
-  onSetCoached,
   onSwapMain,
 }: {
   protocol: any[]
@@ -71,9 +75,6 @@ export function WorkOutState({
   onMinimize?: () => void
   autoStart?: boolean
   workout: ReturnType<typeof useWorkout>
-  // Switches the current block between guided and coached (§12a). Omitted →
-  // no switch.
-  onSetCoached?: (index: number, coached: boolean) => void
   // ⇄ the current main block to the other one of its type (plan workouts,
   // utils/mainSwap.ts). Omitted → no switch.
   onSwapMain?: (index: number) => Promise<void>
@@ -93,6 +94,8 @@ export function WorkOutState({
     updateLastAttempt,
     startWorkout,
     startRestTimer,
+    restPaused,
+    toggleRestPause,
     currentBlockIndex,
     totalBlocks,
     isLastBlock,
@@ -110,8 +113,10 @@ export function WorkOutState({
   } = workout
 
   // ⋯ menu on the block: leave it as homework (what's logged is kept, the
-  // rest goes to the Plan page's homework — utils/homework.ts) or skip it.
+  // rest goes to the Plan page's homework — utils/homework.ts) or skip it,
+  // plus the block's own items (useBlockMenuItems: Project's "Skip time").
   const [blockMenu, setBlockMenu] = useState(false)
+  const [menuItems, setMenuItems] = useState<BlockMenuItem[]>([])
 
   const [swapping, setSwapping] = useState(false)
   const nothingLogged = !attempts.some((a) => a.blockIndex === currentBlockIndex)
@@ -150,14 +155,65 @@ export function WorkOutState({
   }, [status])
   const [workoutElapsed, setWorkoutElapsed] = useState(0)
 
-  // Time-constraint countdown arms when the block signals it started (Start
-  // pressed), not on block entry. Reset whenever the block changes.
-  const [timerStartedAt, setTimerStartedAt] = useState<number | null>(null)
-  useEffect(() => { setTimerStartedAt(null) }, [currentBlockIndex])
-  const blockTimer = useMemo(
-    () => ({ start: () => setTimerStartedAt((t) => t ?? Date.now()) }),
-    [],
+  // The block's clock: the header's timer pill (utils/blockTimer.ts). It
+  // starts when the block says so (its Start), not on block entry, and it
+  // belongs to that block — moving to another block starts over.
+  type ClockRun = { index: number; at: number; total: number }
+  const runRef = useRef<ClockRun | null>(null)
+  const [run, setRunState] = useState<ClockRun | null>(null)
+  const setRun = useCallback((r: ClockRun | null) => { runRef.current = r; setRunState(r) }, [])
+  const blockClock = usePauseClock()
+  const { now: clockNow, toggle: clockToggle, reset: clockReset, paused: clockPaused, real: clockReal } = blockClock
+  const running = run && run.index === currentBlockIndex ? run : null
+  const limitSecs = Math.max(0, Math.round((currentBlock?.timeLimit ?? 0) * 60))
+  // start / stop / skip stay the same functions while the block is on
+  // screen (they read the run through runRef): a block may list them in an
+  // effect's deps (route exploration stops and starts the clock per part),
+  // and if they changed with every run that effect would restart the clock
+  // forever (stuck pill, 2026-12-08).
+  const startClock = useCallback((opts?: BlockStart) => {
+    if (runRef.current?.index === currentBlockIndex) return
+    clockReset()
+    setRun({ index: currentBlockIndex, at: opts?.at ?? Date.now(), total: Math.max(0, Math.round(opts?.total ?? limitSecs)) })
+  }, [currentBlockIndex, limitSecs, clockReset, setRun])
+  const stopClock = useCallback(() => {
+    if (runRef.current?.index === currentBlockIndex) setRun(null)
+  }, [currentBlockIndex, setRun])
+  // Forward = an earlier start; the pill, the block's own countdown and the
+  // 0:00 alert all read the run.
+  const skipClock = useCallback((seconds: number) => {
+    const r = runRef.current
+    if (r?.index === currentBlockIndex && seconds) setRun({ ...r, at: r.at - Math.round(seconds) * 1000 })
+  }, [currentBlockIndex, setRun])
+  const blockTimer = useMemo<BlockTimerApi>(() => ({
+    start: startClock,
+    stop: stopClock,
+    skip: skipClock,
+    toggle: clockToggle,
+    total: running?.total ?? limitSecs,
+    startedAt: running?.at ?? null,
+    paused: clockPaused,
+    now: clockNow,
+  }), [startClock, stopClock, skipClock, running, limitSecs, clockPaused, clockNow, clockToggle])
+  // Beeps at 0:00 and notifies when it runs out with the app in the
+  // background. Blocks never move on by themselves at 0:00 (Project shows
+  // its summary).
+  useBlockTimerAlert(
+    running && running.total > 0 ? clockReal(running.at + running.total * 1000) : null,
+    currentBlock?.blockName || "Block",
   )
+  const restPause = useMemo(() => ({ paused: restPaused, toggle: toggleRestPause }), [restPaused, toggleRestPause])
+
+  // The header's back button: the previous block, unless the block on screen
+  // says otherwise (one step back inside it, or none).
+  const backRef = useRef<HeaderBack>(undefined)
+  const [backMode, setBackMode] = useState<"default" | "custom" | "hidden">("default")
+  const setBack = useCallback((b: HeaderBack) => {
+    backRef.current = b
+    setBackMode(b === undefined ? "default" : b === null ? "hidden" : "custom")
+  }, [])
+  // How far through the block the athlete is, when the block says (S&C).
+  const [inBlock, setInBlock] = useState<number | null>(null)
 
   // Total time spans the real workout — workoutStartTime lives in the hook, so
   // it's the original start even after a resume (not the resume moment).
@@ -170,16 +226,20 @@ export function WorkOutState({
   // The session is saved the moment it completes (see WorkoutContext — kept on
   // the phone until it reaches the server), so the summary just closes itself after AUTO_CLOSE_SECS — doing what "Save
   // workout" used to — unless the athlete leaves first.
+  // Pausable like every timer: tapping "closing in" keeps the summary open.
   const [autoCloseIn, setAutoCloseIn] = useState(AUTO_CLOSE_SECS)
+  const autoCloseClock = usePauseClock()
   const sync = useSessionSyncState()
   const closeSummaryRef = useRef(() => {})
   closeSummaryRef.current = () => { onWorkoutEnd(); resetWorkout() }
+  const { now: autoCloseNow, reset: resetAutoClose } = autoCloseClock
   useEffect(() => {
     if (status !== "completed" || holdSummary) return
+    resetAutoClose()
     setAutoCloseIn(AUTO_CLOSE_SECS)
     const end = Date.now() + AUTO_CLOSE_SECS * 1000
     const id = setInterval(() => {
-      const r = Math.max(0, Math.ceil((end - Date.now()) / 1000))
+      const r = Math.max(0, Math.ceil((end - autoCloseNow()) / 1000))
       setAutoCloseIn(r)
       if (r <= 0) {
         clearInterval(id)
@@ -187,7 +247,7 @@ export function WorkOutState({
       }
     }, 250)
     return () => clearInterval(id)
-  }, [status, holdSummary])
+  }, [status, holdSummary, autoCloseNow, resetAutoClose])
 
   function handleStartWorkout() {
     onWorkoutStart()
@@ -208,6 +268,23 @@ export function WorkOutState({
       <Pressable style={styles.menuBackdrop} onPress={() => setBlockMenu(false)}>
         <Pressable style={[styles.menuSheet, { paddingBottom: insets.bottom + 16 }]} onPress={() => {}}>
           <Mono style={styles.menuTitle}>{currentBlock?.blockName || "This block"}</Mono>
+          {menuItems.map((it) => (
+            <Pressable
+              key={it.key}
+              style={({ pressed }) => [styles.menuItem, pressed && styles.pressed]}
+              onPress={() => { setBlockMenu(false); it.onPress() }}
+              accessibilityRole="button"
+              accessibilityLabel={`${it.label}. ${it.sub}`}
+            >
+              <View style={[styles.menuIcon, { borderColor: t.ghostBorder }]}>
+                <Ionicons name={it.icon} size={18} color={t.ink} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Body weight={800} size={16}>{it.label}</Body>
+                <Body muted size={13} style={{ marginTop: 2 }}>{it.sub}</Body>
+              </View>
+            </Pressable>
+          ))}
           {/* A task can't be left as homework: "Not today" keeps it for next session. */}
           {!taskBlock && <Pressable
             style={({ pressed }) => [styles.menuItem, pressed && styles.pressed]}
@@ -334,7 +411,7 @@ export function WorkOutState({
                 ? (ds === 0 ? `${dm}m` : `${dm}m ${ds}s`)
                 : `${ds}s`
               // Project bouldering: grade · attempts · sent + fall reasons under the row.
-              const projectAttempts = block.type === "project_bouldering" && !block.coached
+              const projectAttempts = block.type === "project_bouldering"
                 ? attempts.filter((a) => a.blockIndex === originalIndex)
                 : null
               const homework = homeworkBlocks.has(originalIndex)
@@ -361,7 +438,12 @@ export function WorkOutState({
                   </View>
                   {!!projectAttempts?.length && (
                     <View style={styles.summaryProject}>
-                      <ProjectSummaryCard attempts={projectAttempts} compact />
+                      {projectAttempts.some((a) => isCoachEvent(a.pe)) ? (
+                        // The coach: what to start with next time, the keys.
+                        <CoachSummaryCard summary={summarize(replay(projectAttempts.map((a) => a.pe)).log)} compact />
+                      ) : (
+                        <ProjectSummaryCard attempts={projectAttempts} compact />
+                      )}
                       {isTaskBlock(block) && (
                         <Mono color={t.mintText} style={{ marginTop: 6 }}>
                           {block.focusTask.closed ? "Task closed" : "Task stays for next session"}
@@ -389,85 +471,83 @@ export function WorkOutState({
               router.navigate("/")
             }}
           />
-          <Mono style={styles.summaryAutoClose}>
-            {sync.pending > 0 && sync.offline
-              ? "No connection — saved on this phone, it uploads once you're back online"
-              : "Workout saved"}{holdSummary ? "" : ` · closing in ${autoCloseIn}s`}
-          </Mono>
+          {holdSummary ? (
+            <Mono style={styles.summaryAutoClose}>
+              {sync.pending > 0 && sync.offline
+                ? "No connection — saved on this phone, it uploads once you're back online"
+                : "Workout saved"}
+            </Mono>
+          ) : (
+            <Pressable
+              onPress={autoCloseClock.toggle}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={autoCloseClock.paused ? "Resume closing" : "Keep the summary open"}
+            >
+              <Mono style={styles.summaryAutoClose}>
+                {sync.pending > 0 && sync.offline
+                  ? "No connection — saved on this phone, it uploads once you're back online"
+                  : "Workout saved"} · {autoCloseClock.paused
+                  ? `paused at ${autoCloseIn}s · tap to resume`
+                  : `closing in ${autoCloseIn}s · tap to pause`}
+              </Mono>
+            </Pressable>
+          )}
         </ScrollView>
         {sheet && <TaskSheet task={sheet.task} onClose={() => setSheet(null)} insets={insets} />}
       </SafeAreaView>
     )
   }
 
-  const coached = !!currentBlock?.coached
   return (
     <SafeAreaView style={styles.container} edges={["bottom"]}>
-      <View style={[styles.progressBar, { paddingTop: insets.top + 8 }]}>
-        <View style={styles.progressHeader}>
-          <Mono color={t.ink}>
-            Block {String(currentBlockIndex + 1).padStart(2, "0")}
-            <Text style={{ color: t.label }}> / {String(totalBlocks).padStart(2, "0")}</Text>
-          </Mono>
-          <View style={styles.progressActions}>
-            {(currentBlock?.timeLimit ?? 0) > 0 && !SELF_TIMED_BLOCKS.has(currentBlock?.type ?? "") && !isSprayBlock(currentBlock) && timerStartedAt !== null && (
-              <BlockCountdown key={currentBlockIndex} minutes={currentBlock.timeLimit ?? 0} label={currentBlock.blockName || "Block"} />
-            )}
-            <IconButton icon="ellipsis-horizontal" label="Block options" size={34} onPress={() => setBlockMenu(true)} />
-            {onMinimize && <IconButton icon="chevron-down" label="Minimize workout" size={34} onPress={onMinimize} />}
-            <IconButton
-              icon="close"
-              label="Exit workout"
-              size={34}
-              onPress={() => {
-                Alert.alert(
-                  "Exit workout",
-                  "Are you sure you want to cancel this workout?",
-                  [
-                    { text: "Keep going", style: "cancel" },
-                    {
-                      text: "Exit",
-                      style: "destructive",
-                      onPress: () => {
-                        onWorkoutEnd()
-                        resetWorkout()
-                      },
-                    },
-                  ]
-                )
-              }}
-            />
-          </View>
-        </View>
-        <ProgressBar progress={(currentBlockIndex + 1) / Math.max(1, totalBlocks)} />
-      </View>
-      {/* Coach is here / On my own and ⇄ main block — only before anything's logged on the block. */}
+      <WorkoutHeader
+        topInset={insets.top}
+        clock={running && running.total > 0
+          ? { total: running.total, startedAt: running.at, paused: clockPaused, now: clockNow, toggle: clockToggle }
+          : null}
+        onBack={backMode === "custom" ? () => backRef.current?.() : backMode === "default" && currentBlockIndex > 0 ? goToPreviousBlock : undefined}
+        onMenu={() => setBlockMenu(true)}
+        onMinimize={onMinimize}
+        onClose={() => {
+          Alert.alert(
+            "Exit workout",
+            "Are you sure you want to cancel this workout?",
+            [
+              { text: "Keep going", style: "cancel" },
+              {
+                text: "Exit",
+                style: "destructive",
+                onPress: () => {
+                  onWorkoutEnd()
+                  resetWorkout()
+                },
+              },
+            ]
+          )
+        }}
+        blocks={totalBlocks}
+        current={currentBlockIndex}
+        fraction={inBlock}
+        started={!!running || inBlock != null || !nothingLogged}
+      />
+      {/* ⇄ main block — only before anything's logged on the block. */}
       <View style={styles.blockSwitches}>
-        {onSetCoached && currentBlock && nothingLogged && !isSprayBlock(currentBlock) && !taskBlock && (
-          <Pressable
-            style={[styles.coachSwitch, coached && styles.coachSwitchOn]}
-            onPress={() => onSetCoached(currentBlockIndex, !coached)}
-            hitSlop={6}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: coached }}
-          >
-            <Ionicons name={coached ? "person" : "person-outline"} size={13} color={coached ? t.onMint : t.ink} />
-            <Text style={[styles.coachSwitchText, coached && { color: t.onMint }]}>
-              {coached ? "Coach is here · switch to on my own" : "Coach is here?"}
-            </Text>
-          </Pressable>
-        )}
         {mainSwap && (
-          <Pressable style={styles.coachSwitch} onPress={handleSwapMain} disabled={swapping} hitSlop={6}>
-            <Ionicons name="swap-horizontal" size={13} color={t.ink} />
-            <Text style={styles.coachSwitchText}>
+          <Pressable style={styles.switchPill} onPress={handleSwapMain} disabled={swapping} hitSlop={6}>
+            <Ionicons name="swap-horizontal" size={15} color={t.ink} />
+            <Text style={styles.switchPillText}>
               {swapping ? "Switching…" : `Switch to ${mainSwap.to.name}`}
             </Text>
           </Pressable>
         )}
       </View>
-      <BlockEntry key={`${currentBlockIndex}-${currentBlock?.blockName ?? ""}-${currentBlock?.coached ? "c" : "g"}`}>
+      <BlockEntry key={`${currentBlockIndex}-${currentBlock?.blockName ?? ""}`}>
         <BlockTimerContext.Provider value={blockTimer}>
+          <RestPauseContext.Provider value={restPause}>
+          <BlockProgressContext.Provider value={setInBlock}>
+          <HeaderBackContext.Provider value={setBack}>
+          <BlockMenuContext.Provider value={setMenuItems}>
           <LastBlockContext.Provider value={isLastBlock}>
             <BlockRenderer
               block={currentBlock}
@@ -486,6 +566,10 @@ export function WorkOutState({
               blockStartTime={blockStartTime}
             />
           </LastBlockContext.Provider>
+          </BlockMenuContext.Provider>
+          </HeaderBackContext.Provider>
+          </BlockProgressContext.Provider>
+          </RestPauseContext.Provider>
         </BlockTimerContext.Provider>
       </BlockEntry>
       {blockMenuNode}
@@ -496,43 +580,6 @@ export function WorkOutState({
 // How long the summary stays up before closing itself.
 const AUTO_CLOSE_SECS = 10
 
-// Blocks that render their own time display (countdown or work/rest) — the host
-// chip would duplicate it, so skip them.
-const SELF_TIMED_BLOCKS = new Set(["exploration_session", "route_exploration", "intervals", "free_session", "project_bouldering"])
-
-// Per-block countdown for blocks that carry a time constraint. Remounts per
-// block (keyed by index), turns red and reads "Time's up" at zero — it never
-// auto-advances, so the athlete decides when to move on. Beeps at zero, and
-// notifies when it runs out with the app in the background.
-function BlockCountdown({ minutes, label }: { minutes: number; label: string }) {
-  const C = useC()
-  const total = Math.max(0, Math.round(minutes * 60))
-  const [remaining, setRemaining] = useState(total)
-  const [end] = useState(() => Date.now() + total * 1000)
-  useBlockTimerAlert(total > 0 ? end : null, label)
-  useEffect(() => {
-    const id = setInterval(() => {
-      const r = Math.max(0, Math.ceil((end - Date.now()) / 1000))
-      setRemaining(r)
-      if (r <= 0) clearInterval(id)
-    }, 250)
-    return () => clearInterval(id)
-  }, [end])
-  const over = remaining <= 0
-  const m = Math.floor(remaining / 60)
-  const s = remaining % 60
-  // The standard timer ring (the 1 on 1 off look), small.
-  return (
-    <TimerRing
-      size={42}
-      fill={ringFill(total, remaining)}
-      color={timerColor(C, over ? "over" : "work")}
-      seconds={remaining}
-      text={`${m}:${String(s).padStart(2, "0")}`}
-    />
-  )
-}
-
 const makeStyles = (t: PaperTheme) => StyleSheet.create({
   container: { flex: 1 },
   centeredScreen: { alignItems: "center", padding: space.gutter },
@@ -541,22 +588,19 @@ const makeStyles = (t: PaperTheme) => StyleSheet.create({
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
     paddingHorizontal: space.gutter, paddingTop: 8, paddingBottom: 4,
   },
-  progressBar: { width: "100%", paddingHorizontal: space.gutter, marginBottom: 10, gap: 10 },
-  progressHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  progressActions: { flexDirection: "row", alignItems: "center", gap: 8 },
   countdownChip: {
     flexDirection: "row", alignItems: "center", gap: 5, height: 34,
     borderRadius: 17, paddingHorizontal: 11, borderWidth: 1.5, borderColor: t.mintDeep,
   },
   blockSwitches: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginHorizontal: space.gutter },
-  coachSwitch: {
-    flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 6,
-    marginTop: 4, marginBottom: 2, height: 32,
-    paddingHorizontal: 12, borderRadius: 16,
+  // Mock-up 2026-11-25: 36 pt pills, 14 pt text.
+  switchPill: {
+    flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 8,
+    marginTop: 4, marginBottom: 2, height: 36,
+    paddingHorizontal: 15, borderRadius: 18,
     borderWidth: 1.5, borderColor: t.ghostBorder,
   },
-  coachSwitchOn: { backgroundColor: t.mint, borderColor: t.mode === "dark" ? t.mint : t.ink },
-  coachSwitchText: { fontFamily: font.bold, fontSize: 12.5, color: t.ink },
+  switchPillText: { fontFamily: font.bold, fontSize: 14, color: t.ink },
   menuBackdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.5)" },
   menuSheet: {
     backgroundColor: t.paper, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card,

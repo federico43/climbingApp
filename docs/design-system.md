@@ -22,7 +22,7 @@ The look: a poster on paper, inspired by grainy, gradient-heavy illustration. Hu
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `paper` | `#ECE7DE` | `#0E0C12` (+ radial glow `#1A1622` at top) | screen background |
+| `paper` | `#F2F1F0` | `#0E0C12` (+ radial glow `#1A1622` at top) | screen background |
 | `ink` | `#121014` | `#F1ECE4` | text, outlines |
 | `mint` | `#8AD6A2` | `#8AD6A2` | primary buttons, trained state, active tab, "+" chips |
 | `mintDeep` | `#2F9E63` (as text on paper: `#2A7A4E`) | `#8AD6A2` | focus rings, "today" ring, progress fill, status text |
@@ -32,9 +32,9 @@ The look: a poster on paper, inspired by grainy, gradient-heavy illustration. Hu
 | `textMuted` | `#3D3644` | `#CFC7DA` | secondary body text |
 | `label` | `#4A3F55` | `#B9B0C6` | mono eyebrows / field labels |
 | `hairline` | `rgba(18,16,20,.12)` | `rgba(255,255,255,.10)` | dividers |
-| `card` | `rgba(247,244,238,.84)`, border `rgba(255,255,255,.75)` | `rgba(20,17,26,.72)`, border `rgba(255,255,255,.09)` | cards, backdrop blur 14 |
+| `card` | `rgba(250,250,252,.84)`, border `rgba(255,255,255,.75)` | `rgba(20,17,26,.72)`, border `rgba(255,255,255,.09)` | cards, backdrop blur 14 |
 | `iconCircle` | `#121014` | `#1D3527` | round icon backgrounds (icon itself mint) |
-| `tabBar` | `rgba(236,231,222,.94)` | `rgba(14,12,18,.92)` | frosted tab bar |
+| `tabBar` | `rgba(242,241,240,.94)` | `rgba(14,12,18,.92)` | frosted tab bar |
 
 **Melt colours:** mint `#5FD08A` / `#6FDC98`, electric blue `#2B3CFF` / `#3A46FF`, violet `#7A2BD8`. No red or orange in this system.
 
@@ -64,9 +64,10 @@ The look: a poster on paper, inspired by grainy, gradient-heavy illustration. Hu
 
 ## 4. Texture & gradient
 
-- **Grain:** greyscale fractal-noise tile (~220px). Light: multiply @ 9%. Dark: overlay @ 6% (halved after feedback, 2026-11-11). On top of everything, never intercepts touches.
+- **Grain:** greyscale fractal-noise tile (~220px). Light: multiply @ 4.5%. Dark: overlay @ 3% (halved 2026-11-11, halved again 2026-12-05). On Home it sits behind the cards. On top of everything, never intercepts touches.
 - **Melt:** two tall rounded pills (≈120×300, radius 60) in mint and blue, rotated ±8–12°, starting just under the headline, flowing into a wide pool (mint left, blue right, violet bottom). Blur 26–30px. Dark mode: opacity .85 so it glows.
 - Lower content sits on plain paper; don't repeat the melt further down.
+- **Home exception (2026-12-05):** the two Home slides use a full-height melt (`PaperScreen fullMelt`): mint on the left, blue and violet on the right, running to the bottom of the screen and fixed behind the scrolling content. Light paper is a neutral off-white (`#F2F1F0`), no longer khaki.
 
 ---
 
@@ -141,7 +142,7 @@ The look: a poster on paper, inspired by grainy, gradient-heavy illustration. Hu
 Greeting "Hi, {name}" + "+ Sequence" + settings → eyebrow "This week's focus" + headline (e.g. TECHNIQUE) → specs (week X of Y, dates, days left) → Homework card → Today's sequence card (blocks list) → Start workout CTA → "Your training plan" section → Timeline card (dates, progress, week pill, 6-week grid, legend) → tab bar.
 
 ### Reference: New workout screen
-Nav bar → headline name input → settings card (Based on dropdown, Homework, Coached) → "Blocks · N" section → block cards (first open, rest collapsed) → sticky "+ Add block".
+Nav bar → headline name input → settings card (Based on dropdown, Homework) → "Blocks · N" section → block cards (first open, rest collapsed) → sticky "+ Add block".
 
 ---
 
@@ -164,10 +165,10 @@ Same layout, tokens swapped per the table. Mint never changes, and text on mint 
 ```ts
 export const theme = {
   light: {
-    paper: '#ECE7DE', ink: '#121014', mint: '#8AD6A2', mintDeep: '#2F9E63', mintText: '#2A7A4E',
+    paper: '#F2F1F0', ink: '#121014', mint: '#8AD6A2', mintDeep: '#2F9E63', mintText: '#2A7A4E',
     onMint: '#121014', pink: '#C93D72', blockBlue: '#4B6BFF', textMuted: '#3D3644', label: '#4A3F55',
-    hairline: 'rgba(18,16,20,0.12)', card: 'rgba(247,244,238,0.84)', cardBorder: 'rgba(255,255,255,0.75)',
-    iconCircle: '#121014', tabBar: 'rgba(236,231,222,0.94)', grainOpacity: 0.09,
+    hairline: 'rgba(18,16,20,0.12)', card: 'rgba(250,250,252,0.84)', cardBorder: 'rgba(255,255,255,0.75)',
+    iconCircle: '#121014', tabBar: 'rgba(242,241,240,0.94)', grainOpacity: 0.09,
   },
   dark: {
     paper: '#0E0C12', ink: '#F1ECE4', mint: '#8AD6A2', mintDeep: '#8AD6A2', mintText: '#8AD6A2',
@@ -221,7 +222,7 @@ Since 2026-11-13 the whole app runs inside one `<PaperScope>` (app/_layout.tsx),
 - Coach tab: outlined icon tools, "Your athletes · N" + COACH poster. The athlete detail, its timeline and the block review follow the theme (no more forced dark).
 - Always dark (`PaperDark`): the class calendar (calTheme) and the media screens: video player, coach feedback recorder, feedback viewer, spray wall photo editor.
 - Tab bar and the minimised workout bar follow the theme on every screen except the class calendar.
-- **No red or yellow anywhere** (2026-11-22, Federico): inside the scope the old `C.red` reads as ink and `C.yellow` as the muted label colour (big yellow numbers as ink). Old red/yellow fills (time's up, fell, stop) become the neutral alert chip `C.alertFill` (#CFC7DA, ink outline, dark text). Homework counts are pink: filled = overdue, outline = pending. Only exception: the spray wall's own hold colours (start / finish).
+- **No red or yellow anywhere** (2026-11-22, Federico): inside the scope the old `C.red` reads as ink and `C.yellow` as the muted label colour (big yellow numbers as ink). Old red/yellow fills (time's up, fell, stop) become the neutral alert chip `C.alertFill` (#CFC7DA, ink outline, dark text). Homework counts are pink: filled = overdue, outline = pending. Only exceptions: the spray wall's own hold colours (start / finish) and route colour chips (the gym's boulder colours on a running screen's notes, e.g. Blue · Green · Yellow · Red).
 - The melt sits behind the headline only; on list screens it is clipped to the header so lists sit on plain paper.
 
 
@@ -234,18 +235,30 @@ Built from the design chat's "Coach desk · Athlete page" and "Workout builder" 
 - **Training plan** is an inverted card (ink on light paper, light on dark: the opposite scope inside; its sheets go back to the app theme with `PaperAppTheme`): mint mono title, week + dates, S&C / mobility chips, big "Workouts done / built / this week" numbers with bars. **Next workout** is its own card outlined 2px in ink: mono category, the block on its own line, the exercises under it, a ⇄ Swap pill per row, the note "Swap only changes this workout…", Edit details + Create workout N.
 - **Wide layout** (≥900): no COACH poster; the roster has its own "Athletes · N active" head and is grouped "Pending homework first" / "Everyone else"; the coach tools sit in the athlete header's top row. Phone keeps the COACH poster on the roster screen.
 - Cards: frosted, radius 28, mono ink title; buttons are pills (mint = the action, ink outline = the rest).
-- **Builder** (`components/AthleteWorkoutBuilder.tsx`): a full page on paper. Top row "‹ Back to {athlete}", Copy to athletes and Save to library (ghost, wide; under ⋯ on a phone), and a mint "Send to {athlete}" ("Save" when editing or in the library). The name is the headline input with the melt, mono eyebrow and chips (plan slot, blocks, flash, coached, homework due). Each block card gets a footer: Coached switch and a pink "Move to homework" / "In homework · undo"; a homework block is outlined in pink. Under the blocks: the homework deadline stepper and "Move the whole workout to homework".
+- **Builder** (`components/AthleteWorkoutBuilder.tsx`): a full page on paper. Top row "‹ Back to {athlete}", Copy to athletes and Save to library (ghost, wide; under ⋯ on a phone), and a mint "Send to {athlete}" ("Save" when editing or in the library). The name is the headline input with the melt, mono eyebrow and chips (plan slot, blocks, flash, homework due). Each block card gets a footer: a pink "Move to homework" / "In homework · undo"; a homework block is outlined in pink. Under the blocks: the homework deadline stepper and "Move the whole workout to homework".
 - Not built from the mock-ups (no data or would cost reads): the 14-day readiness chart (the athlete card keeps today's check-in), the left nav rail (the app's tab bar does that), per-block minutes and the workout's total time.
+
+### New-feature intros (Federico, 2026-11-28 and 2026-12-08)
+
+- Slides in this order: there's a new feature → its name → why → how to use it.
+- They show in the **workout preview, before starting** (a "New in this workout · <feature> · see how it works" row above Start, and the slides first when Start is tapped), never as a screen that appears a second after the workout's first block. `components/FeatureIntros.tsx`: add a `FeatureIntro` to `FEATURE_INTROS`. Seen once per phone (`feature-intro-seen:<key>`), athletes only.
 
 ### Block intro and phone builder (Federico's mock-ups, 2026-11-25)
 
-- **Block intro** (`components/BlockIntro.tsx`, the "idle" screen before a block starts): under the workout's header (Block 01 / 03, ⋯, minimise, close, progress, "Coach is here?"), the block name as a poster up to 82pt, the melt filling the screen from half way down the poster to the bottom, the block's extras (notes card, task, boulder list…) scrolling in between, then a mono meta line ("4 MIN · 6 ROUNDS · NOSE IN · MOUTH OUT") and the **Start bar**. A coach note of one short line (≤ 48 characters) joins the meta line (`utils/blockIntro.ts`); a longer one keeps its notes card.
-- **Start bar** (`StartBar` in `components/paper/Buttons.tsx`): 64pt pill filled in ink (light paper in dark mode), the label with a mono line under it, a mint circle with the icon on the right. Also used for the builder's "Add block" and the block sheet's "Done".
-- **Phone builder · spine** (`components/coach/BuilderSpine.tsx`, iPhone width only; iPad keeps the card grid): the blocks hang off a vertical line of numbered nodes (ink filled; homework = pink ring). Each card: adaptation dot + mono "TYPE · N MIN" (estimated from the block's settings, `utils/builderSpine.ts`), the name, the note's first line, and a Coached (mint tint) or "Homework · due …" (pink) chip. Tap = open the block; long-press = reorder. The suggested warm-up hangs off a "+" node above them. Header chips add the total minutes and the flash grade with its colour dot; "The workout" rule shows the total minutes on the right.
-- **Block sheet** (mock-up "Expanded"): "Block 02 of 03" + Rename, the name as a poster with the melt, a "Trains ● Mental" pill (the adaptation), the block's settings in a card, a Coached / Own / Homework segmented pill (homework = pink), "Note for {athlete}" with Edit, Delete block, and the Done bar. An S&C block's "Add exercise" closes the sheet so the exercise library shows.
+- **Block intro** (`components/BlockIntro.tsx`, the "idle" screen before a block starts): under the workout's header (see Workout header), the block name as a poster up to 82pt, the melt filling the screen from half way down the poster to the bottom, the block's extras (notes card, task, boulder list…) scrolling in between, then a mono meta line ("4 MIN · 6 ROUNDS · NOSE IN · MOUTH OUT") and the **Start bar**. A coach note of one short line (≤ 48 characters) joins the meta line (`utils/blockIntro.ts`); a longer one keeps its notes card.
+- **Start bar** (`StartBar` in `components/paper/Buttons.tsx`): 64pt pill filled in ink (light paper in dark mode), the label with a mono line under it, a mint circle with the icon on the right. Also used for the builder's "Add block", the block sheet's "Done" and to end a running part (with the mint offset, see Running screen).
+- **Phone builder · spine** (`components/coach/BuilderSpine.tsx`, iPhone width only; iPad keeps the card grid): the blocks hang off a vertical line of numbered nodes (ink filled; homework = pink ring). Each card: adaptation dot + mono "TYPE · N MIN" (estimated from the block's settings, `utils/builderSpine.ts`), the name, the note's first line, and a "Homework · due …" (pink) chip. Tap = open the block; long-press = reorder. The suggested warm-up hangs off a "+" node above them. Header chips add the total minutes and the flash grade with its colour dot; "The workout" rule shows the total minutes on the right.
+- **Workout header** (Federico's Project bouldering design 2026-12-08, for **every** block; `components/WorkoutHeader.tsx`): the block's clock as a wide **timer pill** on the left (a bar fills behind the time; tap = pause; beeps at 0:00), then 44pt round buttons: **Back**, ⋯, minimise, close; under them a **thin line with one segment per block**, the current one filling as the block runs. No "Block 02 / 03" label. An untimed block (or one not started) has no pill and the buttons sit on the right. Back goes one step back inside the block, else to the previous block: a block registers its step with `useHeaderBack(fn)` (`null` hides it), and `TopBar`, `BlockIntro` and `ActiveScreen` draw no back button of their own. Then the main-block switch pill at 36pt with 14pt text.
+- **Running screen** (`components/ActiveScreen.tsx`, Federico's mock-up 2026-11-25, the warm-up at 1:22): under the workout's header, a title row (the block's name in 22pt condensed, a mono meta such as "8:00 TOTAL" on the right; Back is the header's), the instruction card, the timer dial as big as the room left allows (`fitDialSize`), and the Start bar with the mint offset that ends the part ("Done", "I'm warm"), with "NEXT · …" on its mono line. Long notes scroll inside the top 30% of the screen. Content such as the spray wall viewer (or the breathing circle, with no dial) takes the room instead and the dial drops to 150. Used by free session and route exploration's warm-up, breathing and part 2.
+- **Instruction card on running screens** (`BlockNotes` with `compact`): every step at once in a frosted card (radius 22), numbered 1, 2… in 22pt ink circles (a single step has no number), 15pt body text, key phrases (numbers, *starred* text) in bold green. Colour chips can sit under a step (`chips`, by step index): a pill with a dot and the name; a struck chip (dashed, crossed out) is a colour to leave alone. This is the card's look only; which kind of instruction goes where is still being decided.
+- **Block sheet** (mock-up "Expanded"): "Block 02 of 03" + Rename, the name as a poster with the melt, a "Trains ● Mental" pill (the adaptation), the block's settings in a card, an Own / Homework segmented pill (homework = pink), "Note for {athlete}" with Edit, Delete block, and the Done bar. An S&C block's "Add exercise" closes the sheet so the exercise library shows.
 
 ### Timers (Federico, 2026-11-25)
 
 Every timer uses one look: the 1 on 1 off ring, `TimerRing` in `components/IntervalVisuals.tsx`. The ring fills as time passes (`ringFill(total, left)`); its colour comes from the phase (`timerColor`): work / hang / a block's own clock = mint, rest = muted, get ready = label grey, paused or time's up = ink. No red when time runs low.
-- Big (≥ 120 px): phase on top, the clock, "Then: …" under it. Used for free session, route exploration part 2, the 4x4 / S&C round / warm-up rests, 7/3s, the S&C timed hold, intervals and jump rope cardio.
-- Small (42–92 px, clock only): a block's time limit in a top bar (the workout's chip, exploration session, route exploration part 1, project bouldering, spray), and the rests beside a title (project, spray, sequence).
+- **Big (≥ 120 pt): the dial** (Federico's mock-up 2026-11-25; geometry in `utils/timerDial.ts`). The ring (14pt stroke at 260, scaling with the ring; mint arc on a faint track) inside 60 clock ticks, every 5th longer: the ticks the arc has reached are ink, the rest faded. Inside the face: the phase as a small mono caption ("WARM-UP · LEFT", "REST", "PAUSED"), the clock in poster digits ("1:22", 104pt at 260, smaller when a longer clock wouldn't fit) and a round ink button with a mint pause icon under it. "Then: …" sits under the dial. Used for free session, route exploration part 2, the 4x4 / S&C round / warm-up rests, 7/3s (rests and get ready), the S&C timed hold, intervals and jump rope cardio.
+- **A block's time limit is the header's timer pill** (2026-12-08), not a ring: exploration session, every route exploration part, spray wall, free session with a limit, project bouldering, sequence, warm-up, 4x4. The block starts it (`useBlockTimer().start({ total })`, or `{ at }` to resume) and reads it with `useBlockSecondsLeft()`. Phase timers (rests, intervals work and rest, S&C holds) keep their rings.
+- Small (42–92 px, clock only): the rests beside a title (project, spray, sequence).
+- Logging screens (route exploration part 1, exploration session) used `TimerBar` from 2026-11-25; since 2026-12-08 their clock is the header's timer pill too.
+- **Every timer must be pausable** (Federico, 2026-11-25). No exceptions: block time limits, rests, get-ready countdowns, holds, top-bar chips and the summary's "closing in". Pass `paused` and `onTogglePause` to `TimerRing`: tapping the ring pauses / resumes. Paused = ink ring (big: the caption reads "Paused" and the button shows play; small: a play badge in the corner). The dial's button is the pause button and the whole dial is tappable, so a big ring gets no second Pause button beside it. Paused timers send no background notification and don't beep.
+- Code: count against `usePauseClock()` (`hooks/usePauseClock.ts`, logic in `utils/pauseClock.ts`) instead of `Date.now()`, and pass `clock.real(endsAt)` to the alert hooks. The workout's shared rest (`startRestTimer`) pauses through `useRestPause()` (`utils/blockTimer.ts`).

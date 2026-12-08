@@ -13,6 +13,7 @@ Athletes need to spend a few minutes every session on one thing they haven't fig
 3. **Keep or close.** At the end of the block the athlete picks **Keep it** (back next session) or **Close it**. If they sent it, Close is preselected. A task carries over until the athlete closes it.
 4. **Not today.** "Not today" in the block's ⋯ menu skips the block for this session only, and the task stays. (No link on the block's intro, Federico 2026-11-22.)
 5. **Edit any time.** The "Next session" card (summary, Plan page, Home) lists the open tasks, each with a pencil (opens a short sheet: text, tries or time limit) and a bin that removes it. "Add a task" opens the same sheet empty. There is no separate edit mode. A changed task keeps its id, so a workout already running it still closes the right one. Dev builds show a "Dev · show the intro in the next workout" link on the card to test the intro again.
+6. **The coach edits them too** (Federico 2026-12-08): "Next session tasks" on the athlete's page (Overview, under Homework), same rows and sheet, saved on the athlete's `users.nextTasks`. A save reads the row first and makes the change again on a copy the other side changed meanwhile (`rebaseTasks`), so neither edit is lost. Home passes its fresh user row to the list (`takeServerTasks`), so the athlete sees the coach's change with no extra read.
 
 ## The intro
 
@@ -26,7 +27,7 @@ Federico 2026-11-22: the intro comes the first time the athlete meets a task, in
 - **Record:** the task block is saved with the session like any project block (tries, sends, fall reasons), with the task on the block (`focusTask`), including whether it was closed. The coach sees it in the athlete's session history.
 - **Close happens when the workout is saved.** A closed task leaves the list only when the workout completes. A cancelled workout changes nothing.
 - **Not called "homework"**, which already means the coach's homework workouts.
-- Task blocks (and the intro block) have no "Coach is here?" switch, no main-block switch, no "Leave as homework" and no video-review prompt. Project time stats leave them out (a tries-mode block has no time limit to count).
+- Task blocks (and the intro block) have no main-block switch, no "Leave as homework" and no video-review prompt. Project time stats leave them out (a tries-mode block has no time limit to count).
 
 ## Storage
 

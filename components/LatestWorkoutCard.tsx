@@ -1,4 +1,5 @@
 import { Card, CardTitle, ListRow, MintButton, Mono, PrimaryCTA, usePaper } from "@/components/paper"
+import { NewFeatureRow } from "@/components/FeatureIntros"
 import { useAuth } from "@/components/auth-context"
 import { isTaskBlock, isTaskSlot, tasksAllowedFor, withTaskBlocks } from "@/utils/sessionTasks"
 import { useSessionTasks } from "@/contexts/SessionTasksContext"
@@ -33,7 +34,7 @@ function blockTitle(b: Block): string {
 }
 
 // "Workout 5 of 12 · Power endurance" for a workout built from a plan.
-function planTag(p: ProtocolRow): string | null {
+export function planTag(p: ProtocolRow): string | null {
   if (!p.planId || !p.planIndex) return null
   // No climbing block (a conditioning plan's): the name already says it.
   if (!hasBuiltMainBlock(p.blocks)) return `Workout ${p.planIndex} of ${PLAN_WORKOUTS}`
@@ -95,6 +96,9 @@ export function LatestWorkoutCard({
             <MintButton label="Start" icon="play" compact onPress={() => startWorkout(workoutCtx, scPart)} />
           </View>
         )}
+
+        {/* A new feature in this workout (or its S&C part): its slides from here, before Start. */}
+        <NewFeatureRow blocks={scPart ? [...blocks, ...parseBlocks(scPart)] : blocks} show={role === "athlete"} />
       </Card>
 
       {!fill && <PrimaryCTA label="Start workout" onPress={() => startWorkout(workoutCtx, workout)} />}

@@ -7,7 +7,7 @@ import { ConsumeAuth } from "@/components/auth-context"
 import type { Attempt } from "@/hooks/WorkoutHook"
 import { getSessions, getUsers } from "@/services/BoulderGraphService"
 import { findBlockRuns } from "@/utils/blockHistory"
-import { useBlockTimer } from "@/utils/blockTimer"
+import { useBlockTimer, useRestPause } from "@/utils/blockTimer"
 import { colourIndex, colourLabel } from "@/utils/boulderColours"
 import {
   attemptGrades, authoredGrades, fitGrades, liveStepDown, pendingStepDowns, suggestNextFourByFour,
@@ -94,10 +94,13 @@ export function FourByFourBlock({
   const [stepNotice, setStepNotice] = useState<string | null>(null)
   // True once the athlete chose to pick one colour themselves.
   const [pickOwn, setPickOwn] = useState(false)
+  // The set screen's colour picker is open (change colours mid-session).
+  const [editColours, setEditColours] = useState(false)
   // True once the athlete chose to pick each boulder's colour separately.
   const [perBoulder, setPerBoulder] = useState(false)
   const [tops, setTops] = useState<number>(bouldersPerSet)
   const blockTimer = useBlockTimer()
+  const rest = useRestPause()
   const { User } = ConsumeAuth()
   const [showIntro, setShowIntro] = useState(false)
   useEffect(() => {
@@ -221,27 +224,7 @@ export function FourByFourBlock({
           <>
             {/* The athlete picks each boulder's colour separately. */}
             <Text style={styles.sectionLabel}>Colour of each boulder</Text>
-            <View style={styles.boulderList}>
-              {Array.from({ length: bouldersPerSet }).map((_, i) => (
-                <View key={i} style={[styles.slotRow, i > 0 && styles.boulderRowSep]}>
-                  <Text style={styles.boulderName}>Boulder {i + 1}</Text>
-                  <View style={styles.slotDots}>
-                    {BoulderLevelOptions.map((g) => {
-                      const sel = grades[i] === g.value
-                      return (
-                        <Pressable
-                          key={g.value}
-                          onPress={() => setSlot(i, g.value)}
-                          hitSlop={4}
-                          accessibilityLabel={`Boulder ${i + 1}: ${g.label}`}
-                          style={[styles.slotDot, { backgroundColor: g.color }, sel && styles.slotDotSel]}
-                        />
-                      )
-                    })}
-                  </View>
-                </View>
-              ))}
-            </View>
+            <SlotPicker count={bouldersPerSet} grades={grades} onPick={setSlot} />
             <Pressable onPress={chooseOneForAll} hitSlop={8}>
               <Text style={styles.suggestionDecline}>Same colour for every boulder</Text>
             </Pressable>
@@ -289,7 +272,12 @@ export function FourByFourBlock({
           {ready && (
             <>
               <Text style={styles.sectionLabel}>Climb these {bouldersPerSet}, back to back</Text>
-              <BoulderList grades={grades} />
+              {editColours
+                ? <SlotPicker count={bouldersPerSet} grades={grades} onPick={setSlot} />
+                : <BoulderList grades={grades} />}
+              <Pressable onPress={() => setEditColours((v) => !v)} hitSlop={8}>
+                <Text style={styles.suggestionDecline}>{editColours ? "Done" : "Change colours"}</Text>
+              </Pressable>
             </>
           )}
           {!!stepNotice && <Text style={styles.stepNotice}>{stepNotice}</Text>}
@@ -327,7 +315,7 @@ export function FourByFourBlock({
         </View>
 
         <View style={styles.restCircle}>
-          <TimerRing size={230} fill={fill} color={timerColor(C, t > 0 ? "rest" : "over")} title="Rest" seconds={t} text={display} />
+          <TimerRing size={230} fill={fill} color={timerColor(C, t > 0 ? "rest" : "over")} title="Rest" seconds={t} text={display} paused={rest.paused} onTogglePause={t > 0 ? rest.toggle : undefined} />
         </View>
 
         <View style={styles.restFooter}>
@@ -381,6 +369,35 @@ function BoulderList({ grades }: { grades: string[] }) {
           </View>
         )
       })}
+    </View>
+  )
+}
+
+// One row per boulder with the colour dots to pick from (the same picker on
+// the preview and, to change colours mid-session, on the set screen).
+function SlotPicker({ count, grades, onPick }: { count: number; grades: string[]; onPick: (slot: number, value: string) => void }) {
+  const styles = useSheet(sheet)
+  return (
+    <View style={styles.boulderList}>
+      {Array.from({ length: count }).map((_, i) => (
+        <View key={i} style={[styles.slotRow, i > 0 && styles.boulderRowSep]}>
+          <Text style={styles.boulderName}>Boulder {i + 1}</Text>
+          <View style={styles.slotDots}>
+            {BoulderLevelOptions.map((g) => {
+              const sel = grades[i] === g.value
+              return (
+                <Pressable
+                  key={g.value}
+                  onPress={() => onPick(i, g.value)}
+                  hitSlop={4}
+                  accessibilityLabel={`Boulder ${i + 1}: ${g.label}`}
+                  style={[styles.slotDot, { backgroundColor: g.color }, sel && styles.slotDotSel]}
+                />
+              )
+            })}
+          </View>
+        </View>
+      ))}
     </View>
   )
 }

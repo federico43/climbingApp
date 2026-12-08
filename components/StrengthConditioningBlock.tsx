@@ -6,7 +6,10 @@ import { amountLabel, ExerciseUnit, isTimedExercise } from "@/utils/exerciseUnit
 import { useBlockTimer } from "@/utils/blockTimer"
 import { loadWeightUnit, saveWeightUnit, WeightUnit } from "@/utils/weightUnit"
 import { getSessions, getUsers, setBandCombos, setEdgeLiftMax, setHangMax, setPullupTest, type ExerciseRow as LibraryExercise, type SessionRow } from "@/services/BoulderGraphService"
-import { currentMax, EDGE_WARMUP, needsWarmup, warmupRamp, type WarmupSet } from "@/utils/edgeWarmup"
+import { currentMax, EDGE_WARMUP, isEdgeLift, needsWarmup, warmupRamp, type WarmupSet } from "@/utils/edgeWarmup"
+import { forceLabel, ScaleCard, ScaleHold, ScaleHoldDone, type ScaleHoldResult } from "@/components/scale/ScaleViews"
+import { scaleSupported, useScaleEnabled, useScaleSession } from "@/services/scale"
+import { bestTry, roundForce, type MaxTry } from "@/utils/scale/hold"
 import { loadCachedEdgeMax, saveCachedEdgeMax } from "@/utils/edgeMaxCache"
 import {
   bestHeld, biggerEdge, HANG_TEST_JUMP, hangEdgeOf, hangLoadLabel, hangMaxFor, hangTriesSummary, hangWarmupRamp, isMaxHang, MAX_HANGS,
@@ -35,6 +38,7 @@ import { MOVEMENT_TYPE_LABEL, MOVEMENT_TYPES, type MovementType } from "@/utils/
 import { planPickFor, swapCandidates, swappedExercise, type PatternPicks, type SwapReason, type SwapScope } from "@/utils/scSwap"
 import { useWorkoutLink } from "@/contexts/WorkoutContext"
 import { useRestNotification } from "@/hooks/useRestNotification"
+import { usePauseClock } from "@/hooks/usePauseClock"
 import { useAuth } from "@/components/auth-context"
 import { planForWorkout, swapExerciseInPlan } from "@/services/planSwap"
 import { Audio } from "expo-av"
@@ -272,6 +276,13 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
   // read it, e.g. offline), read on mount — max force Edge Lifts start on
   // it, after a warm-up built from it (utils/edgeWarmup.ts).
   const [edgeMax, setEdgeMax] = useState<number | null | undefined>(undefined)
+  // Edge Lifts on the portable scale (services/scale.ts): the athlete's
+  // choice is on the device; while it's on, the scale is looked for for the
+  // whole block, so it's found by the time Edge Lifts come up.
+  const scaleOffered = scaleSupported()
+  const scaleOn = useScaleEnabled()
+  const hasEdgeLift = block.exercises.some((ex) => ex.type !== "7/3s" && isEdgeLift(ex))
+  useScaleSession(scaleOffered && scaleOn && hasEdgeLift && phase !== "review")
   // Band-assisted exercises (utils/bands.ts): the athlete's band per focus
   // (users.bandCombos, device copy offline), each exercise's planned band
   // for round 1 (ladder index, -1 = no band yet → guided test), and the
@@ -381,7 +392,9 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
   const restTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const restEndTimeRef = useRef<number | null>(null)
   const [restEndsAt, setRestEndsAt] = useState<number | null>(null)
-  useRestNotification(restEndsAt)
+  // Pausable like every timer: the rest reads `restClock.now()`.
+  const restClock = usePauseClock()
+  useRestNotification(restClock.real(restEndsAt))
 
   useEffect(() => {
     return () => {
@@ -500,13 +513,14 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
 
   function startRestTimer(duration: number, onDone: () => void) {
     if (restTimerRef.current !== null) clearInterval(restTimerRef.current)
+    restClock.reset()
     const end = Date.now() + duration * 1000
     restEndTimeRef.current = end
     setRestTimeRemaining(duration)
     setRestEndsAt(duration > 0 ? end : null)
 
     restTimerRef.current = setInterval(() => {
-      const remaining = Math.ceil((restEndTimeRef.current! - Date.now()) / 1000)
+      const remaining = Math.ceil((restEndTimeRef.current! - restClock.now()) / 1000)
       if (remaining <= 0) {
         clearInterval(restTimerRef.current!)
         restTimerRef.current = null
@@ -730,6 +744,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     const skipRest = () => {
       if (restTimerRef.current !== null) clearInterval(restTimerRef.current)
       setRestEndsAt(null)
+      restClock.reset()
       setCurrentRound((r) => r + 1)
       setCurrentExerciseIndex(0)
       setPhase("circuit")
@@ -756,6 +771,8 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
                   title="Rest"
                   seconds={t}
                   text={t > 0 ? `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}` : "go!"}
+                  paused={restClock.paused}
+                  onTogglePause={t > 0 ? restClock.toggle : undefined}
                 />
               )
             })()}
@@ -845,6 +862,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
           <MaxTestUI
             key={roundKey}
             exercise={exercise}
+            scaleOffered={scaleOffered && isEdgeLift(exercise)}
             userId={User?.$id}
             currentMaxKg={edgeMax}
             weightUnit={weightUnit}
@@ -894,6 +912,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
               : undefined}
             noMax={currentRound === 0 && !swapped && ((edgeMax === null && needsWarmup(exercise)) || hangMaxOf(exercise) === null)}
             grip={isMaxHang(exercise) ? hangEdgeOf(exercise) : undefined}
+            scaleOffered={scaleOffered && isEdgeLift(exercise)}
             showSwitchCard={!switchCardSeen}
             onSwitchCardShown={() => setSwitchCardSeen(true)}
             onDone={(log) => handleExerciseDone(log)}
@@ -1438,6 +1457,8 @@ function TimedAmountControl({ target, onChange, fixed }: { target: number; onCha
   const beepRef = useRef<Audio.Sound | null>(null)   // go / done cue
   const tickRef = useRef<Audio.Sound | null>(null)   // last-3s ticks
   const lastSecRef = useRef(-1)
+  // Pausable like every timer (get ready and the hold).
+  const clock = usePauseClock()
 
   useEffect(() => {
     Audio.setAudioModeAsync({ playsInSilentModeIOS: true })
@@ -1462,12 +1483,13 @@ function TimedAmountControl({ target, onChange, fixed }: { target: number; onCha
   function clearTick() { if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null } }
 
   function startPrepare() {
+    clock.reset()
     setPhase("prepare")
     setPrep(TIMED_PREP_SECS)
     lastSecRef.current = -1
     const end = Date.now() + TIMED_PREP_SECS * 1000
     intervalRef.current = setInterval(() => {
-      const r = Math.ceil((end - Date.now()) / 1000)
+      const r = Math.ceil((end - clock.now()) / 1000)
       if (r !== lastSecRef.current) { lastSecRef.current = r; if (r >= 1 && r <= 3) play(tickRef) }
       if (r <= 0) { clearTick(); play(beepRef); beginRun() } else setPrep(r)
     }, 100)
@@ -1476,17 +1498,17 @@ function TimedAmountControl({ target, onChange, fixed }: { target: number; onCha
     setPhase("running")
     setRemaining(dur)
     lastSecRef.current = -1
-    const end = Date.now() + dur * 1000
+    const end = clock.now() + dur * 1000
     intervalRef.current = setInterval(() => {
-      const r = Math.max(0, Math.ceil((end - Date.now()) / 1000))
+      const r = Math.max(0, Math.ceil((end - clock.now()) / 1000))
       if (r !== lastSecRef.current) { lastSecRef.current = r; if (r >= 1 && r <= 3) play(tickRef) }
       setRemaining(r)
       if (r <= 0) { clearTick(); play(beepRef); finish(dur) }
     }, 100)
   }
   function finish(secs: number) { setCompleted(secs); setPhase("done"); onChange(secs) }
-  function stopEarly() { clearTick(); finish(dur - remaining) }
-  function reset() { clearTick(); setPhase("idle"); setRemaining(dur) }
+  function stopEarly() { clearTick(); clock.reset(); finish(dur - remaining) }
+  function reset() { clearTick(); clock.reset(); setPhase("idle"); setRemaining(dur) }
 
   if (phase === "idle") {
     return (
@@ -1514,7 +1536,7 @@ function TimedAmountControl({ target, onChange, fixed }: { target: number; onCha
   if (phase === "prepare") {
     return (
       <View style={styles.timedActive}>
-        <TimerRing size={190} fill={ringFill(TIMED_PREP_SECS, prep)} color={timerColor(C, "prepare")} title="Get ready" seconds={prep} />
+        <TimerRing size={190} fill={ringFill(TIMED_PREP_SECS, prep)} color={timerColor(C, "prepare")} title="Get ready" seconds={prep} paused={clock.paused} onTogglePause={clock.toggle} />
       </View>
     )
   }
@@ -1522,7 +1544,7 @@ function TimedAmountControl({ target, onChange, fixed }: { target: number; onCha
   if (phase === "running") {
     return (
       <View style={styles.timedActive}>
-        <TimerRing size={190} fill={ringFill(dur, remaining)} color={timerColor(C, "work")} title="Hold" seconds={remaining} glow />
+        <TimerRing size={190} fill={ringFill(dur, remaining)} color={timerColor(C, "work")} title="Hold" seconds={remaining} glow paused={clock.paused} onTogglePause={clock.toggle} />
         <Pressable style={[styles.holdTimerBtn, styles.holdTimerBtnStop, styles.timedStopBtn]} onPress={stopEarly}>
           <Text style={[styles.holdTimerBtnText, { color: C.onAccent }]}>Stop</Text>
         </Pressable>
@@ -2272,6 +2294,7 @@ interface LoggedExerciseUIProps {
   warmup?: WarmupSet[]     // Edge Lifts, round 1: the warm-up holds before it
   noMax?: boolean          // Edge Lifts / Max Hangs, round 1, and the athlete has no max yet
   grip?: string            // Max Hangs: the edge size it's done on
+  scaleOffered?: boolean   // Edge Lifts on a build with Bluetooth: the portable scale can be used
   showSwitchCard: boolean  // timed both-sides: first switch of the block only
   onSwitchCardShown: () => void
   onDone: (log: Omit<ExerciseLog, "round">) => void
@@ -2279,7 +2302,7 @@ interface LoggedExerciseUIProps {
 
 function LoggedExerciseUI({
   exercise, levelChain, weightUnit, onWeightUnitChange, initialWeight, initialLevel, initialBand, suggestedBand, onBandFound, pullupTest, needsPullupTest, pullupRetest, onPullupTestDone, suggestionNote, suggestionDetail,
-  roundDrop, onPickEasier, onChangeExercise, swapNote, onUndoSwap, setting, initialHardest, startOnBrief, warmup, noMax, grip, showSwitchCard, onSwitchCardShown, onDone,
+  roundDrop, onPickEasier, onChangeExercise, swapNote, onUndoSwap, setting, initialHardest, startOnBrief, warmup, noMax, grip, scaleOffered, showSwitchCard, onSwitchCardShown, onDone,
 }: LoggedExerciseUIProps) {
   const C = useC()
   const styles = useSheet(sheet)
@@ -2322,8 +2345,18 @@ function LoggedExerciseUI({
   const [warmIdx, setWarmIdx] = useState(0)
   const [warmSide, setWarmSide] = useState<Side>("left")   // both sides: left, then right
   const [warmedUp, setWarmedUp] = useState(false)
+  const [warmupSkipped, setWarmupSkipped] = useState(false)
   const hasWarmup = !!warmup && warmup.length > 0
+  const warmupDue = hasWarmup && !warmedUp && !warmupSkipped
   const firstSetStep: Step = isTimed ? "timer" : "log"
+  // Edge Lifts on the portable scale (components/scale/ScaleViews.tsx): the
+  // holds run on the scale's force instead of the plain timer, and what was
+  // pulled is kept per side for the log.
+  const scaleShown = !!scaleOffered && isTimed
+  const scaleEnabled = useScaleEnabled()
+  const onScale = scaleShown && scaleEnabled
+  const toKg = (w: number) => (weightUnit === "kg" ? w : convertWeight(w, weightUnit, "kg"))
+  const [forces, setForces] = useState<Partial<Record<Side, ScaleHoldResult>>>({})
 
   const [dropUndone, setDropUndone] = useState(false)
   const activeDrop = roundDrop && !dropUndone ? roundDrop : undefined
@@ -2355,6 +2388,13 @@ function LoggedExerciseUI({
   const logSides: Side[] = sides ? ["left", "right"] : ["left"]
   const complete = logSides.every((s) => amounts[s] != null)
 
+  // What the scale measured, for the log and its line on Log.
+  const forceText = (r: ScaleHoldResult) =>
+    `${r.avgKg != null ? `avg ${forceLabel(r.avgKg, weightUnit)}` : "no force on target"} · peak ${forceLabel(r.peakKg, weightUnit)}`
+  const scaleNote = logSides.some((s) => forces[s])
+    ? `Scale: ${logSides.filter((s) => forces[s]).map((s) => `${sides ? (s === "left" ? "left " : "right ") : ""}${forceText(forces[s]!)}`).join("; ")}`
+    : undefined
+
   function handleSave() {
     if (!complete) return
     const rpe = effort ? String(effortToRpe(effort, exercise.focus)) : undefined
@@ -2370,6 +2410,7 @@ function LoggedExerciseUI({
       adjustedFrom: adjustedFromFor(activeDrop, weight, level, band),
       ...(setting ? { atHardestSetting: hardest } : {}),
       ...(grip ? { edge: grip } : {}),
+      ...(scaleNote ? { notes: scaleNote } : {}),
     }
     onDone(sides
       // Both sides share the load and the effort (readRound takes the weaker
@@ -2398,14 +2439,14 @@ function LoggedExerciseUI({
           ? <PillButton title="Start pull-up test" icon="arrow-forward" onPress={() => setStep("pullupTest")} />
           : needsBandTest
           ? <PillButton title="Find your band" icon="arrow-forward" onPress={() => setStep("bandTest")} />
-          : hasWarmup && !warmedUp
+          : warmupDue
           ? <PillButton title="Start warm-up" icon="timer-outline" onPress={() => { setWarmIdx(0); setStep("warmup") }} />
           : <PillButton title={isTimed ? "Start timer" : "Log reps"} icon={isTimed ? "timer-outline" : "arrow-forward"} onPress={() => setStep(firstSetStep)} />}
       >
         <ExercisePhotoBanner photoUri={exercise.photoUri} notes={exercise.notes} />
         <ExerciseHeader name={displayName} exercise={exercise} />
         {!!grip && <GripCard edge={grip} secs={timerTarget} />}
-        {hasWarmup && !warmedUp ? <WarmupList sets={warmup!} unit={weightUnit} /> : <FocusCue exercise={exercise} />}
+        {warmupDue ? <WarmupList sets={warmup!} unit={weightUnit} /> : <FocusCue exercise={exercise} />}
         {!!noMax && (
           <View style={styles.noMaxCard}>
             <Text style={styles.noMaxTitle}>{grip ? `No max yet on ${grip}` : "No max yet"}</Text>
@@ -2421,8 +2462,9 @@ function LoggedExerciseUI({
           suggestedLevelId={initialLevel?.exerciseId}
           suggestionNote={activeSuggestionNote}
           suggestionDetail={activeSuggestionNote ? suggestionDetail : undefined}
-          prefix={hasWarmup && !warmedUp ? "Then" : undefined}
+          prefix={warmupDue ? "Then" : undefined}
         />
+        {scaleShown && <ScaleCard unit={weightUnit} />}
         {askPullupTest && (
           <View style={styles.noMaxCard}>
             <Text style={styles.noMaxTitle}>{pullupRetest ? "Pull-up retest" : "First pull-up session"}</Text>
@@ -2512,8 +2554,9 @@ function LoggedExerciseUI({
   if (step === "warmup" && hasWarmup) {
     const set = warmup![warmIdx]
     // Both sides: the left hold, then the right one, then the rest.
+    const toRight = sides && warmSide === "left"
     const holdDone = () => {
-      if (sides && warmSide === "left") {
+      if (toRight) {
         setWarmSide("right")
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
       } else {
@@ -2521,21 +2564,46 @@ function LoggedExerciseUI({
         setStep("warmupRest")
       }
     }
+    // Straight to the main set (warmed up already, or the scale let them down).
+    const skipWarmup = () => {
+      setWarmSide("left")
+      setWarmupSkipped(true)
+      setStep(firstSetStep)
+    }
     return (
       <ExerciseScreen
         background={sides ? <SideGlow side={warmSide} /> : undefined}
         scrollKey={`warmup-${warmIdx}-${warmSide}`}
-        footer={<PillButton title="Finish the hold first" icon="arrow-forward" onPress={() => {}} disabled />}
+        // The hold moves on by itself; this is the way past it when it can't.
+        footer={<PillButton title={toRight ? "Skip to right side" : "Skip to rest"} icon="play-skip-forward" variant="secondary" onPress={holdDone} />}
       >
         {header}
-        <View style={[{ gap: 4 }, sideAlign(sides ? warmSide : undefined)]}>
-          <Text style={[styles.sectionLabel, { color: C.yellow }, sideAlign(sides ? warmSide : undefined)]}>Warm-up {warmIdx + 1} of {warmup!.length}</Text>
-          <Text style={[styles.timedBig, { color: C.textPrimary }, sideAlign(sides ? warmSide : undefined)]}>
-            {set.weight > 0 ? <>{set.weight}<Text style={styles.timedBigUnit}> {weightUnit}</Text></> : "Bodyweight"}
-          </Text>
-        </View>
-        {sides && <Text style={[styles.timerSideTitle, sideAlign(warmSide)]}>{warmSide === "left" ? "Left side" : "Right side"}</Text>}
-        <TimedAmountControl key={`${warmIdx}-${warmSide}`} target={set.secs} fixed onChange={holdDone} />
+        {onScale && set.weight > 0 ? (
+          <>
+            {sides && <Text style={[styles.timerSideTitle, sideAlign(warmSide)]}>{warmSide === "left" ? "Left side" : "Right side"}</Text>}
+            <ScaleHold
+              key={`${warmIdx}-${warmSide}`}
+              mode={{ kind: "target", targetKg: toKg(set.weight), secs: set.secs }}
+              unit={weightUnit}
+              label={`Warm-up ${warmIdx + 1} of ${warmup!.length} · ${set.secs} s`}
+              onDone={() => holdDone()}
+            />
+          </>
+        ) : (
+          <>
+            <View style={[{ gap: 4 }, sideAlign(sides ? warmSide : undefined)]}>
+              <Text style={[styles.sectionLabel, { color: C.yellow }, sideAlign(sides ? warmSide : undefined)]}>Warm-up {warmIdx + 1} of {warmup!.length}</Text>
+              <Text style={[styles.timedBig, { color: C.textPrimary }, sideAlign(sides ? warmSide : undefined)]}>
+                {set.weight > 0 ? <>{set.weight}<Text style={styles.timedBigUnit}> {weightUnit}</Text></> : "Bodyweight"}
+              </Text>
+            </View>
+            {sides && <Text style={[styles.timerSideTitle, sideAlign(warmSide)]}>{warmSide === "left" ? "Left side" : "Right side"}</Text>}
+            <TimedAmountControl key={`${warmIdx}-${warmSide}`} target={set.secs} fixed onChange={holdDone} />
+          </>
+        )}
+        <Pressable onPress={skipWarmup} hitSlop={6}>
+          <Text style={styles.linkText}>Skip the warm-up</Text>
+        </Pressable>
       </ExerciseScreen>
     )
   }
@@ -2573,6 +2641,8 @@ function LoggedExerciseUI({
     const side = timerSide
     const holdDone = amounts[side] != null
     const toRight = sides && side === "left"
+    // On the scale: needs a weight to pull to and a hold length.
+    const scaleHold = onScale && weight > 0 && timerTarget > 0
     function switchToRight() {
       setTimerSide("right")
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
@@ -2604,8 +2674,24 @@ function LoggedExerciseUI({
         <View style={styles.inputSection}>
           {sides
             ? <Text style={[styles.timerSideTitle, sideAlign(side)]}>{side === "left" ? "Left side" : "Right side"}</Text>
-            : <Text style={styles.sectionLabel}>Hold timer</Text>}
-          <TimedAmountControl key={side} target={timerTarget} onChange={setAmount(side)} />
+            : !scaleHold && <Text style={styles.sectionLabel}>Hold timer</Text>}
+          {scaleHold
+            ? holdDone && forces[side]
+              ? <ScaleHoldDone result={forces[side]!} unit={weightUnit} onRedo={() => {
+                  setAmounts((prev) => ({ ...prev, [side]: null }))
+                  setForces((prev) => { const n = { ...prev }; delete n[side]; return n })
+                }} />
+              : <ScaleHold
+                  key={side}
+                  mode={{ kind: "target", targetKg: toKg(weight), secs: timerTarget }}
+                  unit={weightUnit}
+                  label={`Hold ${timerTarget} s on the scale`}
+                  onDone={(r) => {
+                    setForces((prev) => ({ ...prev, [side]: r }))
+                    setAmount(side)(r.secs)
+                  }}
+                />
+            : <TimedAmountControl key={side} target={timerTarget} onChange={setAmount(side)} />}
           <Pressable onPress={enterManually} hitSlop={6}>
             <Text style={styles.linkText}>Enter seconds instead</Text>
           </Pressable>
@@ -2623,6 +2709,7 @@ function LoggedExerciseUI({
     >
       {header}
       {warmedUp && !isTimed && <WarmedUpNote />}
+      {!!scaleNote && <Text style={styles.warmupRowNote}>{scaleNote}</Text>}
       {logSides.map((s) => (
         <View key={s} style={styles.inputSection}>
           <Text style={styles.sectionLabel}>
@@ -2983,10 +3070,12 @@ function WarmupRest({ secs, title, upNext, onDone }: { secs: number; title: stri
   const [remaining, setRemaining] = useState(secs)
   const doneRef = useRef(onDone)
   doneRef.current = onDone
+  const clock = usePauseClock()
+  const { now } = clock
   useEffect(() => {
-    const end = Date.now() + secs * 1000
+    const end = now() + secs * 1000
     const id = setInterval(() => {
-      const r = Math.max(0, Math.ceil((end - Date.now()) / 1000))
+      const r = Math.max(0, Math.ceil((end - now()) / 1000))
       setRemaining(r)
       if (r <= 0) {
         clearInterval(id)
@@ -2995,7 +3084,7 @@ function WarmupRest({ secs, title, upNext, onDone }: { secs: number; title: stri
       }
     }, 200)
     return () => clearInterval(id)
-  }, [secs])
+  }, [secs, now])
   return (
     <ExerciseScreen
       scrollKey="warmup-rest"
@@ -3013,6 +3102,8 @@ function WarmupRest({ secs, title, upNext, onDone }: { secs: number; title: stri
           title="Rest"
           seconds={remaining}
           text={`${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`}
+          paused={clock.paused}
+          onTogglePause={remaining > 0 ? clock.toggle : undefined}
         />
       </View>
       <Text style={styles.sectionLabel}>Up next</Text>
@@ -3034,8 +3125,9 @@ function WarmedUpNote() {
 // the usual hold timer (fixed to the test's length; "Redo hold" for the
 // next try), then the athlete logs the heaviest weight held and it becomes
 // their max.
-function MaxTestUI({ exercise, userId, currentMaxKg, weightUnit, onSaved, onDone }: {
+function MaxTestUI({ exercise, scaleOffered, userId, currentMaxKg, weightUnit, onSaved, onDone }: {
   exercise: RepExercise | BothSidesExercise
+  scaleOffered?: boolean  // Edge Lifts on a build with Bluetooth: the test can run on the portable scale
   userId?: string
   currentMaxKg: number | null | undefined
   weightUnit: WeightUnit
@@ -3047,9 +3139,32 @@ function MaxTestUI({ exercise, userId, currentMaxKg, weightUnit, onSaved, onDone
   const [weight, setWeight] = useState(start)
   const [saving, setSaving] = useState(false)
   const secs = EDGE_WARMUP.testHoldSecs
-  const valid = weight > 0
+  // On the portable scale: max pulls of the test's length; the best
+  // average force becomes the max (utils/scale/hold.ts).
+  const scaleEnabled = useScaleEnabled()
+  const onScale = !!scaleOffered && scaleEnabled
+  const [tries, setTries] = useState<MaxTry[]>([])
+  const [pulling, setPulling] = useState(true)
+  const [tryKey, setTryKey] = useState(0)
+  const [letGo, setLetGo] = useState(false)
+  const valid = weight > 0 && (!onScale || tries.length > 0)
+  const triesNote = tries.map((t, i) => `try ${i + 1} avg ${forceLabel(t.avg, weightUnit)}, peak ${forceLabel(t.peak, weightUnit)}`).join("; ")
   function finish() {
-    onDone({ exerciseIndex: 0, exerciseName: exercise.name, repsCompleted: String(secs), weight: String(weight), weightUnit })
+    onDone({
+      exerciseIndex: 0, exerciseName: exercise.name, repsCompleted: String(secs), weight: String(weight), weightUnit,
+      ...(onScale && tries.length ? { notes: `Max test on the scale: ${triesNote}` } : {}),
+    })
+  }
+  function pulled(r: ScaleHoldResult) {
+    if (r.endedEarly || r.avgKg == null) {
+      setLetGo(true)
+    } else {
+      const all = [...tries, { avg: r.avgKg, peak: r.peakKg }]
+      setTries(all)
+      setWeight(roundForce(convertWeight(bestTry(all)!.avg, "kg", weightUnit), DEFAULT_LOAD_STEP[weightUnit]))
+      setLetGo(false)
+    }
+    setPulling(false)
   }
   async function save() {
     if (!valid || !userId) return
@@ -3070,20 +3185,56 @@ function MaxTestUI({ exercise, userId, currentMaxKg, weightUnit, onSaved, onDone
   return (
     <ExerciseScreen
       scrollKey="max-test"
-      footer={<PillButton title={saving ? "Saving…" : valid ? "Save max" : "Enter the weight first"} icon="checkmark" onPress={save} disabled={saving || !valid} />}
+      footer={<PillButton title={saving ? "Saving…" : valid ? "Save max" : onScale ? "Pull first" : "Enter the weight first"} icon="checkmark" onPress={save} disabled={saving || !valid} />}
     >
       <View style={{ marginTop: 16 }}>
         <ExerciseRow exercise={exercise} name={`${exercise.name} · max test`} />
       </View>
-      <View style={styles.inputSection}>
-        <Text style={styles.sectionLabel}>Hold timer</Text>
-        <TimedAmountControl target={secs} fixed onChange={() => {}} />
-      </View>
-      <View style={styles.inputSection}>
-        <Text style={styles.sectionLabel}>Heaviest weight held {secs} s</Text>
-        <Stepper value={weight} onChange={setWeight} step={DEFAULT_LOAD_STEP[weightUnit]} suffix={` ${weightUnit}`} />
-        {!!currentMaxKg && <Text style={styles.warmupRowNote}>Last max: {start} {weightUnit}</Text>}
-      </View>
+      {!!scaleOffered && <ScaleCard unit={weightUnit} />}
+      {onScale ? (
+        <View style={styles.inputSection}>
+          {pulling ? (
+            <ScaleHold
+              key={tryKey}
+              mode={{ kind: "max", secs }}
+              unit={weightUnit}
+              label={`Try ${tries.length + 1} · pull ${secs} s`}
+              onDone={pulled}
+              wayOut={false}
+            />
+          ) : (
+            <>
+              {letGo && <Text style={styles.warmupRowNote}>{`You let go before ${secs} s: that try doesn't count.`}</Text>}
+              {tries.length > 0 && (
+                <View style={{ gap: 6 }}>
+                  {tries.map((t, i) => (
+                    <View key={i} style={styles.warmupRow}>
+                      <Text style={styles.warmupRowNum}>{i + 1}</Text>
+                      <Text style={styles.warmupRowWeight}>{forceLabel(t.avg, weightUnit)}</Text>
+                      <Text style={styles.warmupRowSecs}>peak {forceLabel(t.peak, weightUnit)}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+              <Pressable onPress={() => { setTryKey((k) => k + 1); setPulling(true) }} hitSlop={6}>
+                <Text style={styles.linkText}>{tries.length > 0 ? "Pull again (rest 3 min first)" : "Pull again"}</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      ) : (
+        <View style={styles.inputSection}>
+          <Text style={styles.sectionLabel}>Hold timer</Text>
+          <TimedAmountControl target={secs} fixed onChange={() => {}} />
+        </View>
+      )}
+      {(!onScale || tries.length > 0) && (
+        <View style={styles.inputSection}>
+          <Text style={styles.sectionLabel}>{onScale ? `Your max · best ${secs} s average` : `Heaviest weight held ${secs} s`}</Text>
+          <Stepper value={weight} onChange={setWeight} step={DEFAULT_LOAD_STEP[weightUnit]} suffix={` ${weightUnit}`} />
+          {!!currentMaxKg && <Text style={styles.warmupRowNote}>Last max: {start} {weightUnit}</Text>}
+        </View>
+      )}
     </ExerciseScreen>
   )
 }
@@ -3300,13 +3451,6 @@ function SevenThreesUI({ exercise, onDone }: SevenThreesUIProps) {
     tick()
   }
 
-  const pauseButton = (
-    <Pressable style={styles.pauseBtn} onPress={paused ? resume : pause} hitSlop={8}>
-      <Ionicons name={paused ? "play" : "pause"} size={20} color={C.textPrimary} />
-      <Text style={styles.pauseBtnText}>{paused ? "Resume" : "Pause"}</Text>
-    </Pressable>
-  )
-
   function handleStart() {
     setSeriesDone(0)
     setInnerPhase("prepare")
@@ -3364,22 +3508,18 @@ function SevenThreesUI({ exercise, onDone }: SevenThreesUIProps) {
           <Text style={styles.exerciseName}>Get ready</Text>
           <Text style={styles.exerciseTarget}>{exercise.edge}</Text>
 
-          <AnimatedCircularProgress
-            style={styles.circularProgress}
-            size={200}
-            width={10}
-            fill={((timeRemaining ?? 0) / 5) * 100}
-            tintColor={C.textMuted}
-            backgroundColor={C.surfaceHigh}
-          >
-            {() => (
-              <>
-                <Text style={styles.hangRestLabel}>{paused ? "PAUSED" : "PREPARE"}</Text>
-                <Text style={styles.timerText}>{timeRemaining}s</Text>
-              </>
-            )}
-          </AnimatedCircularProgress>
-          {pauseButton}
+          {/* The standard timer dial; its button pauses (Federico 2026-11-25). */}
+          <View style={styles.circularProgress}>
+            <TimerRing
+              size={200}
+              fill={ringFill(5, timeRemaining ?? 0)}
+              color={timerColor(C, "prepare")}
+              title="Prepare"
+              seconds={timeRemaining ?? 0}
+              paused={paused}
+              onTogglePause={paused ? resume : pause}
+            />
+          </View>
         </View>
       </ExerciseScreen>
     )
@@ -3402,9 +3542,10 @@ function SevenThreesUI({ exercise, onDone }: SevenThreesUIProps) {
               title={paused ? "Paused" : innerPhase === "hanging" ? "Hang" : "Rest"}
               seconds={timeRemaining ?? 0}
               glow={innerPhase === "hanging" && !paused}
+              paused={paused}
+              onTogglePause={paused ? resume : pause}
             />
           </View>
-          {pauseButton}
         </View>
       </ExerciseScreen>
     )
@@ -3583,14 +3724,7 @@ const sheet = paperSheet((C) => StyleSheet.create({
   exerciseTarget: { fontSize: 15, color: C.textSecondary, marginBottom: 8, textAlign: "center" },
 
   circularProgress: { alignSelf: "center" },
-  pauseBtn: {
-    alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 8, marginTop: 20,
-    paddingHorizontal: 22, height: 48, borderRadius: 16, backgroundColor: C.surfaceHigh,
-  },
-  pauseBtnText: { fontSize: 15, fontWeight: "700", color: C.textPrimary },
   seriesCounter: { fontSize: 16, color: C.textSecondary, marginBottom: 12, textAlign: "center" },
-  hangRestLabel: { fontSize: 13, fontWeight: "700", letterSpacing: 1, color: C.textSecondary, textAlign: "center" },
-  timerText: { fontSize: 42, fontWeight: "700", textAlign: "center", color: C.textPrimary },
 
   input: { width: "100%", borderWidth: 1, borderColor: C.border, borderRadius: 10, padding: 12, fontSize: 15, color: C.textPrimary, backgroundColor: C.surfaceHigh },
 

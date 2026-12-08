@@ -78,6 +78,14 @@
           "icon": "./assets/images/notification-icon.png",
           "color": "#10b981"
         }
+      ],
+      [
+        "react-native-ble-plx",
+        {
+          "isBackgroundEnabled": false,
+          "modes": [],
+          "bluetoothAlwaysPermission": "Allow $(PRODUCT_NAME) to read your portable scale over Bluetooth during Edge Lifts."
+        }
       ]
     ],
     "experiments": {

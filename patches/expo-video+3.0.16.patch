@@ -1,0 +1,57 @@
+diff --git a/node_modules/expo-video/ios/VideoManager.swift b/node_modules/expo-video/ios/VideoManager.swift
+index 8ef093e..b702ad0 100644
+--- a/node_modules/expo-video/ios/VideoManager.swift
++++ b/node_modules/expo-video/ios/VideoManager.swift
+@@ -13,6 +13,8 @@ class VideoManager {
+   private static var managerQueue = DispatchQueue(label: "com.expo.video.manager.managerQueue")
+   private var videoViews = NSHashTable<VideoView>.weakObjects()
+   private var videoPlayers = NSHashTable<VideoPlayer>.weakObjects()
++  // Only read and written on managerQueue. See setAudioSessionLocked.
++  private var isAudioSessionLocked = false
+ 
+   var hasRegisteredPlayers: Bool {
+     return !videoPlayers.allObjects.isEmpty
+@@ -70,7 +72,27 @@ class VideoManager {
+     }
+   }
+ 
++  // While the app records with the microphone (e.g. a camera recording over
++  // a clip that keeps being played and paused), the audio session has to
++  // stay .playAndRecord. Every play, pause or mute below would switch it to
++  // .playback and cut the microphone mid-recording, so the app locks it for
++  // the length of the recording. Unlocking applies the usual session again.
++  func setAudioSessionLocked(_ locked: Bool) {
++    Self.managerQueue.async { [weak self] in
++      guard let self = self else {
++        return
++      }
++      self.isAudioSessionLocked = locked
++      if !locked {
++        self.setAudioSession()
++      }
++    }
++  }
++
+   private func setAudioSession() {
++    if isAudioSessionLocked {
++      return
++    }
+     let audioSession = AVAudioSession.sharedInstance()
+     let audioMixingMode = findAudioMixingMode()
+     var audioSessionCategoryOptions: AVAudioSession.CategoryOptions = audioSession.categoryOptions
+diff --git a/node_modules/expo-video/ios/VideoModule.swift b/node_modules/expo-video/ios/VideoModule.swift
+index ed29fef..4acddca 100644
+--- a/node_modules/expo-video/ios/VideoModule.swift
++++ b/node_modules/expo-video/ios/VideoModule.swift
+@@ -23,6 +23,11 @@ public final class VideoModule: Module {
+       return try await VideoCacheManager.shared.clearAllCache()
+     }
+ 
++    // See VideoManager.setAudioSessionLocked.
++    Function("setAudioSessionLocked") { (locked: Bool) in
++      VideoManager.shared.setAudioSessionLocked(locked)
++    }
++
+     View(VideoView.self) {
+       Events(
+         "onPictureInPictureStart",

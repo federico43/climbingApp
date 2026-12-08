@@ -1,6 +1,6 @@
+import { ActiveScreen } from "@/components/ActiveScreen"
 import { BlockIntro } from "@/components/BlockIntro"
 import { minutesLabel } from "@/utils/blockIntro"
-import { BlockNotes } from "@/components/BlockNotes"
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { SprayWallViewer } from "@/components/SprayWallViewer"
 import { shared_stylesSheet, TopBar } from "@/utils/BlockStyles"
@@ -8,8 +8,10 @@ import type { Attempt } from "@/hooks/WorkoutHook"
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
 import { useNextBlockLabel } from "@/utils/blockNav"
-import { useBlockTimerAlert } from "@/hooks/useBlockTimerAlert"
-import { ringFill, timerColor, TimerRing } from "@/components/IntervalVisuals"
+import { usePauseClock } from "@/hooks/usePauseClock"
+import { useBlockSecondsLeft, useBlockTimer } from "@/utils/blockTimer"
+import { timerColor } from "@/components/IntervalVisuals"
+import { clockText } from "@/utils/timerDial"
 
 const WALL_IMAGE = require("@/assets/images/spraywall.jpg")
 
@@ -68,9 +70,13 @@ export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, logA
   const startTimeRef = useRef<number | null>(null)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [note, setNote] = useState("")
-  // When the time limit (if any) runs out while running — beeps / notifies.
-  const [endsAt, setEndsAt] = useState<number | null>(null)
-  useBlockTimerAlert(endsAt, block.blockName || "Free session")
+  // With a time limit the clock is the workout header's timer pill (it beeps
+  // at 0:00); with none, the dial here counts up (pausable).
+  const limitSec = (block.timeLimit ?? 0) * 60
+  const hasLimit = limitSec > 0
+  const blockTimer = useBlockTimer()
+  const left = useBlockSecondsLeft()
+  const clock = usePauseClock()
 
   const holds = useMemo(() => {
     if (!block.routeHolds) return []
@@ -87,22 +93,31 @@ export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, logA
   }, [])
 
   function start() {
+    if (hasLimit) {
+      blockTimer.start()
+      setPhase("running")
+      return
+    }
+    clock.reset()
     startTimeRef.current = Date.now()
-    const limitSec = (block.timeLimit ?? 0) * 60
-    setEndsAt(limitSec > 0 ? startTimeRef.current + limitSec * 1000 : null)
     intervalRef.current = setInterval(() => {
-      setElapsed(Math.floor((Date.now() - startTimeRef.current!) / 1000))
+      setElapsed(Math.floor((clock.now() - startTimeRef.current!) / 1000))
     }, 500)
     setPhase("running")
   }
 
-  function stop() {
+  function stop(next: Phase = "done") {
+    if (hasLimit) {
+      // The time spent, for the done screen (past 0:00 it's the whole limit and more).
+      if (left != null) setElapsed(Math.max(0, limitSec - left))
+      blockTimer.stop()
+    }
     if (intervalRef.current) {
       clearInterval(intervalRef.current)
       intervalRef.current = null
     }
-    setEndsAt(null)
-    setPhase("done")
+    clock.reset()
+    setPhase(next)
   }
 
   function finish() {
@@ -130,44 +145,38 @@ export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, logA
   // ── Running ────────────────────────────────────────────────────────────────
 
   if (phase === "running") {
-    // With a time limit, count down from it (turning red at zero) instead of
-    // showing elapsed time. The countdown starts when the athlete hits Start.
-    const limitSec = (block.timeLimit ?? 0) * 60
-    const hasLimit = limitSec > 0
-    const remaining = Math.max(0, limitSec - elapsed)
-    const over = hasLimit && remaining <= 0
+    // The running screen (components/ActiveScreen.tsx). With a time limit
+    // the header's pill counts down (no dial here); with none, the standard
+    // timer ring counts up, one lap a minute. Back goes to the intro and
+    // drops the timer, like route exploration's.
     return (
-      <View style={shared_styles.screen}>
-        <TopBar title={block.blockName} />
-        <BlockNotes text={block.description} compact />
-        {hasRoute && (
-          <View style={styles.wallWrap}>
-            <SprayWallViewer
-              imageSource={wallImageSource}
-              holds={holds}
-              style={{ flex: 1 }}
-              freeGesture
-              naturalSize={wallSize}
-            />
-          </View>
-        )}
-        <View style={hasRoute ? styles.timerFooter : styles.centerContent}>
-          {/* The standard timer ring (the 1 on 1 off look). No limit: it
-              counts up, one lap a minute. */}
-          <TimerRing
-            size={hasRoute ? 150 : 260}
-            fill={hasLimit ? ringFill(limitSec, remaining) : ((elapsed % 60) / 60) * 100}
-            color={timerColor(C, over ? "over" : "work")}
-            title={hasLimit ? (over ? "Time's up" : "Remaining") : "Elapsed"}
-            seconds={hasLimit ? remaining : elapsed}
-            text={formatElapsed(hasLimit ? remaining : elapsed)}
-            glow={!over}
+      <ActiveScreen
+        title={block.blockName || "Free session"}
+        meta={hasLimit ? `${clockText(limitSec)} total` : null}
+        onBack={() => { stop("intro"); setElapsed(0) }}
+        notes={block.description}
+        ring={hasLimit ? undefined : {
+          fill: ((elapsed % 60) / 60) * 100,
+          color: timerColor(C, "work"),
+          title: "Session · so far",
+          seconds: elapsed,
+          text: clockText(elapsed),
+          glow: true,
+          paused: clock.paused,
+          onTogglePause: clock.toggle,
+        }}
+        action={{ label: "Done", next: block.notePrompt || "notes", onPress: () => stop() }}
+      >
+        {hasRoute ? (
+          <SprayWallViewer
+            imageSource={wallImageSource}
+            holds={holds}
+            style={{ flex: 1 }}
+            freeGesture
+            naturalSize={wallSize}
           />
-          <Pressable style={styles.stopBtn} onPress={stop}>
-            <Text style={styles.stopBtnText}>Stop</Text>
-          </Pressable>
-        </View>
-      </View>
+        ) : null}
+      </ActiveScreen>
     )
   }
 
@@ -206,13 +215,6 @@ export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, logA
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const sheet = paperSheet((C) => StyleSheet.create({
-  centerContent: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 32,
-    gap: 20,
-  },
   doneContent: {
     flexGrow: 1,
     alignItems: "center",
@@ -244,15 +246,6 @@ const sheet = paperSheet((C) => StyleSheet.create({
     textAlignVertical: "top",
   },
 
-  // Attached-sequence viewer (running)
-  wallWrap: { flex: 1 },
-  timerFooter: {
-    alignItems: "center",
-    paddingHorizontal: 32,
-    paddingTop: 12,
-    paddingBottom: 24,
-    gap: 12,
-  },
   timerCompact: {
     fontSize: 44,
     lineHeight: 50,
@@ -288,23 +281,6 @@ const sheet = paperSheet((C) => StyleSheet.create({
     fontSize: 18,
     fontWeight: "700",
     color: C.onAccent,
-    letterSpacing: 0.3,
-  },
-
-  // Stop button
-  stopBtn: {
-    width: "100%",
-    borderRadius: 16,
-    paddingVertical: 18,
-    alignItems: "center",
-    borderWidth: 2,
-    borderColor: C.red,
-    marginTop: 8,
-  },
-  stopBtnText: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: C.red,
     letterSpacing: 0.3,
   },
 

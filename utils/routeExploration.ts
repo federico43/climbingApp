@@ -2,6 +2,10 @@ import { BoulderLevelOptions, colourIndex, colourLabel } from "@/utils/boulderCo
 
 // Route exploration (coach 2026-11-05): the week's new routes, set every
 // Monday, in two timed parts.
+//   Before them (coach 2026-11-12): a 5 min warm-up on easy routes, then
+//   2 min of slow breathing to switch on the focus part 1 needs. The first
+//   time an athlete gets this version, slides explain why
+//   (components/ExplorationFocusSlides.tsx).
 //   Part 1, Flash (25 min): new routes from the athlete's flash colour (blue
 //   at least), at most 3 goes each. Each route is logged with the go it went
 //   on, or "not sent". All sent at a colour → the next colour; any not sent
@@ -17,6 +21,8 @@ export const EXPLORATION_BLOCK_TYPE = "route_exploration"
 export const EXPLORATION_PART_MIN = 25
 export const EXPLORATION_MAX_TRIES = 3
 export const EXPLORATION_MIN_COLOUR = "blue"
+export const EXPLORATION_WARMUP_MIN = 5
+export const EXPLORATION_BREATHING_MIN = 2
 
 export const WALLS = [
   { key: "placa1", label: "Placa 1", hint: "The one with the cave" },
@@ -30,15 +36,24 @@ export function wallLabel(key: string | null | undefined): string {
   return WALLS.find((w) => w.key === key)?.label ?? (key || "—")
 }
 
-// {colour} is replaced with the athlete's starting colour when shown.
+// Part 1's coach notes (the editable text; {colour} is replaced with the
+// athlete's starting colour when shown). The warm-up, breathing and Part 2
+// have their own notes below, so each screen only says what it needs.
 export const EXPLORATION_DEFAULT_DESCRIPTION = [
-  "Warm up first with *4 routes below your flash level*.",
-  "*Don't read the routes before the timer starts.*",
-  "Part 1 · Flash (25 min): try every new route of the week at your flash level: *{colour}*.",
+  "Try every new route of the week at your flash level: *{colour}*.",
   "*3 goes max* per route. Sent or not, move on to the next one.",
   "*No trying single moves*: every go starts from the start holds.",
-  "Sent every {colour}? Go up one colour and try every route of that colour until time runs out.",
-  "Tried every {colour} and there's still time left? Go on to part 2.",
+  "Sent every {colour}? Move up one colour and try every route of that colour, until time runs out.",
+  "*Don't read the routes before the timer starts.*",
+  "Tried everything and there's still time? Tap *Finish early*.",
+].join("\n")
+
+// What the block's first screen says: the four parts, in order.
+export const EXPLORATION_INTRO_NOTES = [
+  "*Warm-up* on easy routes below your flash level, the colour you usually send first try ({colour} for you).",
+  "*Breath* to get your head on the wall.",
+  "*Part 1 · Explore*: the week's new routes, logged one by one.",
+  "*Part 2 · Project*: go back to the routes that didn't go.",
 ].join("\n")
 
 // Defaults shipped before, saved into workouts built back then. Shown as
@@ -51,6 +66,25 @@ const OLD_EXPLORATION_DESCRIPTIONS = [
     "Sent every {colour}? Go up one colour and try every route of that colour until time runs out.",
     "Tried every {colour} and there's still time left? Go on to part 2.",
   ].join("\n"),
+  [
+    "Warm up first with *4 routes below your flash level*.",
+    "*Don't read the routes before the timer starts.*",
+    "Part 1 · Flash (25 min): try every new route of the week at your flash level: *{colour}*.",
+    "*3 goes max* per route. Sent or not, move on to the next one.",
+    "*No trying single moves*: every go starts from the start holds.",
+    "Sent every {colour}? Go up one colour and try every route of that colour until time runs out.",
+    "Tried every {colour} and there's still time left? Go on to part 2.",
+  ].join("\n"),
+  [
+    "Warm-up (5 min): easy routes *below your flash level*.",
+    "Then *2 min of breathing* to get your head on the wall.",
+    "*Don't read the routes before the timer starts.*",
+    "Part 1 · Flash (25 min): try every new route of the week at your flash level: *{colour}*.",
+    "*3 goes max* per route. Sent or not, move on to the next one.",
+    "*No trying single moves*: every go starts from the start holds.",
+    "Sent every {colour}? Go up one colour and try every route of that colour until time runs out.",
+    "Tried every {colour} and there's still time left? Go on to part 2.",
+  ].join("\n"),
 ]
 
 // The notes to show for a block: its own, unless empty or an old default.
@@ -60,9 +94,20 @@ export function explorationDescription(saved: string | null | undefined): string
   return d
 }
 
+// Worded as in Federico's mock-up of the warm-up screen (2026-11-25).
+export const EXPLORATION_WARMUP_NOTES = [
+  "About *4 easy routes* below your flash level, a little harder each time. Leave the crossed-out colour for part 1.",
+  "*Not the new routes.* Save them for part 1.",
+].join("\n")
+
+export const EXPLORATION_BREATHING_NOTES = [
+  "Sit or stand still: *4 s in through the nose, 6 s out through the mouth*.",
+  "When a thought shows up, let it go and come back to the breath.",
+].join("\n")
+
 export const EXPLORATION_PROJECT_NOTES = [
-  "Part 2 · Project: go back to the routes that didn't go.",
-  "Rest more between goes and work the moves you couldn't do.",
+  "Go back to the routes that didn't go.",
+  "*Rest 3 min* between goes and work the moves you couldn't do.",
 ].join("\n")
 
 // The coach's notes with {colour} (the start colour) filled in with its name.
@@ -75,6 +120,67 @@ export function explorationStartColour(flash: string | null | undefined): string
   const min = colourIndex(EXPLORATION_MIN_COLOUR)
   const i = colourIndex(flash)
   return BoulderLevelOptions[Math.max(min, i)].value
+}
+
+// The warm-up's colour chips (Federico's mock-up 2026-11-25: flash red →
+// Blue, Green, Yellow, ~~Red~~): the colours below the flash level, from
+// blue up (orange when the flash is blue, the only one below it), then the
+// flash colour itself crossed out, kept for part 1. `startColour` is part
+// 1's colour (explorationStartColour).
+export function warmupColours(startColour: string): { colour: string; struck: boolean }[] {
+  const flash = colourIndex(startColour)
+  if (flash < 0) return []
+  const blue = colourIndex(EXPLORATION_MIN_COLOUR)
+  const from = flash > blue ? blue : 0
+  return [
+    ...BoulderLevelOptions.slice(from, flash).map((o) => ({ colour: o.value, struck: false })),
+    { colour: startColour, struck: true },
+  ]
+}
+
+// ─── Breathing ───────────────────────────────────────────────────────────────
+
+// One breath: 4 s in, 6 s out. A longer exhale calms the body down.
+export const BREATH_IN_MS = 4000
+export const BREATH_OUT_MS = 6000
+
+// Where in the breath `elapsedMs` (since breathing started) falls: in or
+// out, and how far through that half (0–1).
+export function breathAt(elapsedMs: number): { phase: "in" | "out"; progress: number } {
+  const cycle = BREATH_IN_MS + BREATH_OUT_MS
+  const t = ((Math.max(0, elapsedMs) % cycle) + cycle) % cycle
+  return t < BREATH_IN_MS
+    ? { phase: "in", progress: t / BREATH_IN_MS }
+    : { phase: "out", progress: (t - BREATH_IN_MS) / BREATH_OUT_MS }
+}
+
+// ─── Why it's done this way (first-time slides) ──────────────────────────────
+
+export interface ExplorationSlide {
+  poster: string
+  icon: string // Ionicons name
+  title: string
+  text: string
+}
+
+// The slides shown the first time an athlete does the exploration with the
+// warm-up and breathing (coach 2026-11-12); the audit of 2026-11-26 cut them
+// to the two that explain why. The block's own minutes go in the text.
+export function explorationFocusSlides(min: { warmup: number; breathing: number; flash: number; project: number }): ExplorationSlide[] {
+  return [
+    {
+      poster: "Focus",
+      icon: "eye",
+      title: "Exploration needs focus",
+      text: "New routes, three goes each, no reading them first. You only get a few chances, so your head has to be on the wall, not somewhere else.",
+    },
+    {
+      poster: "Breathe",
+      icon: "leaf",
+      title: "Why breathe first",
+      text: `${min.breathing} minutes of slow breathing calm your body and quiet your thoughts. It's the switch from warming up to paying full attention.`,
+    },
+  ]
 }
 
 // ─── Part 1 ──────────────────────────────────────────────────────────────────
@@ -100,6 +206,13 @@ export function nextExplorationColour(colour: string, routes: ExplorationRoute[]
 // Goes ("pegues") in part 1.
 export function explorationGoes(routes: ExplorationRoute[]): number {
   return routes.reduce((t, r) => t + (r.sent ? r.tries : Math.max(r.tries, EXPLORATION_MAX_TRIES)), 0)
+}
+
+// Part 2's colours: those of the routes that didn't go, once each, easiest
+// first (the chips on the running screen's notes).
+export function notSentColours(routes: ExplorationRoute[]): string[] {
+  const colours = [...new Set(routes.filter((r) => !r.sent).map((r) => r.colour))]
+  return colours.sort((a, b) => colourIndex(a) - colourIndex(b))
 }
 
 // ─── Points ──────────────────────────────────────────────────────────────────

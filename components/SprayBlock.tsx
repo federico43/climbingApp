@@ -11,7 +11,7 @@ import {
 } from "@/services/BoulderGraphService"
 import { shared_stylesSheet, TopBar } from "@/utils/BlockStyles"
 import { useNextBlockLabel } from "@/utils/blockNav"
-import { useBlockTimer } from "@/utils/blockTimer"
+import { useBlockSecondsLeft, useBlockTimer, useRestPause } from "@/utils/blockTimer"
 import { resumedBlockStart } from "@/utils/progression/projectBouldering"
 import { parseVariations, ROUTE_TYPE_LABEL, type RouteType, type RouteVariations } from "@/utils/sequenceVariations"
 import { BoulderLevelOptions, colourLabel } from "@/utils/boulderColours"
@@ -21,6 +21,9 @@ import {
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { ringFill, timerColor, TimerRing } from "@/components/IntervalVisuals"
 import { Ionicons } from "@expo/vector-icons"
+import VideoRecorder from "@/components/VideoRecorder"
+import { saveVideoLocally } from "@/utils/saveVideo"
+import { ID } from "appwrite"
 import * as Haptics from "expo-haptics"
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native"
@@ -93,6 +96,7 @@ export function SprayBlock({
   const athleteId = User?.$id
   const nextLabel = useNextBlockLabel("Continue")
   const blockTimer = useBlockTimer()
+  const rest = useRestPause()
   const settings = spraySettings(block)
   const routeType = settings.routeType as RouteType
   const title = block.blockName || "Spray wall"
@@ -101,10 +105,17 @@ export function SprayBlock({
   const timed = isTime || settings.timeCap != null
   const limitSecs = (isTime ? settings.minutes : settings.timeCap ?? 0) * 60
 
-  // Resuming: clock rebuilt from the attempts, back on the last sequence.
-  const [startedAt, setStartedAt] = useState<number | null>(() => resumedBlockStart(attempts.map((a) => a.timestamp)))
-  const [now, setNow] = useState(Date.now())
-  const secondsLeft = startedAt == null ? limitSecs : limitSecs - Math.floor((now - startedAt) / 1000)
+  // The block's clock is the workout header's timer pill (Federico's design
+  // 2026-12-08), pausable there. Resuming: rebuilt from the attempts, back on
+  // the last sequence.
+  const startedAt = blockTimer.startedAt
+  const left = useBlockSecondsLeft()
+  const secondsLeft = left ?? limitSecs
+  const clockStart = blockTimer.start
+  const resumeAt = resumedBlockStart(attempts.map((a) => a.timestamp))
+  useEffect(() => {
+    if (resumeAt != null && startedAt == null) clockStart({ at: resumeAt, total: timed ? limitSecs : 0 })
+  }, [resumeAt, startedAt, clockStart, timed, limitSecs])
   const [routeId, setRouteId] = useState<string | null>(() => [...attempts].reverse().find((a) => a.routeId)?.routeId ?? null)
   const [phase, setPhase] = useState<Phase>(() => (attempts.some((a) => a.routeId) ? "work" : "intro"))
   const [overtime, setOvertime] = useState(false) // "One more attempt" after the end
@@ -138,13 +149,6 @@ export function SprayBlock({
     getSprayWalls().then((w) => { if (!cancelled) setWalls(w) }).catch(() => { if (!cancelled) setWalls((w) => w ?? []) })
     return () => { cancelled = true }
   }, [athleteId, reloadKey])
-
-  // Tick the block clock (time blocks).
-  useEffect(() => {
-    if (!timed || startedAt == null) return
-    const id = setInterval(() => setNow(Date.now()), 500)
-    return () => clearInterval(id)
-  }, [timed, startedAt])
 
   // The end: time's up (time blocks) or the attempt target reached — asked
   // once the athlete is between attempts, never mid-rest.
@@ -220,15 +224,32 @@ export function SprayBlock({
 
   function choose(id: string) {
     setRouteId(id)
-    blockTimer.start()
-    if (startedAt == null) { setStartedAt(Date.now()); setNow(Date.now()) }
+    setClipId(null) // a clip filmed on the previous sequence stays in the library, unlinked
+    blockTimer.start({ total: timed ? limitSecs : 0 })
     setPhase("work")
+  }
+
+  // Filming an attempt (same recorder and save as Project bouldering): the
+  // clip is saved when the camera closes, then Top / Fell logs the attempt
+  // with its videoId.
+  const [showCamera, setShowCamera] = useState(false)
+  const [clipId, setClipId] = useState<string | null>(null)
+
+  function onVideo(uri: string) {
+    setShowCamera(false)
+    const rowId = ID.unique()
+    saveVideoLocally(uri, block.type, {
+      projectName: `${title} · ${route?.name ?? "Sequence"} · attempt ${loggedTries + 1}`,
+      rowId,
+    })
+    setClipId(rowId)
   }
 
   function record(success: boolean) {
     if (!routeId) return
     Haptics.impactAsync(success ? Haptics.ImpactFeedbackStyle.Heavy : Haptics.ImpactFeedbackStyle.Light).catch(() => {})
-    logAttempt({ success, routeId, variation: "original" })
+    logAttempt({ success, routeId, variation: "original", ...(clipId ? { videoId: clipId } : {}) })
+    setClipId(null)
     // The last attempt (target reached, time's up, or the "one more" after
     // the end) goes straight to the end — no rest to sit through first.
     const endsNow = overtime || timeUp || (!isTime && loggedTries + 1 >= settings.attempts)
@@ -299,15 +320,6 @@ export function SprayBlock({
   const pendingPreviewChoose = useRef<string | null>(null)
   const previewRow = preview ? routes?.get(preview) ?? null : null
 
-  const timeChip = timed && startedAt != null && (
-    <TimerRing
-      size={46}
-      fill={ringFill(limitSecs, secondsLeft)}
-      color={timerColor(C, secondsLeft > 0 ? "work" : "over")}
-      seconds={Math.max(0, secondsLeft)}
-      text={secondsLeft > 0 ? clock(secondsLeft) : "0:00"}
-    />
-  )
   // Attempts blocks: one segment per attempt, green = top, red = fell.
   const results = attempts.filter((a) => a.routeId).map((a) => !!a.success)
   const attemptBar = (label: string) => !isTime && (
@@ -579,17 +591,23 @@ export function SprayBlock({
     return (
       <View style={shared_styles.screen}>
         <TopBar title={title} onBack={loggedTries === 0 ? openChooser : undefined} />
-        <View style={s.workHeader}>
-          <View style={{ flex: 1 }}>
-            <Text style={s.routeName} numberOfLines={1}>{route?.name ?? "Sequence"}</Text>
-            <Text style={s.meta}>
-              {onRoute.tries === 0
-                ? "First attempt on this one"
-                : `This one: ${onRoute.sends} top${onRoute.sends !== 1 ? "s" : ""} · ${onRoute.tries} attempt${onRoute.tries !== 1 ? "s" : ""}`}
-            </Text>
-          </View>
-          {timeChip}
-        </View>
+        {(() => {
+          const lead = (
+            <>
+              <Text style={s.routeName} numberOfLines={1}>{route?.name ?? "Sequence"}</Text>
+              <Text style={s.meta} numberOfLines={1}>
+                {onRoute.tries === 0
+                  ? "First attempt on this one"
+                  : `This one: ${onRoute.sends} top${onRoute.sends !== 1 ? "s" : ""} · ${onRoute.tries} attempt${onRoute.tries !== 1 ? "s" : ""}`}
+              </Text>
+            </>
+          )
+          return (
+            <View style={s.workHeader}>
+              <View style={{ flex: 1 }}>{lead}</View>
+            </View>
+          )
+        })()}
         {attemptBar(`Attempt ${nextAttempt} of ${settings.attempts}`)}
         <View style={s.wall}>
           {route ? (
@@ -601,6 +619,19 @@ export function SprayBlock({
               naturalSize={wallSize(route)}
             />
           ) : <ActivityIndicator color={C.green} style={{ flex: 1 }} />}
+        </View>
+        <View style={s.filmRow}>
+          {clipId ? (
+            <View style={s.linkRow}>
+              <Ionicons name="videocam" size={16} color={C.green} />
+              <Text style={[s.link, { color: C.green }]}>Clip saved · tap Top or Fell</Text>
+            </View>
+          ) : (
+            <Pressable onPress={() => setShowCamera(true)} hitSlop={8} style={s.linkRow}>
+              <Ionicons name="videocam-outline" size={16} color={C.textSecondary} />
+              <Text style={s.link}>Film this one</Text>
+            </Pressable>
+          )}
         </View>
         <View style={s.actions}>
           <Pressable style={({ pressed }) => [s.bigBtn, s.fellBtn, pressed && s.pressed]} onPress={() => record(false)}>
@@ -622,6 +653,11 @@ export function SprayBlock({
           </Pressable>
         </View>
         {modals}
+        {showCamera && (
+          <View style={s.cameraOverlay}>
+            <VideoRecorder onFinish={onVideo} onClose={() => setShowCamera(false)} />
+          </View>
+        )}
       </View>
     )
   }
@@ -648,7 +684,7 @@ export function SprayBlock({
               </Text>
             )}
           </View>
-          <TimerRing size={92} fill={fill} color={timerColor(C, t > 0 ? "rest" : "over")} seconds={t} text={t > 0 ? clock(t) : "go!"} />
+          <TimerRing size={92} fill={fill} color={timerColor(C, t > 0 ? "rest" : "over")} seconds={t} text={t > 0 ? clock(t) : "go!"} paused={rest.paused} onTogglePause={t > 0 ? rest.toggle : undefined} />
         </View>
         {attemptBar(`Next: attempt ${nextAttempt} of ${settings.attempts}`)}
         <View style={s.restOptions}>
@@ -862,7 +898,9 @@ const sheet = paperSheet((C) => StyleSheet.create({
   chipUrgent: { backgroundColor: C.red },
   chipText: { fontSize: 18, fontWeight: "800", color: C.textPrimary, fontVariant: ["tabular-nums"] },
   wall: { flex: 1, marginHorizontal: 12, borderRadius: 14, overflow: "hidden", backgroundColor: "#000" },
-  actions: { flexDirection: "row", gap: 12, paddingHorizontal: 20, paddingTop: 14 },
+  actions: { flexDirection: "row", gap: 12, paddingHorizontal: 20, paddingTop: 10 },
+  filmRow: { alignItems: "center", paddingTop: 12 },
+  cameraOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 10, backgroundColor: "#000" },
   bigBtn: { flex: 1, height: 84, borderRadius: 20, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8 },
   topBtn: { backgroundColor: C.green },
   fellBtn: { backgroundColor: "rgba(219,80,74,0.10)", borderWidth: 2, borderColor: "rgba(219,80,74,0.45)" },

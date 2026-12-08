@@ -1,10 +1,9 @@
 import { BlockIntro } from "@/components/BlockIntro"
 import { minutesLabel } from "@/utils/blockIntro"
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
-import { ringFill, timerColor, TimerRing } from "@/components/IntervalVisuals"
 import { account } from "@/components/AppWrite"
 import { getBoulderLevels, logRecord } from "@/services/BoulderGraphService"
-import { shared_stylesSheet, topBar_stylesSheet, TopBar } from "@/utils/BlockStyles"
+import { SetHeaderBack, shared_stylesSheet, topBar_stylesSheet, TopBar } from "@/utils/BlockStyles"
 import { ID } from "appwrite"
 import { useEffect, useRef, useState } from "react"
 import {
@@ -18,7 +17,7 @@ import {
 } from "react-native"
 import { useNextBlockLabel } from "@/utils/blockNav"
 import { WALLS, wallLabel } from "@/utils/routeExploration"
-import { useBlockTimerAlert } from "@/hooks/useBlockTimerAlert"
+import { useBlockSecondsLeft, useBlockTimer } from "@/utils/blockTimer"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -56,13 +55,8 @@ function calcScore(climbs: ClimbEntry[]): number {
   return climbs.reduce((sum, c) => sum + climbPoints(c), 0)
 }
 
-function formatTime(seconds: number): string {
-  const m = Math.floor(seconds / 60)
-  const s = seconds % 60
-  return `${m}:${String(s).padStart(2, "0")}`
-}
-
 // ─── Block ────────────────────────────────────────────────────────────────────
+
 
 interface Props {
   block: any
@@ -88,14 +82,10 @@ export function ExplorationSessionBlock({ block, logAttempt, goToNextBlock, goTo
   const [wall, setWall] = useState<string | null>(null)
   const [phase, setPhase] = useState<"intro" | "active" | "review">("intro")
   const [saving, setSaving] = useState(false)
-  const [timeRemaining, setTimeRemaining] = useState<number | null>(
-    timeLimitSeconds > 0 ? timeLimitSeconds : null
-  )
-  const timerRef    = useRef<ReturnType<typeof setInterval> | null>(null)
-  const timerEndRef = useRef<number | null>(null)
-  // When the running time limit ends (null when none) — beeps / notifies.
-  const [endsAt, setEndsAt] = useState<number | null>(null)
-  useBlockTimerAlert(endsAt, block?.blockName || "Exploration session")
+  // The block's clock is the workout header's timer pill (it beeps at 0:00);
+  // the session ends by itself when it runs out.
+  const blockTimer = useBlockTimer()
+  const left = useBlockSecondsLeft()
   const climbsRef   = useRef<ClimbEntry[]>([])
 
   // keep ref in sync so the timer callback can access latest climbs
@@ -119,31 +109,18 @@ export function ExplorationSessionBlock({ block, logAttempt, goToNextBlock, goTo
       finally { setLoadingLevels(false) }
     }
     load()
-    return () => { if (timerRef.current) clearInterval(timerRef.current) }
   }, [])
 
   function stopTimer() {
-    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null }
-    setEndsAt(null)
+    blockTimer.stop()
   }
 
-  function startTimer() {
-    if (!timeLimitSeconds) return
-    timerEndRef.current = Date.now() + timeLimitSeconds * 1000
-    setEndsAt(timerEndRef.current)
-    setTimeRemaining(timeLimitSeconds)
-    timerRef.current = setInterval(() => {
-      const remaining = Math.ceil((timerEndRef.current! - Date.now()) / 1000)
-      if (remaining <= 0) {
-        clearInterval(timerRef.current!)
-        timerRef.current = null
-        setTimeRemaining(0)
-        finishSession(climbsRef.current)
-      } else {
-        setTimeRemaining(remaining)
-      }
-    }, 200)
-  }
+  // Time's up: the session ends with what's logged (once).
+  const timeUp = phase === "active" && timeLimitSeconds > 0 && left != null && left <= 0
+  useEffect(() => {
+    if (timeUp) finishSession(climbsRef.current)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once when the clock runs out
+  }, [timeUp])
 
   function addClimb() {
     if (!selectedLevelId || !wall) return
@@ -239,7 +216,7 @@ export function ExplorationSessionBlock({ block, logAttempt, goToNextBlock, goTo
         note={description}
         notesTitle={block?.description?.trim() ? "Coach notes" : "How it works"}
         startSub={["Boulder logger", minutesLabel(block?.timeLimit)].filter(Boolean).join(" · ")}
-        onStart={() => { setPhase("active"); if (timeLimitSeconds) startTimer() }}
+        onStart={() => { setPhase("active"); if (timeLimitSeconds) blockTimer.start() }}
       />
     )
   }
@@ -324,28 +301,15 @@ export function ExplorationSessionBlock({ block, logAttempt, goToNextBlock, goTo
 
   return (
     <View style={shared_styles.screen}>
+      {/* The header's Back: to the intro (the clock with it). */}
+      <SetHeaderBack onBack={() => { stopTimer(); setPhase("intro") }} />
       {/* Active phase top bar — same visual style as TopBar */}
       <View style={topBar_styles.bar}>
-        <Pressable
-          onPress={() => { stopTimer(); setPhase("intro") }}
-          style={{ width: 40, justifyContent: "center" }}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        >
-          <Text style={topBar_styles.backText}>←</Text>
-        </Pressable>
+        <View style={{ width: 40 }} />
         <Text style={topBar_styles.title} numberOfLines={1}>
           {block?.blockName || "Boulder Logger"}
         </Text>
         <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
-          {timeRemaining !== null && (
-            <TimerRing
-              size={46}
-              fill={ringFill(timeLimitSeconds, timeRemaining)}
-              color={timerColor(C, timeRemaining > 0 ? "work" : "over")}
-              seconds={timeRemaining}
-              text={formatTime(timeRemaining)}
-            />
-          )}
           {climbs.length > 0 && (
             <View style={styles.scoreBadge}>
               <Text style={styles.scoreBadgeText}>

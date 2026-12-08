@@ -1,4 +1,5 @@
-import { Card, GhostButton, MintButton, usePaper, usePaperStyles } from "@/components/paper"
+import { Card, GhostButton, MintButton, Mono, usePaper, usePaperStyles } from "@/components/paper"
+import { hexAlpha } from "@/components/paper/Cards"
 import type { PaperTheme } from "@/theme/paper/tokens"
 import { font } from "@/theme/paper/tokens"
 import { getSessions, type ProtocolRow, type SessionRow } from "@/services/BoulderGraphService"
@@ -36,11 +37,15 @@ export function HomeworkSection({
   sessions: sessionsProp,
   onStart,
   onChanged,
+  compact,
 }: {
   homework: ProtocolRow[]
   sessions?: SessionRow[] | null // fetched here when not given
   onStart: (hw: ProtocolRow) => void
   onChanged: () => void
+  // The slimmer home slide (mock-up 2026-12-05): a label + one tappable row
+  // per homework; tapping opens its actions.
+  compact?: boolean
 }) {
   const [ownSessions, setOwnSessions] = useState<SessionRow[] | null>(null)
   useEffect(() => {
@@ -116,20 +121,36 @@ export function HomeworkSection({
 
   return (
     <>
-      <Card homework style={{ gap: 4 }}>
-        {items.map(({ hw, status }, i) => (
-          <HomeworkItem
-            key={hw.$id}
-            hw={hw}
-            status={status}
-            today={today}
-            onPick={() => setScheduling(hw)}
-            onDecline={() => setDeclining(hw)}
-            onStart={() => onStart(hw)}
-            first={i === 0}
-          />
-        ))}
-      </Card>
+      {compact ? (
+        <View style={{ gap: 14 }}>
+          {items.map(({ hw, status }) => (
+            <CompactHomework
+              key={hw.$id}
+              hw={hw}
+              status={status}
+              today={today}
+              onPick={() => setScheduling(hw)}
+              onDecline={() => setDeclining(hw)}
+              onStart={() => onStart(hw)}
+            />
+          ))}
+        </View>
+      ) : (
+        <Card homework style={{ gap: 4 }}>
+          {items.map(({ hw, status }, i) => (
+            <HomeworkItem
+              key={hw.$id}
+              hw={hw}
+              status={status}
+              today={today}
+              onPick={() => setScheduling(hw)}
+              onDecline={() => setDeclining(hw)}
+              onStart={() => onStart(hw)}
+              first={i === 0}
+            />
+          ))}
+        </Card>
+      )}
 
       <PromptModal hw={prompt} onClose={() => closePrompt()} onPick={() => closePrompt(() => setScheduling(prompt))} />
       {scheduling && (
@@ -172,6 +193,106 @@ function statusLine(t: PaperTheme, hw: ProtocolRow, status: HomeworkStatus, toda
         : { text: `Pick a day before ${shortDay(due)}`, color: t.textMuted }
     }
   }
+}
+
+// The short status at the right of the label ("OVERDUE · THU 3 DEC").
+function statusChip(hw: ProtocolRow, status: HomeworkStatus, today: string): string {
+  const due = dueByOf(hw)
+  switch (status.state) {
+    case "scheduled": {
+      const day = status.date === today ? "Today" : status.date === addDays(today, 1) ? "Tomorrow" : shortDay(status.date!)
+      return `${day} · ${timeLabel(new Date(hw.scheduledFor!))}`
+    }
+    case "overdue": return `Overdue · ${shortDay(due)}`
+    case "missed": return `Missed · ${shortDay(status.date!)}`
+    case "cant_attend": return `Can't make it · ${shortDay(due)}`
+    default: return `Due ${shortDay(due)}`
+  }
+}
+
+// Read-only homework rows for the coach's view of an athlete's home: the same
+// look as the athlete's compact rows, nothing to tap, and none of the side
+// effects (reminders, the "You've got homework" prompt) that run on the
+// athlete's phone.
+export function HomeworkPreview({ homework, sessions }: { homework: ProtocolRow[]; sessions: SessionRow[] }) {
+  const t = usePaper()
+  const today = localDateStr(new Date())
+  const items = homework
+    .map((hw) => ({ hw, status: homeworkStatus(hw, sessions, today) }))
+    .filter(({ hw, status }) => status.state !== "done"
+      && (status.state !== "overdue" || today <= addDays(dueByOf(hw), OVERDUE_SHOWN_DAYS)))
+    .sort((a, b) => dueByOf(a.hw).localeCompare(dueByOf(b.hw)))
+  if (items.length === 0) return null
+  return (
+    <View style={{ gap: 14 }}>
+      {items.map(({ hw, status }) => (
+        <View key={hw.$id}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8, gap: 10 }}>
+            <Mono color={t.pink} size={11}>Homework</Mono>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1 }}>
+              <Ionicons name="time-outline" size={14} color={t.pink} />
+              <Mono color={t.pink} size={11} numberOfLines={1}>{statusChip(hw, status, today)}</Mono>
+            </View>
+          </View>
+          <View style={{ borderWidth: 1.5, borderColor: hexAlpha(t.pink, 0.7), borderRadius: 22, backgroundColor: t.card, flexDirection: "row", alignItems: "center", gap: 14, padding: 16 }}>
+            <Ionicons name="school-outline" size={26} color={t.pink} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: font.bold, fontSize: 21, color: t.ink }} numberOfLines={2}>{hw.name}</Text>
+              <Text style={{ fontFamily: font.body, fontSize: 15, color: t.textMuted, marginTop: 1 }}>{extraSessionOf(hw) ? "On your own" : "From your coach"}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={t.ink} />
+          </View>
+        </View>
+      ))}
+    </View>
+  )
+}
+
+function CompactHomework({ hw, status, today, onPick, onDecline, onStart }: {
+  hw: ProtocolRow; status: HomeworkStatus; today: string
+  onPick: () => void; onDecline: () => void; onStart: () => void
+}) {
+  const t = usePaper()
+  const [open, setOpen] = useState(false)
+  const canPick = daysToPick(today, dueByOf(hw)).length > 0
+  const scheduled = status.state === "scheduled" || status.state === "missed"
+  const line = statusLine(t, hw, status, today)
+  const extra = extraSessionOf(hw)
+  return (
+    <View>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8, gap: 10 }}>
+        <Mono color={t.pink} size={11}>Homework</Mono>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1 }}>
+          <Ionicons name="time-outline" size={14} color={t.pink} />
+          <Mono color={t.pink} size={11} numberOfLines={1}>{statusChip(hw, status, today)}</Mono>
+        </View>
+      </View>
+      <View style={{ borderWidth: 1.5, borderColor: hexAlpha(t.pink, 0.7), borderRadius: 22, backgroundColor: t.card, overflow: "hidden" }}>
+        <Pressable onPress={() => setOpen((o) => !o)} accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${hw.name}, homework`}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 14, padding: 16 }}>
+            <Ionicons name="school-outline" size={26} color={t.pink} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: font.bold, fontSize: 21, color: t.ink }} numberOfLines={2}>{hw.name}</Text>
+              <Text style={{ fontFamily: font.body, fontSize: 15, color: t.textMuted, marginTop: 1 }}>{extra ? "On your own" : "From your coach"}</Text>
+            </View>
+            <Ionicons name={open ? "chevron-down" : "chevron-forward"} size={20} color={t.ink} />
+          </View>
+        </Pressable>
+        {open && (
+          <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 10, borderTopWidth: 1, borderTopColor: t.hairline, paddingTop: 12 }}>
+            <Text style={{ fontFamily: font.bodyBold, fontSize: 14, color: line.color }}>{line.text}</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              {canPick && (
+                <GhostButton compact icon="calendar-outline" label={status.state === "scheduled" ? "Move" : "Pick a day"} onPress={onPick} />
+              )}
+              {scheduled && <GhostButton compact label="I can't attend" onPress={onDecline} />}
+              <MintButton compact icon="play" label="Start" onPress={onStart} style={{ marginLeft: "auto" }} />
+            </View>
+          </View>
+        )}
+      </View>
+    </View>
+  )
 }
 
 function HomeworkItem({ hw, status, today, onPick, onDecline, onStart, first }: {
