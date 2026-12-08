@@ -1,6 +1,7 @@
 import { useHoldUpdates } from "@/utils/updateHold"
 import { DebugLogOverlay } from '@/components/DebugLogOverlay';
 import { useHoldTimerSound } from "@/services/timerSound"
+import { holdRecordingAudio } from "@/services/recordingAudio"
 import { ATHLETE_CLIP_BITRATE, RECORDING_CODEC } from "@/services/recordingQuality"
 import {
   elapsedLabel,
@@ -14,7 +15,6 @@ import {
 } from "@/utils/recordingAttempt"
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
-import { Audio, InterruptionModeAndroid, InterruptionModeIOS } from 'expo-av';
 import { CameraType, CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import Constants from "expo-constants"
 import * as Device from "expo-device"
@@ -36,21 +36,6 @@ const RING_SIZE   = 84
 const RING_BORDER = 4
 const INNER_IDLE  = 64
 const INNER_REC   = 28
-
-// Same settings on mount and right before every recording: other screens
-// (expo-video players, the Intervals / S&C timers) switch the shared iOS
-// audio session to playback-only, and recording needs it in record mode.
-// MixWithOthers keeps music already playing in another app going.
-function setRecordingAudioMode() {
-  return Audio.setAudioModeAsync({
-    allowsRecordingIOS: true,
-    playsInSilentModeIOS: true,
-    staysActiveInBackground: false,
-    interruptionModeIOS: InterruptionModeIOS.MixWithOthers,
-    interruptionModeAndroid: InterruptionModeAndroid.DuckOthers,
-    shouldDuckAndroid: true,
-  })
-}
 
 // iOS reports lenses as localized device names (e.g. "Back Ultra Wide Camera"),
 // not stable IDs, and lumps in virtual multi-lens devices ("Dual", "Triple")
@@ -177,15 +162,19 @@ export default function VideoRecorder({ onFinish, onClose }: any) {
 
   const activeLensId = selectedLens
 
-  // Let the camera's mic activate without cutting off music/podcasts already
-  // playing in another app (e.g. Spotify) — default iOS/Android behavior
-  // otherwise stops other audio the moment recording starts.
+  // Music (Spotify etc.) keeps playing while the athlete records: the patched
+  // expo-camera sets the audio session itself, mixing with other apps (see
+  // patches/expo-camera+17.0.10.patch). Nothing here may set it again while
+  // the camera holds the mic. That's why there's no expo-av audio mode here
+  // any more: its "allowsRecordingIOS" stayed on after the camera closed, so
+  // every later timer beep put the phone in call mode (music to the earpiece,
+  // Bluetooth headphones to call quality). And expo-video is held off the
+  // session while the camera with sound is open (services/recordingAudio.ts).
+  const cameraWithSound = soundPrefLoaded && !previewUri && !muted
   useEffect(() => {
-    console.log("VideoRecorder: mounted, setting audio mode")
-    setRecordingAudioMode()
-      .then(() => console.log("VideoRecorder: audio mode set"))
-      .catch((err) => console.error("VideoRecorder: setAudioModeAsync failed:", err))
-  }, [])
+    if (!cameraWithSound) return
+    return holdRecordingAudio()
+  }, [cameraWithSound])
 
   // The CameraView unmounts while previewing, so a later remount has to wait
   // for its own onCameraReady again (a fresh camera after a failure resets
@@ -312,9 +301,6 @@ export default function VideoRecorder({ onFinish, onClose }: any) {
     setIsRecording(true);
     try {
       const freeBytes = await FileSystem.getFreeDiskStorageAsync().catch(() => null)
-      if (!muted) {
-        await setRecordingAudioMode().catch((err) => console.warn(`${tag()} setAudioModeAsync failed:`, err))
-      }
       if (attempt.stoppedAt != null || !isCurrent()) {
         // Stopped (or the camera was replaced) before the native recording
         // was even asked to start: there's nothing to wait for.
