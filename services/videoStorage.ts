@@ -1,5 +1,7 @@
 import { account, functions, tablesDB } from "@/components/AppWrite"
-import { DATABASE_ID, listAllRows } from "@/services/BoulderGraphService"
+import { DATABASE_ID, deleteStorageFile, listAllRows } from "@/services/BoulderGraphService"
+import { unknownColumn } from "@/utils/appwriteErrors"
+import { parseVideoThumb } from "@/utils/videoThumb"
 import { ExecutionMethod, ID, Query } from "appwrite"
 import * as FileSystem from "expo-file-system/legacy"
 
@@ -22,6 +24,9 @@ export interface VideoRow {
   durationSec?: number
   // Pulled in from the camera roll rather than recorded live during a block.
   imported?: boolean
+  // Small picture + displayed size, made on the athlete's phone at upload
+  // (JSON, utils/videoThumb.ts). Unset on older clips.
+  thumb?: string | null
 }
 
 export interface VideoMeta {
@@ -49,12 +54,14 @@ export function videoExtOf(uri: string): string {
 }
 
 // Ask the function for a short-lived presigned PUT URL + the final public URL.
-async function requestUploadUrl(ext: string): Promise<PresignResult> {
+// `image` puts the object under images/ with an image content type (a clip's
+// thumbnail picture).
+async function requestUploadUrl(ext: string, kind: "video" | "image" = "video"): Promise<PresignResult> {
   if (!VIDEO_PRESIGN_FUNCTION_ID) throw new Error("Video upload is not configured yet.")
   const startedAt = Date.now()
   const execution = await functions.createExecution({
     functionId: VIDEO_PRESIGN_FUNCTION_ID,
-    body: JSON.stringify({ ext }),
+    body: JSON.stringify(kind === "image" ? { ext, kind } : { ext }),
     async: false,
     method: ExecutionMethod.POST,
   })
@@ -66,8 +73,9 @@ async function requestUploadUrl(ext: string): Promise<PresignResult> {
   return JSON.parse(execution.responseBody) as PresignResult
 }
 
-// Save the metadata row (the bytes are already in R2).
-export async function createVideoRow(url: string, key: string, meta: VideoMeta): Promise<VideoRow> {
+// Save the metadata row (the bytes are already in R2). `thumb`: the clip's
+// picture and size (utils/videoThumb.ts), when it could be made.
+export async function createVideoRow(url: string, key: string, meta: VideoMeta, thumb?: string | null): Promise<VideoRow> {
   const user = await account.get()
   const data: any = { userId: user.$id, url, key }
   if (meta.blockType) data.blockType = meta.blockType
@@ -76,10 +84,22 @@ export async function createVideoRow(url: string, key: string, meta: VideoMeta):
   if (meta.grade) data.grade = meta.grade
   if (meta.durationSec != null) data.durationSec = Math.round(meta.durationSec)
   if (meta.imported) data.imported = true
-  const row = await tablesDB.createRow({
-    databaseId: DATABASE_ID, tableId: VIDEOS_TABLE, rowId: meta.rowId ?? ID.unique(), data,
-  })
-  return row as unknown as VideoRow
+  if (thumb) data.thumb = thumb
+  const rowId = meta.rowId ?? ID.unique()
+  try {
+    const row = await tablesDB.createRow({ databaseId: DATABASE_ID, tableId: VIDEOS_TABLE, rowId, data })
+    return row as unknown as VideoRow
+  } catch (e: any) {
+    // No `thumb` column yet (scripts/video-thumbs/create-column.mjs): save
+    // the clip without it, and drop the picture nobody will point to.
+    if (!data.thumb || unknownColumn(e?.message) !== "thumb") throw e
+    console.warn("[upload] videos.thumb column missing, saving the clip without its picture")
+    const pictureUrl = parseVideoThumb(data.thumb)?.url
+    if (pictureUrl) deleteStorageFile(pictureUrl).catch(() => {})
+    delete data.thumb
+    const row = await tablesDB.createRow({ databaseId: DATABASE_ID, tableId: VIDEOS_TABLE, rowId, data })
+    return row as unknown as VideoRow
+  }
 }
 
 // Presign → PUT the file straight to R2. Foreground session on purpose: a
@@ -102,6 +122,22 @@ export async function putVideoObject(localUri: string): Promise<{ url: string; k
     throw new Error(`R2 upload failed (${result.status})`)
   }
   return { url: publicUrl, key }
+}
+
+// A clip's thumbnail picture (a small JPEG) to R2, next to project and
+// exercise photos under images/. Foreground for the same reason as the clip.
+export async function putThumbObject(localUri: string): Promise<string> {
+  const { uploadUrl, publicUrl, contentType } = await requestUploadUrl("jpg", "image")
+  const result = await FileSystem.uploadAsync(uploadUrl, localUri, {
+    httpMethod: "PUT",
+    uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+    sessionType: FileSystem.FileSystemSessionType.FOREGROUND,
+    headers: { "Content-Type": contentType },
+  })
+  if (result.status < 200 || result.status >= 300) {
+    throw new Error(`R2 thumbnail upload failed (${result.status})`)
+  }
+  return publicUrl
 }
 
 // Coach: list a given athlete's clips, newest first.
@@ -145,17 +181,19 @@ async function deleteVideoObject(key: string): Promise<void> {
   }
 }
 
-// Coach: fully remove a clip — the metadata row, the R2 object, and any
-// feedback left on it (rows + the coach's bubble recordings). The clip's row
-// goes first (the user-visible part); the rest is best-effort so a transient
-// failure can't block the delete or strand the row.
-export async function deleteVideo(row: Pick<VideoRow, "$id" | "key">): Promise<void> {
+// Coach: fully remove a clip — the metadata row, the R2 object, its
+// thumbnail picture, and any feedback left on it (rows + the coach's bubble
+// recordings). The clip's row goes first (the user-visible part); the rest is
+// best-effort so a transient failure can't block the delete or strand the row.
+export async function deleteVideo(row: Pick<VideoRow, "$id" | "key" | "thumb">): Promise<void> {
   const feedback = await getFeedbackForVideo(row.$id).catch((e) => {
     console.warn("[video] could not load feedback to delete:", e?.message ?? e)
     return [] as VideoFeedbackRow[]
   })
   await deleteVideoRow(row.$id)
   const cleanup: Promise<void>[] = [deleteVideoObject(row.key)]
+  const pictureUrl = parseVideoThumb(row.thumb)?.url
+  if (pictureUrl) cleanup.push(deleteStorageFile(pictureUrl))
   for (const fb of feedback) {
     cleanup.push(tablesDB.deleteRow({ databaseId: DATABASE_ID, tableId: FEEDBACK_TABLE, rowId: fb.$id }).then(() => {}))
     cleanup.push(deleteVideoObject(fb.bubbleVideoKey))

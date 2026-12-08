@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import * as FileSystem from "expo-file-system/legacy"
 import { useEffect, useState } from "react"
+import { makeUploadThumb } from "@/services/clipThumbs"
 import { sendVideoUploadedNotification } from "@/services/notifications"
 import { createVideoRow, putVideoObject, VIDEO_PRESIGN_FUNCTION_ID, VideoMeta } from "@/services/videoStorage"
 
@@ -10,10 +11,12 @@ import { createVideoRow, putVideoObject, VIDEO_PRESIGN_FUNCTION_ID, VideoMeta } 
 // filename in the video library folder — the absolute path isn't stored
 // because iOS can move the app container between launches/updates.
 //
-// An upload is two steps: PUT the bytes to R2, then create the `videos` row
-// the coach actually sees. The R2 object is recorded as soon as the PUT
-// succeeds, so a failed row creation retries just that step instead of
-// uploading the whole clip again (which would also orphan the first copy).
+// An upload is three steps: PUT the bytes to R2, make the clip's small
+// picture (from the file here, so the coach's Videos tab doesn't have to read
+// the clip for it), then create the `videos` row the coach actually sees. The
+// R2 object and the picture are recorded as soon as each is done, so a failed
+// row creation retries just that step instead of uploading the whole clip
+// again (which would also orphan the first copy).
 
 export type UploadStatus = "pending" | "uploading" | "uploaded" | "failed"
 
@@ -26,6 +29,10 @@ export interface QueuedUpload {
   nextAttemptAt?: number
   lastError?: string
   object?: { url: string; key: string }
+  // The clip's picture + size for `videos.thumb` (services/clipThumbs.ts),
+  // made once after the clip is up: null = it couldn't be made, the row is
+  // saved without it.
+  thumb?: string | null
   remoteId?: string
   // false = the clip is up but the coach's push hasn't gone out yet (retried
   // on the next pass). Left unset on entries from before the push existed,
@@ -94,6 +101,18 @@ export async function removeFromUploadQueue(filename: string): Promise<void> {
   await save(q.filter((e) => e.filename !== filename))
 }
 
+// The athlete's own file of an uploaded clip (by its `videos` row id), while
+// it's still in their library — it plays with no download. Uploaded entries
+// are kept for KEEP_UPLOADED_MS, so older clips aren't found.
+export async function localCopyOfUpload(remoteId: string): Promise<string | null> {
+  if (!FileSystem.documentDirectory) return null
+  const entry = (await load()).find((e) => e.remoteId === remoteId)
+  if (!entry) return null
+  const uri = videoDir() + entry.filename
+  const info = await FileSystem.getInfoAsync(uri).catch(() => null)
+  return info?.exists ? uri : null
+}
+
 // Manual "retry now" from the Library: skip the backoff wait.
 export async function retryUpload(filename: string): Promise<void> {
   await update(filename, { status: "pending", nextAttemptAt: undefined })
@@ -149,9 +168,14 @@ async function runQueue(ignoreBackoff: boolean): Promise<void> {
         object = await putVideoObject(localUri)
         await update(entry.filename, { object })
       }
+      let thumb = entry.thumb
+      if (thumb === undefined) {
+        thumb = await makeUploadThumb(localUri)
+        await update(entry.filename, { thumb })
+      }
       let remoteId: string
       try {
-        remoteId = (await createVideoRow(object.url, object.key, entry.meta)).$id
+        remoteId = (await createVideoRow(object.url, object.key, entry.meta, thumb)).$id
       } catch (e: any) {
         // A caller-chosen rowId (project attempts link to it) already exists:
         // an earlier attempt created the row but its response never arrived.
