@@ -1,5 +1,8 @@
 import { useAuth } from "@/components/auth-context"
+import { dueFeatureIntro, showFeatureIntro } from "@/components/FeatureIntros"
 import { useSessionTasks } from "@/contexts/SessionTasksContext"
+import { saveProjectAfterSession } from "@/services/projectGuide"
+import { isGuideBlock, type BlockGuide, type Reflection } from "@/utils/projectGuide"
 import { closedTaskIds, fillIntroBlock, removeTasks, withTaskBlocks, type SessionTask } from "@/utils/sessionTasks"
 import { useHoldUpdates } from "@/utils/updateHold"
 import { useWorkout } from "@/hooks/WorkoutHook"
@@ -45,6 +48,10 @@ interface WorkoutContextValue {
   // session's copy; the task leaves the list once the workout is saved.
   setTaskClosed: (index: number, closed: boolean) => void
   setIntroTask: (index: number, task: SessionTask) => void
+  // The project guide (docs/project-guide.md): the session's project, on
+  // every guided project block, and the end-of-session answers on one.
+  setProjectGuide: (guide: BlockGuide) => void
+  setGuideReflection: (index: number, reflection: Reflection) => void
   // The athlete's ⇄ switch of a plan workout's main block to the other one
   // of its type (utils/mainSwap.ts) — this session only. Throws when the
   // library block can't be fetched (e.g. no connection).
@@ -138,6 +145,8 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
       // on every relaunch until the first attempt was logged.
       if (ageMs > STALE_MS) {
         if ((saved.attempts?.length ?? 0) > 0) {
+          const left = blocksLeftOut(new Set(saved.skippedBlocks ?? []), new Set(saved.homeworkBlocks ?? []), saved.attempts)
+          saveProjectAfterSession(saved.userId ?? null, saved.protocol ?? [], saved.attempts, left)
           await enqueueSession(
             {
               ...serializeSession(
@@ -215,12 +224,12 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
   // so there's never a moment where the workout exists nowhere.
   useEffect(() => {
     if (workout.status !== "completed") return
+    const left = blocksLeftOut(workout.skippedBlocks, workout.homeworkBlocks, workout.attempts)
     enqueueSession(
       {
         // Skipped blocks (and homework ones with nothing logged) are dropped
         // and indices remapped (see serializeSession).
-        ...serializeSession(protocol, workout.attempts, workout.blockDurations,
-          blocksLeftOut(workout.skippedBlocks, workout.homeworkBlocks, workout.attempts)),
+        ...serializeSession(protocol, workout.attempts, workout.blockDurations, left),
         ...link,
       },
       {
@@ -233,16 +242,26 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     // cancelled workout never gets here, so it changes nothing).
     const closed = closedTaskIds(protocol, workout.skippedBlocks)
     if (closed.length) updateTasks((l) => removeTasks(l, closed, Date.now()))
+    // The project moves on with this session's goes and answers (same rule:
+    // only a saved workout changes it).
+    saveProjectAfterSession(userId, protocol, workout.attempts, left)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per completion, with that moment's data
   }, [workout.status])
 
   const openWorkout = useCallback((p: any[], name: string, l?: SessionLink, opts?: { tasks?: boolean }) => {
-    // Athletes with no tasks who haven't seen the intro get the intro block.
-    setProtocol(opts?.tasks ? withTaskBlocks(p, currentTasks(), { intro: role === "athlete" && !isIntroSeen() }) : p)
-    setProtocolName(name)
-    setLink(l ?? null)
-    setModalVisible(true)
-    setWorkoutMinimized(false)
+    const open = () => {
+      // Athletes with no tasks who haven't seen the intro get the intro block.
+      setProtocol(opts?.tasks ? withTaskBlocks(p, currentTasks(), { intro: role === "athlete" && !isIntroSeen() }) : p)
+      setProtocolName(name)
+      setLink(l ?? null)
+      setModalVisible(true)
+      setWorkoutMinimized(false)
+    }
+    // A new feature in this workout the athlete hasn't seen: its slides
+    // first, then the workout (Federico 2026-12-08, components/FeatureIntros.tsx).
+    const intro = role === "athlete" ? dueFeatureIntro(p) : null
+    if (intro) showFeatureIntro(intro, { finishLabel: "Start workout", onDone: open })
+    else open()
   }, [currentTasks, isIntroSeen, role])
 
   const setTaskClosed = useCallback((index: number, closed: boolean) => {
@@ -252,6 +271,14 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
   // The intro block's task, just written: the block becomes that task's block.
   const setIntroTask = useCallback((index: number, task: SessionTask) => {
     setProtocol((p) => p.map((b, i) => (i === index ? fillIntroBlock(b, task) : b)))
+  }, [])
+
+  const setProjectGuide = useCallback((guide: BlockGuide) => {
+    setProtocol((p) => p.map((b) => (isGuideBlock(b) ? { ...b, guide: { ...guide, ...(b.guide?.reflection && b.guide.project?.id === guide.project.id ? { reflection: b.guide.reflection } : {}) } } : b)))
+  }, [])
+
+  const setGuideReflection = useCallback((index: number, reflection: Reflection) => {
+    setProtocol((p) => p.map((b, i) => (i === index && b?.guide ? { ...b, guide: { ...b.guide, reflection } } : b)))
   }, [])
 
   const swapMainBlock = useCallback(async (index: number) => {
@@ -291,6 +318,8 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     openWorkout,
     setTaskClosed,
     setIntroTask,
+    setProjectGuide,
+    setGuideReflection,
     swapMainBlock,
     closeModal,
     endWorkout,
@@ -343,5 +372,24 @@ export function useTaskBlockActions(): {
     closed: !!ctx.protocol[index]?.focusTask?.closed,
     setClosed: (closed) => ctx.setTaskClosed(index, closed),
     fillIntro: (task) => ctx.setIntroTask(index, task),
+  }
+}
+
+// For the running guided project block (docs/project-guide.md): set the
+// session's project, save the end-of-session answers, and whether this is the
+// session's last guided block (the answers come after it).
+export function useProjectGuideActions(): {
+  isLastGuideBlock: boolean
+  setGuide: (guide: BlockGuide) => void
+  setReflection: (reflection: Reflection) => void
+} | null {
+  const ctx = useContext(WorkoutContext)
+  if (!ctx) return null
+  const index = ctx.workout.currentBlockIndex
+  const skipped = ctx.workout.skippedBlocks
+  return {
+    isLastGuideBlock: !ctx.protocol.some((b, i) => i > index && !skipped.has(i) && isGuideBlock(b)),
+    setGuide: ctx.setProjectGuide,
+    setReflection: (reflection) => ctx.setGuideReflection(index, reflection),
   }
 }

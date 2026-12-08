@@ -3,6 +3,7 @@ import { HomeworkNotificationRouter } from "@/components/HomeworkNotificationRou
 import { ClassNotificationRouter } from "@/components/schedule/ClassNotificationRouter"
 import { PackageLock } from "@/components/schedule/PackageLock"
 import { SessionTasksIntro } from "@/components/SessionTasksIntro"
+import { FeatureIntroHost } from "@/components/FeatureIntros"
 import { WorkOutState } from "@/components/workOutState"
 import { PaperScope } from "@/theme/paper/legacy"
 import { StatusBar } from "expo-status-bar"
@@ -142,6 +143,8 @@ function TabsWithPlan() {
       <WorkoutModalHost />
       {/* Next-session tasks intro: one instance for Plan, Home and the summary */}
       <SessionTasksIntro />
+      {/* New-feature slides, opened from a workout preview or before a workout starts */}
+      <FeatureIntroHost />
       {/* Tapped homework notifications → the homework card on home */}
       <HomeworkNotificationRouter hasPlan={hasPlan} />
       {/* Class pushes: reload the calendar, and open it when tapped */}

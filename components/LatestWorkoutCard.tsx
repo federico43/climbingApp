@@ -1,4 +1,5 @@
 import { Card, CardTitle, ListRow, MintButton, Mono, PrimaryCTA, usePaper } from "@/components/paper"
+import { NewFeatureRow } from "@/components/FeatureIntros"
 import { useAuth } from "@/components/auth-context"
 import { isTaskBlock, isTaskSlot, tasksAllowedFor, withTaskBlocks } from "@/utils/sessionTasks"
 import { useSessionTasks } from "@/contexts/SessionTasksContext"
@@ -95,6 +96,9 @@ export function LatestWorkoutCard({
             <MintButton label="Start" icon="play" compact onPress={() => startWorkout(workoutCtx, scPart)} />
           </View>
         )}
+
+        {/* A new feature in this workout: its slides from here, before Start. */}
+        <NewFeatureRow blocks={blocks} show={role === "athlete"} />
       </Card>
 
       {!fill && <PrimaryCTA label="Start workout" onPress={() => startWorkout(workoutCtx, workout)} />}

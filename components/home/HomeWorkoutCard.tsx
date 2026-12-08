@@ -1,5 +1,7 @@
 import { CardTitle, Mono, MintButton, usePaper } from "@/components/paper"
 import { parseBlocks, planTag } from "@/components/LatestWorkoutCard"
+import { NewFeatureRow } from "@/components/FeatureIntros"
+import { useAuth } from "@/components/auth-context"
 import type { ProtocolRow } from "@/services/BoulderGraphService"
 import { summarizeBlocks, type DurationHistory } from "@/utils/workoutSummary"
 import { font, radius, space } from "@/theme/paper/tokens"
@@ -12,7 +14,8 @@ import Animated, { FadeInDown } from "react-native-reanimated"
 // 12 · 70 min", the name, one segment per part with its minutes, a row per
 // part (name and a line of what's in it), "See full workout", and the Start
 // bar attached to the bottom. The parts are the plan's own summary
-// (utils/workoutSummary.ts), the same one the Plan detail used.
+// (utils/workoutSummary.ts), the same one the Plan detail used. A feature
+// the athlete hasn't seen yet gets its "New" row above Start (FeatureIntros).
 
 export function HomeWorkoutCard({
   workout,
@@ -29,7 +32,9 @@ export function HomeWorkoutCard({
 }) {
   const t = usePaper()
   const [full, setFull] = useState(false)
-  const summary = useMemo(() => summarizeBlocks(parseBlocks(workout), history ?? new Map()), [workout, history])
+  const { role } = useAuth()
+  const blocks = useMemo(() => parseBlocks(workout), [workout])
+  const summary = useMemo(() => summarizeBlocks(blocks, history ?? new Map()), [blocks, history])
   const parts = summary.phases
   const tag = planTag(workout) ?? "Today's sequence"
   const edge = t.mode === "dark" ? t.mint : t.ink
@@ -98,6 +103,9 @@ export function HomeWorkoutCard({
               <MintButton label="Start" icon="play" compact onPress={onStartSc} />
             </View>
           )}
+
+          {/* A new feature in this workout: its slides from here, before Start. */}
+          <NewFeatureRow blocks={blocks} show={role === "athlete"} />
         </View>
 
         <Pressable onPress={onStart} accessibilityRole="button" accessibilityLabel="Start workout">
