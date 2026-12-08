@@ -75,7 +75,9 @@ function EditorPage({ athlete, routine, onClose, onSaved }: {
   const [name, setName] = useState(routine?.name ?? "Mobility")
   const [blocks, setBlocks] = useState<any[]>(() => (routine ? blocksOf(routine.blocks) : []))
   const [easyBlocks, setEasyBlocks] = useState<any[]>(() => (routine ? blocksOf(routine.easyBlocks) : []))
-  const [easyEdited, setEasyEdited] = useState(false)
+  // Changed by the coach = not what the app would make from the full one.
+  const [easyEdited, setEasyEdited] = useState(() => !!routine
+    && JSON.stringify(makeEasyBlocks(blocksOf(routine.blocks))) !== JSON.stringify(blocksOf(routine.easyBlocks)))
   const [every, setEvery] = useState<RoutineEvery>(routine ? everyOf(routine) : "every_other_day")
   const [until, setUntil] = useState<string | null>(routine ? routine.until ?? null : null)
   const [warnings, setWarnings] = useState<string[]>([])
@@ -395,7 +397,9 @@ function EasyEditor({ full, easy, onChange, onReset }: {
 }) {
   const t = usePaper()
   const set = (i: number, patch: Record<string, any>) => onChange(easy.map((b, n) => (n === i ? { ...b, ...patch } : b)))
-  const exKey = (e: any, n: number) => e?.id ?? e?.exerciseId ?? `${e?.name}-${n}`
+  // Matches an exercise in the full and the easy lists (the app's carry an
+  // exerciseId; an old library one may only have its name).
+  const exKey = (e: any, n: number) => e?.id ?? e?.exerciseId ?? (e?.name ? `name:${e.name}` : `at:${n}`)
 
   return (
     <View style={{ gap: 14 }}>
@@ -413,7 +417,7 @@ function EasyEditor({ full, easy, onChange, onReset }: {
                 const on = inEasy.has(key)
                 return (
                   <Pressable
-                    key={key}
+                    key={`${key}-${n}`}
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: on }}
                     accessibilityLabel={e?.name || "Exercise"}

@@ -98,6 +98,12 @@ assert.equal(st.nextDue, "2026-12-08")
 assert.equal(st.today?.status, "due")
 // Day one isn't missed; a missed day stays due (no pile-up) until it's done.
 assert.equal(statuses(routine(), [], "2026-12-04"), "01:rest 02:missed 03:missed 04:due")
+// A gym day before the deal is just a gym day.
+st = routineState(routine({
+  kind: "conditioning", $createdAt: at("2026-12-01", 8), deal: JSON.stringify({ at: at("2026-12-03", 9), remind: "18:00" }),
+}), [session("2026-12-02", "other", [SC_ATTEMPT])], "2026-12-03")
+assert.equal(st.days.map((d) => `${d.day.slice(8)}:${d.status}`).join(" "), "01:off 02:off 03:due")
+assert.equal(st.lastDone, null)
 assert.equal(routineState(routine(), [], "2026-12-04").missedStreak, 2)
 // Every other day: done Wed → rest Thu → due Fri (missed) → still due Sat.
 assert.equal(statuses(routine(), [session("2026-12-02", "r1")], "2026-12-05"), "01:rest 02:done 03:rest 04:missed 05:due")

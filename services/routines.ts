@@ -208,16 +208,20 @@ export function setRoutineIntent(intent: RoutineIntent) {
   listeners.forEach((l) => l(intent))
 }
 
-// The routines card listens; an intent set before it mounted is handed over
-// on subscribe. Call `take` once it's been acted on.
+// The routines cards listen (Home and Plan both have one); an intent set
+// before they mounted is handed over on subscribe.
 export function subscribeRoutineIntent(cb: (i: RoutineIntent) => void): () => void {
   listeners.add(cb)
   if (pending) cb(pending)
   return () => { listeners.delete(cb) }
 }
 
-export function takeRoutineIntent() {
+// Claims the intent before acting on it: true for the first card only, so
+// Home and Plan don't both open it.
+export function takeRoutineIntent(intent: RoutineIntent): boolean {
+  if (pending !== intent) return false
   pending = null
+  return true
 }
 
 export function routineIntentFromResponse(r: Notifications.NotificationResponse): RoutineIntent | null {

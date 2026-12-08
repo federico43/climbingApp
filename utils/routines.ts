@@ -257,7 +257,9 @@ export function routineState(
   for (let d = from; d <= today; d = addDays(d, 1)) {
     const kind = done.get(d)
     const live = !!dealDay && d >= dealDay && (!end || d <= end)
-    if (kind) {
+    // A gym day only counts while the routine runs (before the deal it's
+    // just a gym day).
+    if (kind && (live || kind !== "gym")) {
       days.push({ day: d, status: kind })
       if (live) {
         lastDone = d

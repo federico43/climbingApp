@@ -13,7 +13,7 @@ import { isAccountActive, ROSTER_WINDOW_DAYS } from "@/utils/coachRoster"
 import { pauseOn } from "@/utils/planPauses"
 import { addDays, localDateStr } from "@/utils/planRotation"
 import { freshReads } from "@/utils/readCache"
-import { BOARD_DAYS, boardItem, dayWord, sortBoard, type BoardItem, type RoutineRow } from "@/utils/routines"
+import { BOARD_DAYS, boardItem, inlineDay, sortBoard, type BoardItem, type RoutineRow } from "@/utils/routines"
 import { useFocusEffect } from "@react-navigation/native"
 import { useRouter } from "expo-router"
 import { useCallback, useMemo, useState } from "react"
@@ -80,7 +80,9 @@ export default function RoutinesBoard() {
     const sessionsBy = new Map<string, SessionRow[]>()
     for (const s of sessions) {
       const uid = (s as any).userId as string
-      sessionsBy.set(uid, [...(sessionsBy.get(uid) ?? []), s])
+      const list = sessionsBy.get(uid)
+      if (list) list.push(s)
+      else sessionsBy.set(uid, [s])
     }
     // Plans come newest first — keep the first per athlete (its pauses).
     const planBy = new Map<string, TrainingPlanRow>()
@@ -225,12 +227,13 @@ function Avatar({ name }: { name: string }) {
   )
 }
 
-// "Nudged today" / "yesterday" / "Thu": the coach's last nudge, when recent.
+// "nudged today" / "nudged yesterday" / "nudged Thu": the coach's last
+// nudge, when recent.
 function nudgedLabel(iso: string | null | undefined, today: string): string | null {
   if (!iso) return null
   const day = localDateStr(new Date(iso))
   if (day < addDays(today, -6)) return null
-  return `nudged ${dayWord(day, today).toLowerCase()}`
+  return `nudged ${inlineDay(day, today)}`
 }
 
 function Row({ item, today, onOpen, children }: { item: BoardItem; today: string; onOpen: () => void; children?: React.ReactNode }) {

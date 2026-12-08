@@ -17,7 +17,7 @@ import {
 } from "@/utils/routines"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { useFocusEffect } from "@react-navigation/native"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, Alert, Pressable, StyleProp, Text, View, ViewStyle } from "react-native"
 import { RoutineDeal } from "./RoutineDeal"
 import { RoutineDots } from "./RoutineDots"
@@ -32,6 +32,9 @@ import { RoutineSheet } from "./RoutineSheet"
 const DOT_DAYS = 12
 // Routines whose deal opened by itself once already (this phone).
 const PROMPTED_KEY = "routine-deal-prompted"
+// …and in this run of the app, shared by the Home and Plan cards: the first
+// to get there opens it, the other doesn't.
+const promptedNow = new Set<string>()
 
 export function RoutineSection({ style }: { style?: StyleProp<ViewStyle> }) {
   const { User } = ConsumeAuth()
@@ -40,6 +43,9 @@ export function RoutineSection({ style }: { style?: StyleProp<ViewStyle> }) {
   const { plan } = useActivePlan()
   const [routines, setRoutines] = useState<RoutineRow[]>([])
   const [sessions, setSessions] = useState<SessionRow[] | null>(null)
+  // Reads done so far: a tapped notification waits for one made after it.
+  const [loads, setLoads] = useState(0)
+  const loadsRef = useRef(0)
   const today = localDateStr(new Date())
 
   const load = useCallback(async () => {
@@ -48,6 +54,8 @@ export function RoutineSection({ style }: { style?: StyleProp<ViewStyle> }) {
       const [rows, sess] = await Promise.all([listRoutinesFor(userId), getSessionsByUserId(userId)])
       setRoutines(rows)
       setSessions(sess)
+      loadsRef.current += 1
+      setLoads(loadsRef.current)
     } catch (e) {
       // Offline… the cards keep what they had.
       console.log("routines load failed", e)
@@ -82,8 +90,10 @@ export function RoutineSection({ style }: { style?: StyleProp<ViewStyle> }) {
     AsyncStorage.getItem(PROMPTED_KEY).then((raw) => {
       let seen: string[] = []
       try { seen = raw ? JSON.parse(raw) : [] } catch {}
-      const next = fresh.find((r) => !seen.includes(r.$id))
-      if (!cancelled && next) setAutoDeal(next)
+      const next = fresh.find((r) => !seen.includes(r.$id) && !promptedNow.has(r.$id))
+      if (cancelled || !next) return
+      promptedNow.add(next.$id)
+      setAutoDeal(next)
     }).catch(() => {})
     return () => { cancelled = true }
   }, [running])
@@ -96,19 +106,26 @@ export function RoutineSection({ style }: { style?: StyleProp<ViewStyle> }) {
     }).catch(() => {})
   }
 
-  // A tapped notification: the new routine's deal, or today's choice.
-  const [intent, setIntent] = useState<RoutineIntent | null>(null)
-  useEffect(() => subscribeRoutineIntent(setIntent), [])
+  // A tapped notification: the new routine's deal, or today's choice. Read
+  // again first (the routine may be brand new); give up only if a read made
+  // after the tap doesn't have it.
+  const [intent, setIntent] = useState<{ i: RoutineIntent; after: number } | null>(null)
+  useEffect(() => subscribeRoutineIntent((i) => {
+    setIntent({ i, after: loadsRef.current })
+    load()
+  }), [load])
   useEffect(() => {
     if (!intent) return
-    const r = running.find((x) => x.$id === intent.routineId)
-    if (!r && !sessions) return // still loading
-    takeRoutineIntent()
+    const r = running.find((x) => x.$id === intent.i.routineId)
+    if (!r && loads <= intent.after) return // still reading
     setIntent(null)
+    if (!takeRoutineIntent(intent.i)) return // the other card has it
     if (!r) return // ended or gone
-    if (intent.action === "deal" || !dealOf(r)) setDealFor(r)
+    promptedNow.add(r.$id)
+    setAutoDeal(null)
+    if (intent.i.action === "deal" || !dealOf(r)) setDealFor(r)
     else setTodayFor(r)
-  }, [intent, running, sessions])
+  }, [intent, running, loads])
 
   function start(r: RoutineRow, easy: boolean) {
     const blocks = blocksOf(easy ? r.easyBlocks : r.blocks)
@@ -161,7 +178,8 @@ export function RoutineSection({ style }: { style?: StyleProp<ViewStyle> }) {
       <RoutineDeal
         routine={dealShown}
         onClose={() => {
-          if (dealShown && !dealFor) markPrompted(dealShown.$id)
+          // Seen without a deal: it doesn't open by itself again.
+          if (dealShown && !dealOf(dealShown)) markPrompted(dealShown.$id)
           setDealFor(null)
           setAutoDeal(null)
         }}
@@ -356,7 +374,7 @@ function TodaySheet({ routine, state, onClose, onStart, onCant }: {
         <View style={{ flex: 1 }}>
           <GhostButton label={easy ? `Easy version · ${easy} min` : "Easy version"} onPress={() => onStart(true)} />
         </View>
-        {!doneToday && status !== "cant" && <QuietButton label="Can't today" onPress={onCant} />}
+        {status === "due" && <QuietButton label="Can't today" onPress={onCant} />}
       </View>
     </RoutineSheet>
   )
