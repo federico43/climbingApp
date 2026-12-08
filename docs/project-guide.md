@@ -1,66 +1,66 @@
-# Project guide: the guided Project bouldering block
+# Project bouldering: Federico's design
 
-Status: built on branch `claude/project-thread-x681xt` (2026-12-08), from Federico's request of 2026-12-07 and the design canvas (https://claude.ai/artifact/Pneod8yuCEHkBce1PNqEcg). The canvas questions were not answered; "let's build it" = the canvas defaults below.
+Status: built on branch `claude/project-thread-x681xt` (draft PR #142), 2026-12-08.
+Source of truth: Federico's design folder (`testApp/project-bouldering-design/`: `README.md`, the canvas files and `card-drawings.png`) and his answers of 2026-12-08. It replaces the first guided build of 2026-12-07 ("3 tries, then film it"), which he turned down.
 
-The Project bouldering block stops being a passive "Rest" button. It walks the athlete through one boulder, move by move, across sessions: where did you come off, any idea why, try it 3 ways, got it → link it, not yet → film it for the coach and skip it. The session ends with 3 questions, and the next session opens with that recap.
+## Every block: the workout header
 
-Session-task blocks ("Your task", `block.focusTask`) and the first-task intro block are unchanged (`ProjectBoulderingRun`). A block resumed from before the guide with goes already logged also finishes in the old runtime.
+These apply to **all** blocks (he said so):
 
-## The flow
+- **Timer pill**: the block's clock sits in the header as a wide pill with a bar filling behind the time. Tap it to pause. It beeps at 0:00. The host owns the clock (`BlockTimerContext` in `utils/blockTimer.ts`: `start({ at?, total? })` is idempotent per block, `stop()`, `toggle()`; `useBlockSecondsLeft()` reads it). It replaces every block's own block clock: exploration session, route exploration (each part: warm-up, breathing, part 1, part 2), spray wall, free session with a limit, project bouldering, sequence, warm-up, 4x4. **Phase timers stay** where they were: rests, intervals work and rest, S&C holds, the untimed free session's count-up dial.
+- **Untimed blocks**: no pill, the buttons sit on the right.
+- **Back in the header**: one step back inside the block, else the previous block. A block registers its step with `useHeaderBack(fn)` (`undefined` = previous block, `null` = hidden; the last registration wins; unmount resets). `TopBar`, `BlockIntro` and `ActiveScreen` no longer draw a back button: they register theirs. `SetHeaderBack` does it from JSX for screens shown conditionally.
+- The "Block 01 / 06" label and the progress bar become a **thin line with one segment per block**; the current segment fills as the block runs (its clock, or what the block reports through `BlockProgressContext`).
+- Dark mode: the same layout in the app's dark colours.
 
-1. **Open** (first guided block of the workout)
-   - A current project → **Last time** (`components/project/ProjectRecap.tsx`): the moves strip, what went and what didn't, the clips with the coach's feedback, what they wrote, and **Today's success** (improve what was left last time). "Continue project" or "New project".
-   - No project yet, or "New project" → **New project** (`ProjectSetup.tsx`): colour (default: the coach's grade, else one above the flash level), wall, a rough move count (6 default, 2 to 15: Start, Move 1 … then the Top), an optional name. Up to 3 parked projects to go back to. A new project parks the current one.
-   - The second block of the session (plans clone the main block twice): "Keep going" with the moves strip.
-2. **Go**: what this go is about ("From the start", "Move 3 · Change the beta", "Film move 3", "From move 5"), the moves strip, the block clock (pausable), the big **Rest** button. High moves (move 3 and up) get "Get there the easy way" (easier holds or the downclimb holds, with technique). "Film this one" is always there.
-3. **Rest**: the rest ring (pausable) and one question about the go just done. Rest ends into the next go only once it's answered.
-   - A link (a go from somewhere): **Where did you come off?** The expected move is preselected; any move or "Top".
-   - Off at a move not done yet: **Any idea why?** "I have an idea" → tries = idea, beta, focus. "No idea" → beta, focus, the one that felt closest.
-   - A try: **How did move N go?** Got it / Closer / Not closer. Got it → link it from the start, through it, and keep going.
-   - 3 tries, not yet: **Film it once for your coach, then skip it** (or "Don't film it"). The film go is the next go (titled "Review · <project> · move N", the usual upload and "New video" push), then go on from the next move.
-   - Twice off a move they can already do: the next link starts 2 moves lower.
-   - From the start to the top: **Sent it!** Then "Send it again" or "New project".
-4. **Time's up** between goes: finish, or one more go.
-5. **End of session** (after the session's last guided block only; skippable, the coach sees the skip): Was today a success (with the evidence: moves that went, the furthest from the start), what to remember next time, the general lesson (chips to start from).
+Code: `components/WorkoutHeader.tsx`, `components/workOutState.tsx`.
 
-Pure rules: `utils/projectGuide.ts` (tested in `scripts/progression-tests/projectGuide.test.ts`). The runtime: `components/project/ProjectGuideRun.tsx`.
+## The block
+
+1. **Strategy slides** (`components/project/StrategyIntro.tsx`): three swipeable cards (progress, the mindset, every attempt is information), then "Choose your project". Only on the **first** Project block of a workout.
+2. **Choose your project** (`ChooseProject.tsx`): the name (a sheet lists the athlete's projects to continue, or takes a new name; a typed name that matches a project continues it), the hold colour, the wall angle. "Start project" / "Continue project" starts the pill.
+3. **Session 1**: Film your first go (or skip) → Working the boulder ("Step back" to rest or think) → What did you work on? A single move (which move: chips `1 · Start` to `8`) or a link → Were you aware of what your body was doing? (drawn cards) → the key to the move → What will you try next? (one is marked Suggested) → back on the wall with the plan → Step back → the check-in for that plan ("Did the new beta work?", "Did the link go?") → … until "I topped it".
+4. **Session 2 and later** on the same project: Welcome back (last time's "Next time, …" and keys) → one go from the start → How far did you get? → the same loop. Plan screens say "Remember <last time's keys>."
+5. **5 min left** (blocks of 10 min or more): "Film a good go"; mid-answer, it waits for the answer. **0:00** → the summary.
+6. **Summary**: "Next time, *start with move 4*.", the keys, the moments of the session, Next block.
+
+- **Two Project blocks in one workout are two separate projects** (Federico 2026-12-08), each with the whole flow (choose, film the first go, film a good go at 5 min left, its own summary). The second skips the strategy slides and already sees the first one's project as saved.
+- No rest countdown between goes (answering is rest enough).
+- Back undoes the last tap; from the first coach screen it goes back to Choose your project and stops the pill.
+
+Pure rules: `utils/projectCoach.ts` (steps, plans, keys, `screen()`, `autoStep`, `summarize`, `moments`) and `utils/projects.ts` (the project list, the Home cards and messages), tested in `scripts/progression-tests/projectCoach.test.ts`. Runtime: `components/project/ProjectCoachBlock.tsx`.
+
+Session-task blocks (`block.focusTask`), the first-task intro block, and a block resumed with goes logged before this version still run the old runtime (`ProjectBoulderingRun`), now with the pill.
 
 ## Data
 
-- **No new tables, no function change.** One new column: `users.project` (TEXT, optional): `{ v, current, parked[≤3], updatedAt }`, each project with its moves (`new` / `done` / `stuck`) and the last session's recap (moves, worked, not yet, furthest, sent, clips, success, remember, lesson). Worst case under 10 000 characters (tested).
-- Phone copy first (`projectGuide.<userId>` in AsyncStorage), the newer copy wins on load, saves one after another (`services/projectGuide.ts`). Read: one users-row read per app run, the first time a project block opens (it also gives the flash level).
-- The project only moves on when a workout is **saved** (same rule as session tasks): a cancelled workout changes nothing.
-- Per go, on the attempt: `pg = { v, pid, go: link|try|film, from, move, kind?, fell?, feel?, idea?, film? }` (`pbv: 2` as before, `success` = a send, `videoId` / `reviewClip` for clips).
-- On every guided block of the session: `block.guide = { project, base, goal, reflection?, earlier? }`. The state is never stored: it is replayed from the session's goes on top of `base`, so the second block, a resumed workout, undo and the saved session (coach view) all work without more storage.
+- Every tap is one attempt with `pe` (a `CoachEvent`: `{ v, to, e?, plan?, start?, auto? }`). The block's state is never stored: it is the events replayed, so a resumed workout, Back (undo) and the coach's view all work from the attempts.
+- One new column: `users.project` (TEXT, optional): `{ v: 2, projects[≤10], recentAware[≤12], recentKeys[≤12], updatedAt }`. Each project: id, name, colour, wall, created, sessions[≤15] as `[day, colour, wall]`, count, how the last session ended, keys noticed (counts), awareness answers, micro-adjusting picks, topped, clips. Worst case 8,911 characters (tested).
+- Phone copy first (`projects.<userId>` in AsyncStorage), the newer copy wins, saves run one after another (`services/projects.ts`). Home already reads the user row and hands the column over (`takeServerProjects`), so neither Home nor the block reads it again.
+- The list only moves on when a workout is **saved**; a cancelled workout changes nothing.
+- Clips: the usual local save and upload (`saveVideoLocally`, kind `project_bouldering`, named "<project> · first go" / "· a good go"), `videoId` on the attempt.
 
 Run before the EAS update: `node --env-file=.env.local scripts/project-guide/create-column.mjs` (dry run), then with `--apply`. Until the column exists the app keeps the projects on the phone only.
 
-## Coach view
+## Coach
 
-- Session detail (`components/SessionDetailModal.tsx`): each guided block lists its goes in words ("Move 3 · Change the beta: closer", "From the start: off at move 5") with the clip's play button; the session's last guided block also shows the project, its moves after the session, today's success and the athlete's answers.
-- Recent activity (`AthleteRecentSessionsSummary.tsx`): "Blue · Placa 1 · 9 goes · 4 of 6 moves · 🎥 1 to review".
-- Workout summary (athlete): the project and its moves after the session.
+- Session detail (`components/SessionDetailModal.tsx`): per Project block, "Techo negro · Black · Overhang · session 3", the summary card (next time, keys), the moments, the clips ("First go", "A good go, at the end") and "Their answers".
+- Recent activity: "Techo negro · next time, try another beta · 🎥 1".
+- "Their home" shows the same toggle, cards and notes as the athlete's Home.
 
-## New-feature intro (rule from Federico, 2026-12-08)
+## Home
 
-A new feature's intro shows in the **workout preview, before starting**, never as a screen that pops up a second after the first block appears. `components/FeatureIntros.tsx`:
-- The preview cards (Home slide 2 `HomeWorkoutCard`, no-plan Home `LatestWorkoutCard`) show a "New in this workout · Project guide · see how it works" row above Start when the workout has a guided block and the athlete hasn't seen it.
-- Tapping Start with an unseen intro shows its slides first (new → name → why → how), then the workout opens ("Start workout" on the last slide).
-- Seen once per phone (`feature-intro-seen:project-guide`), athletes only. Dev builds: "Dev · show the project guide intro again" on the block's done screen.
-- The Edge Lifts scale intro (#140) moved here too: it used to pop up a second after the S&C block appeared, which is what the rule is against. Same seen-flag.
-- Several due intros show one after the other, the last one ends on "Start workout".
-- New features add a `FeatureIntro` entry to `FEATURE_INTROS` instead of building their own pop-up.
+- The rotating message adds the coach's notes, after the nudge and before "You last climbed…": "You often climb without noticing your body. *Step back more often.*" (4 or more of the last 6 step-back answers, half or more "Not really"), "Your key lately: *…*" (a key noticed twice in the last 12), "Focusing on micro-adjustments doesn't seem to be working on <name>. *Perhaps try another beta*, if there is one." (3 "Keep micro-adjusting" picks since the last "Try another beta"), "You topped *<name>*. Time for a new project." (within 14 days). Every 6 s, or on tap; not with Reduce Motion.
+- Under it, a **toggle**: Project bouldering / Route exploration. It opens on the one the last session had (both in one session: the one done last); a pick holds until the next session is saved (`homeFocus` in `utils/homeStatus.ts`).
+- **Your projects · N** (`components/home/ProjectsCard.tsx`): one card per project not topped yet, last worked on first, swiped sideways, with dots: colour and name, "Black · Overhang", "Next time, *…*.", "Keys: …". Tapping a card does nothing (not designed).
 
-## Session tasks, editable outside a workout (Federico, 2026-12-08)
+## Kept from the first build
 
-- Athletes already edit them on Home (the "Next session" card under the workout on slide 2, and on the no-plan Home) and on the workout summary.
-- New: the coach edits them on the athlete's page (Overview, right under Homework: `components/coach/AthleteTasksCard.tsx`), same rows and sheet, saved on the athlete's `users.nextTasks`.
-- Both can edit: a save reads the row first and, when the other side changed it meanwhile, makes the change again on that copy (`rebaseTasks` in `utils/sessionTasks.ts`), so neither edit is lost. Home hands its fresh user row to the tasks (`takeServerTasks`), so the athlete sees the coach's change without a new read.
+- Session tasks editable by the coach on the athlete's page (`AthleteTasksCard`, `rebaseTasks`).
+- New-feature intros in the workout preview (`components/FeatureIntros.tsx`), with the Edge Lifts scale intro. Project bouldering has no preview intro: its strategy slides open the first Project block.
 
-## Defaults chosen (canvas questions, unanswered)
+## Defaults chosen where the design is silent
 
-1. His "0" is shown as "Start", then Move 1, 2 … Top; a rough move count at project pick (6).
-2. A plan day's two back-to-back Project blocks are one session; the questions come after the last one.
-3. A stuck move gets 3 tries (no idea: change the beta, change the focus, repeat the closest; with an idea: the idea, the beta, the focus), then film it for the coach and skip it.
-4. The fall-reason chips and the random "film your next attempt" prompt are gone from guided blocks.
-5. Got it → link it from the start; 2 falls at a done move → start 2 moves lower; high moves (≥ move 3) → the easy way up; questions skippable; one active project, "New project" parks it (3 kept).
+- Colour: the block's grade when it is a hold colour, else black. Wall: vertical.
+- The same project again on the same day (another block or workout) counts as the same session.
+- Route exploration: each timed part runs on the pill; part 2 says "Time's up" on its meta line and waits for Done.

@@ -1,12 +1,13 @@
 // One-off script: the `users.project` column (text, optional). A text column
 // is stored outside the row, so it fits although the users table has no room
 // left for another string one (hangMaxLog alone reserves 10000 characters).
-// The athlete's projects for the guided Project bouldering block as JSON
-// (utils/projectGuide.ts, docs/project-guide.md): the current one, up to 3
-// parked, each with where it stands and the last session's recap. The worst
-// case stays under 10 000 characters (tested in projectGuide.test.ts). Unset
-// = no project yet, so existing rows need no backfill. Until it exists the
-// app keeps the projects on the phone only. Skips it if it's already there.
+// The athlete's Project bouldering projects as JSON (utils/projects.ts,
+// docs/project-guide.md): up to 10, each with its colour, wall, sessions,
+// how the last session ended, the keys noticed and the clips, which feed the
+// block's "Welcome back" and the Home cards. The worst case stays under
+// 9 000 characters (tested in projectCoach.test.ts). Unset = no project yet,
+// so existing rows need no backfill. Until it exists the app keeps the
+// projects on the phone only. Skips it if it's already there.
 // Run it BEFORE the EAS update.
 //
 // Usage (dry run by default — prints what it would create):
