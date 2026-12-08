@@ -24,6 +24,7 @@ import Animated, {
 } from "react-native-reanimated"
 import { router } from "expo-router"
 import { ProjectSummaryCard } from "./ProjectBoulderingBlock"
+import { GuideSummary } from "@/components/project/GuideSummary"
 import { mainSwapFor } from "@/utils/mainSwap"
 import { isSprayBlock } from "@/utils/sprayBlocks"
 import { isTaskBlock, isTaskIntroBlock, isTaskSlot, type SessionTask } from "@/utils/sessionTasks"
@@ -365,7 +366,12 @@ export function WorkOutState({
                   </View>
                   {!!projectAttempts?.length && (
                     <View style={styles.summaryProject}>
-                      <ProjectSummaryCard attempts={projectAttempts} compact />
+                      {block.guide?.project ? (
+                        // The guided block: the project and its moves after the session.
+                        <GuideSummary guide={block.guide} attempts={attempts} compact />
+                      ) : (
+                        <ProjectSummaryCard attempts={projectAttempts} compact />
+                      )}
                       {isTaskBlock(block) && (
                         <Mono color={t.mintText} style={{ marginTop: 6 }}>
                           {block.focusTask.closed ? "Task closed" : "Task stays for next session"}
