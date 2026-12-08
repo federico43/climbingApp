@@ -5,6 +5,7 @@ import { DrawingCanvas } from "@/components/DrawingCanvas"
 import { useFeedbackReplay } from "@/hooks/useFeedbackReplay"
 import { createVideoFeedback, Stroke, TimelineEvent, uploadBubbleVideo, VideoRow } from "@/services/videoStorage"
 import { getCachedVideoAspect, loadVideoAspect, VideoAspectSize } from "@/services/videoAspect"
+import { COACH_BUBBLE_BITRATE, RECORDING_CODEC } from "@/services/recordingQuality"
 import { Audio, InterruptionModeAndroid, InterruptionModeIOS } from "expo-av"
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from "expo-camera"
 import { useVideoPlayer, VideoPlayer, VideoView } from "expo-video"
@@ -448,7 +449,8 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
         reassertRecordingAudioMode()
         dbg("recordAsync: starting (attempt", attempt, "of", maxAttempts, ")")
         try {
-          const result = await camera.recordAsync({ maxDuration: MAX_RECORDING_MS / 1000 })
+          // The codec makes iOS apply the bubble's videoBitrate (services/recordingQuality.ts).
+          const result = await camera.recordAsync({ maxDuration: MAX_RECORDING_MS / 1000, codec: RECORDING_CODEC })
           dbg("recordAsync: resolved after", elapsedMs(), "ms, uri:", result?.uri)
           if (unmountedRef.current) return
           if (result) setBubbleUri(result.uri)
@@ -688,6 +690,7 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
           facing="front"
           mode="video"
           videoQuality="720p"
+          videoBitrate={COACH_BUBBLE_BITRATE}
           pointerEvents="none"
           onCameraReady={() => { dbg("camera ready"); setCameraReady(true) }}
         />

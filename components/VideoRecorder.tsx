@@ -1,6 +1,7 @@
 import { useHoldUpdates } from "@/utils/updateHold"
 import { DebugLogOverlay } from '@/components/DebugLogOverlay';
 import { useHoldTimerSound } from "@/services/timerSound"
+import { ATHLETE_CLIP_BITRATE, RECORDING_CODEC } from "@/services/recordingQuality"
 import {
   elapsedLabel,
   failureKind,
@@ -323,9 +324,12 @@ export default function VideoRecorder({ onFinish, onClose }: any) {
       console.log(`${tag()} calling recordAsync · free disk ${formatBytes(freeBytes)}`)
       // `quality` is not a recordAsync option (CameraRecordingOptions has no
       // such field — it silently did nothing); video quality is controlled
-      // via the CameraView `videoQuality` prop below instead.
+      // via the CameraView `videoQuality` and `videoBitrate` props below
+      // instead. The codec is what makes iOS apply that bitrate
+      // (services/recordingQuality.ts).
       const video = await camera.recordAsync({
         maxDuration: 120,
+        codec: RECORDING_CODEC,
       });
       console.log(`${tag()} recordAsync resolved ${sinceStop()}${isCurrent() ? "" : " (abandoned attempt, ignored)"}`, video?.uri)
       // Set by the patched expo-camera when the first attempt failed and it
@@ -445,6 +449,7 @@ export default function VideoRecorder({ onFinish, onClose }: any) {
         mode="video"
         mute={muted}
         videoQuality="720p"
+        videoBitrate={ATHLETE_CLIP_BITRATE}
         selectedLens={Platform.OS === "ios" ? selectedLens : undefined}
         onAvailableLensesChanged={(e) => setAvailableLenses(e.lenses)}
         onCameraReady={() => { console.log(`VideoRecorder: camera ready${muted ? " (no sound)" : ""}`); setCameraReady(true) }}
