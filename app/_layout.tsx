@@ -2,6 +2,7 @@ import Auth_context from '@/components/auth-context';
 import { SessionSyncRunner } from '@/components/SessionSyncRunner';
 import { UpdateBanner } from '@/components/UpdateBanner';
 import { VideoUploadQueueRunner } from '@/components/VideoUploadQueueRunner';
+import { limitStreamCache } from '@/services/clipCache';
 import { PaperThemeProvider, usePaper } from '@/theme/paper/PaperThemeProvider';
 import { PaperScope } from '@/theme/paper/legacy';
 import type { ReactNode } from 'react';
@@ -14,6 +15,9 @@ import 'react-native-reanimated';
 export const unstable_settings = {
   anchor: '(tabs)',
 };
+
+// Before any screen can create a video player (the size can't change after).
+limitStreamCache();
 
 export default function RootLayout() {
   // Paper Mint fonts (docs/design-system.md §3). Bundled, so this resolves

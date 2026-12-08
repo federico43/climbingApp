@@ -1,6 +1,8 @@
 import { useHoldUpdates } from "@/utils/updateHold"
 import { DebugLogOverlay } from '@/components/DebugLogOverlay';
 import { useHoldTimerSound } from "@/services/timerSound"
+import { describeRecordingAudio, holdRecordingAudio } from "@/services/recordingAudio"
+import { ATHLETE_CLIP_BITRATE, RECORDING_CODEC } from "@/services/recordingQuality"
 import {
   elapsedLabel,
   failureKind,
@@ -13,7 +15,6 @@ import {
 } from "@/utils/recordingAttempt"
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
-import { Audio, InterruptionModeAndroid, InterruptionModeIOS } from 'expo-av';
 import { CameraType, CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import Constants from "expo-constants"
 import * as Device from "expo-device"
@@ -36,21 +37,6 @@ const RING_BORDER = 4
 const INNER_IDLE  = 64
 const INNER_REC   = 28
 
-// Same settings on mount and right before every recording: other screens
-// (expo-video players, the Intervals / S&C timers) switch the shared iOS
-// audio session to playback-only, and recording needs it in record mode.
-// MixWithOthers keeps music already playing in another app going.
-function setRecordingAudioMode() {
-  return Audio.setAudioModeAsync({
-    allowsRecordingIOS: true,
-    playsInSilentModeIOS: true,
-    staysActiveInBackground: false,
-    interruptionModeIOS: InterruptionModeIOS.MixWithOthers,
-    interruptionModeAndroid: InterruptionModeAndroid.DuckOthers,
-    shouldDuckAndroid: true,
-  })
-}
-
 // iOS reports lenses as localized device names (e.g. "Back Ultra Wide Camera"),
 // not stable IDs, and lumps in virtual multi-lens devices ("Dual", "Triple")
 // that auto-switch on their own — we only want the single-lens ones a user
@@ -64,6 +50,14 @@ function classifyLens(name: string): { id: string; label: string } | null {
   if (n.includes("telephoto")) return { id: name, label: "2×" }
   if (n.includes("wide") || n.includes("camera")) return { id: name, label: "1×" }
   return null
+}
+
+// Whether another app's music (Spotify etc.) is still playing at each step,
+// plus the phone's audio setup: a 🐞 log then shows what stopped the music.
+// Logs nothing on builds that can't tell.
+function logAudio(step: string) {
+  const audio = describeRecordingAudio()
+  if (audio) console.log(`VideoRecorder: audio ${step} · ${audio}`)
 }
 
 // One tap of the record button. Its result only counts while it is still
@@ -130,6 +124,7 @@ export default function VideoRecorder({ onFinish, onClose }: any) {
     // An incoming call or Control Center turns the app "inactive"; going to
     // the background stops the camera session.
     const sub = AppState.addEventListener("change", (state) => console.log("VideoRecorder: app state", state))
+    logAudio("before the camera")
     return () => {
       sub.remove()
       console.log("VideoRecorder: component unmounted")
@@ -176,15 +171,19 @@ export default function VideoRecorder({ onFinish, onClose }: any) {
 
   const activeLensId = selectedLens
 
-  // Let the camera's mic activate without cutting off music/podcasts already
-  // playing in another app (e.g. Spotify) — default iOS/Android behavior
-  // otherwise stops other audio the moment recording starts.
+  // Music (Spotify etc.) keeps playing while the athlete records: the patched
+  // expo-camera sets the audio session itself, mixing with other apps (see
+  // patches/expo-camera+17.0.10.patch). Nothing here may set it again while
+  // the camera holds the mic. That's why there's no expo-av audio mode here
+  // any more: its "allowsRecordingIOS" stayed on after the camera closed, so
+  // every later timer beep put the phone in call mode (music to the earpiece,
+  // Bluetooth headphones to call quality). And expo-video is held off the
+  // session while the camera with sound is open (services/recordingAudio.ts).
+  const cameraWithSound = soundPrefLoaded && !previewUri && !muted
   useEffect(() => {
-    console.log("VideoRecorder: mounted, setting audio mode")
-    setRecordingAudioMode()
-      .then(() => console.log("VideoRecorder: audio mode set"))
-      .catch((err) => console.error("VideoRecorder: setAudioModeAsync failed:", err))
-  }, [])
+    if (!cameraWithSound) return
+    return holdRecordingAudio()
+  }, [cameraWithSound])
 
   // The CameraView unmounts while previewing, so a later remount has to wait
   // for its own onCameraReady again (a fresh camera after a failure resets
@@ -311,9 +310,6 @@ export default function VideoRecorder({ onFinish, onClose }: any) {
     setIsRecording(true);
     try {
       const freeBytes = await FileSystem.getFreeDiskStorageAsync().catch(() => null)
-      if (!muted) {
-        await setRecordingAudioMode().catch((err) => console.warn(`${tag()} setAudioModeAsync failed:`, err))
-      }
       if (attempt.stoppedAt != null || !isCurrent()) {
         // Stopped (or the camera was replaced) before the native recording
         // was even asked to start: there's nothing to wait for.
@@ -321,11 +317,15 @@ export default function VideoRecorder({ onFinish, onClose }: any) {
         return
       }
       console.log(`${tag()} calling recordAsync · free disk ${formatBytes(freeBytes)}`)
+      setTimeout(() => logAudio(`${tag()} while recording`), 1500)
       // `quality` is not a recordAsync option (CameraRecordingOptions has no
       // such field — it silently did nothing); video quality is controlled
-      // via the CameraView `videoQuality` prop below instead.
+      // via the CameraView `videoQuality` and `videoBitrate` props below
+      // instead. The codec is what makes iOS apply that bitrate
+      // (services/recordingQuality.ts).
       const video = await camera.recordAsync({
         maxDuration: 120,
+        codec: RECORDING_CODEC,
       });
       console.log(`${tag()} recordAsync resolved ${sinceStop()}${isCurrent() ? "" : " (abandoned attempt, ignored)"}`, video?.uri)
       // Set by the patched expo-camera when the first attempt failed and it
@@ -333,6 +333,7 @@ export default function VideoRecorder({ onFinish, onClose }: any) {
       if (video?.audioFallbackReason) {
         console.warn(`${tag()} recorded via audio fallback, first attempt failed:`, video.audioFallbackReason)
       }
+      logAudio(`${tag()} after stop`)
       if (!isCurrent()) return
       if (!video?.uri) throw new Error("Recording finished without a file.")
       // Don't commit yet — show the preview so the user can review. (Also
@@ -445,9 +446,14 @@ export default function VideoRecorder({ onFinish, onClose }: any) {
         mode="video"
         mute={muted}
         videoQuality="720p"
+        videoBitrate={ATHLETE_CLIP_BITRATE}
         selectedLens={Platform.OS === "ios" ? selectedLens : undefined}
         onAvailableLensesChanged={(e) => setAvailableLenses(e.lenses)}
-        onCameraReady={() => { console.log(`VideoRecorder: camera ready${muted ? " (no sound)" : ""}`); setCameraReady(true) }}
+        onCameraReady={() => {
+          console.log(`VideoRecorder: camera ready${muted ? " (no sound)" : ""}`)
+          setCameraReady(true)
+          setTimeout(() => logAudio("camera open"), 1000)
+        }}
         onMountError={(e) => console.error("VideoRecorder: camera mount error:", e.message)}
       />}
 

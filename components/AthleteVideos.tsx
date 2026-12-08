@@ -1,11 +1,13 @@
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { AppUser } from "@/services/BoulderGraphService"
+import { prefetchClips, removeCachedClip } from "@/services/clipCache"
+import { forgetClipThumb, knownClipThumb, loadClipThumb } from "@/services/clipThumbs"
 import { VideoRow, deleteVideo, getFeedbackForAthlete, getVideosByUserId } from "@/services/videoStorage"
 import { VideoPlayerModal } from "@/components/VideoPlayerModal"
 import { Ionicons } from "@expo/vector-icons"
-import * as VideoThumbnails from "expo-video-thumbnails"
+import { Image } from "expo-image"
 import { useCallback, useEffect, useState } from "react"
-import { ActivityIndicator, Alert, Image, Modal, Pressable, StyleSheet, Text, View } from "react-native"
+import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native"
 
 function formatBlockType(type?: string | null): string {
   if (!type) return "Clip"
@@ -17,24 +19,10 @@ function formatDate(iso: string): string {
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short" })
 }
 
-// Thumbnails are generated from the remote R2 URL once and cached across
-// re-selections (keyed by the video row id).
-const thumbCache = new Map<string, string>()
-
-async function makeThumb(id: string, url: string): Promise<string | null> {
-  if (thumbCache.has(id)) return thumbCache.get(id)!
-  try {
-    const result = await Promise.race([
-      VideoThumbnails.getThumbnailAsync(url, { time: 1000, quality: 0.5 }),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000)),
-    ])
-    const uri = (result as any)?.uri ?? null
-    if (uri) thumbCache.set(id, uri)
-    return uri
-  } catch {
-    return null
-  }
-}
+// A coach who taps a clip right after opening the tab streams it; only after
+// this long do the newest unopened clips start downloading in the background
+// (see prefetchClips), so the two don't compete.
+const PREFETCH_DELAY_MS = 5000
 
 // Coach view: the selected athlete's submitted clips (auto-uploaded from their
 // training). Tap to play. Silently hidden when there are no clips (or the
@@ -63,31 +51,38 @@ export function AthleteVideos({ athlete }: { athlete: AppUser }) {
       .then((v) => {
         if (cancelled) return
         setVideos(v)
-        // Seed from cache, then generate the rest in parallel — the grid
-        // renders now with play-icon placeholders for whatever isn't cached
-        // yet. This used to await each thumbnail one at a time (each with a
-        // 6s worst-case timeout), so a coach with a few dozen clips could
-        // stare at a blank spinner for minutes before seeing anything.
+        // The grid renders now: clips saved with a picture show it at once,
+        // the rest get one made in the background (services/clipThumbs.ts,
+        // two at a time, newest first) and show a play icon until then.
         const seeded: Record<string, string> = {}
-        const toGenerate: VideoRow[] = []
+        const toMake: VideoRow[] = []
         for (const row of v) {
-          const c = thumbCache.get(row.$id)
-          if (c) seeded[row.$id] = c
-          else toGenerate.push(row)
+          const known = knownClipThumb(row)
+          if (known) seeded[row.$id] = known
+          else toMake.push(row)
         }
         setThumbs(seeded)
-        Promise.all(
-          toGenerate.map(async (row) => {
-            const t = await makeThumb(row.$id, row.url)
+        for (const row of toMake) {
+          loadClipThumb(row).then((t) => {
             if (!cancelled && t) setThumbs((prev) => ({ ...prev, [row.$id]: t }))
           })
-        )
+        }
       })
       .catch((e) => { console.error(e); if (!cancelled) setVideos([]) })
       .finally(() => { if (!cancelled) setLoading(false) })
     refreshFeedbackIds()
     return () => { cancelled = true }
   }, [athlete.$id, refreshFeedbackIds])
+
+  // Option E: the newest clips the coach hasn't opened get ready ahead of
+  // time, so they open instantly (services/clipCache.ts).
+  useEffect(() => {
+    if (videos.length === 0) return
+    const id = setTimeout(() => {
+      prefetchClips(videos).catch((e: any) => console.warn("[clipCache] prefetch failed:", e?.message ?? e))
+    }, PREFETCH_DELAY_MS)
+    return () => clearTimeout(id)
+  }, [videos])
 
   function handleDelete(v: VideoRow) {
     Alert.alert("Remove clip", "Remove this clip from the athlete's submissions?", [
@@ -98,7 +93,8 @@ export function AthleteVideos({ athlete }: { athlete: AppUser }) {
         onPress: async () => {
           try {
             await deleteVideo(v)
-            thumbCache.delete(v.$id)
+            forgetClipThumb(v.$id)
+            removeCachedClip(v).catch(() => {})
             setVideos((prev) => prev.filter((x) => x.$id !== v.$id))
           } catch (e: any) {
             Alert.alert("Error", e?.message ?? "Could not remove the clip.")
@@ -127,7 +123,7 @@ export function AthleteVideos({ athlete }: { athlete: AppUser }) {
           >
             <View style={styles.thumb}>
               {thumbs[v.$id] ? (
-                <Image source={{ uri: thumbs[v.$id] }} style={styles.thumbImg} />
+                <Image source={{ uri: thumbs[v.$id] }} style={styles.thumbImg} contentFit="cover" cachePolicy="memory-disk" transition={120} />
               ) : null}
               <View style={styles.playBadge}>
                 <Ionicons name="play" size={16} color="#fff" />
