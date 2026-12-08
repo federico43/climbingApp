@@ -1,5 +1,5 @@
 import { useAuth } from "@/components/auth-context"
-import { dueFeatureIntro, showFeatureIntro } from "@/components/FeatureIntros"
+import { dueFeatureIntros, showFeatureIntros } from "@/components/FeatureIntros"
 import { useSessionTasks } from "@/contexts/SessionTasksContext"
 import { saveProjectAfterSession } from "@/services/projectGuide"
 import { isGuideBlock, type BlockGuide, type Reflection } from "@/utils/projectGuide"
@@ -259,9 +259,7 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     }
     // A new feature in this workout the athlete hasn't seen: its slides
     // first, then the workout (Federico 2026-12-08, components/FeatureIntros.tsx).
-    const intro = role === "athlete" ? dueFeatureIntro(p) : null
-    if (intro) showFeatureIntro(intro, { finishLabel: "Start workout", onDone: open })
-    else open()
+    showFeatureIntros(role === "athlete" ? dueFeatureIntros(p) : [], { finishLabel: "Start workout", onDone: open })
   }, [currentTasks, isIntroSeen, role])
 
   const setTaskClosed = useCallback((index: number, closed: boolean) => {

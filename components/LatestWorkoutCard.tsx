@@ -97,8 +97,8 @@ export function LatestWorkoutCard({
           </View>
         )}
 
-        {/* A new feature in this workout: its slides from here, before Start. */}
-        <NewFeatureRow blocks={blocks} show={role === "athlete"} />
+        {/* A new feature in this workout (or its S&C part): its slides from here, before Start. */}
+        <NewFeatureRow blocks={scPart ? [...blocks, ...parseBlocks(scPart)] : blocks} show={role === "athlete"} />
       </Card>
 
       {!fill && <PrimaryCTA label="Start workout" onPress={() => startWorkout(workoutCtx, workout)} />}

@@ -1,4 +1,6 @@
 import { Body, Mono, Slides, usePaper, type Slide } from "@/components/paper"
+import { scaleSupported } from "@/services/scale"
+import { isEdgeLift } from "@/utils/edgeWarmup"
 import { isGuideBlock } from "@/utils/projectGuide"
 import { Ionicons } from "@expo/vector-icons"
 import AsyncStorage from "@react-native-async-storage/async-storage"
@@ -53,7 +55,41 @@ export const PROJECT_GUIDE_INTRO: FeatureIntro = {
   ],
 }
 
-export const FEATURE_INTROS: FeatureIntro[] = [PROJECT_GUIDE_INTRO]
+// Edge Lifts on the WH-C06 scale (PR #140, docs/portable-scale.md): only
+// where the app can reach the scale. Same seen-flag as before.
+export const SCALE_INTRO: FeatureIntro = {
+  key: "scale-edge-lifts",
+  name: "Scale mode",
+  applies: (blocks) => scaleSupported() && blocks.some((b) => b?.type === "strength_conditioning" && (b.exercises ?? []).some(isEdgeLift)),
+  slides: [
+  {
+    poster: "New",
+    icon: "sparkles",
+    title: "Something new for Edge Lifts",
+    text: "You can now do your Edge Lifts pulling on a portable scale, instead of lifting weights.",
+  },
+  {
+    poster: "Scale mode",
+    icon: "speedometer",
+    title: "Scale mode",
+    text: "A Bluetooth crane scale (WH-C06) between an anchor and your edge. You pull, the app reads the force.",
+  },
+  {
+    poster: "Why",
+    icon: "trending-up",
+    title: "Why use it",
+    text: "No loading weights. The app shows the force to pull, starts the clock when you reach it and saves the real force you held.",
+  },
+  {
+    poster: "How",
+    icon: "bluetooth",
+    title: "How to use it",
+    text: "Turn the scale on and set it to kg. Tap \"Use my scale\". Then just pull: the clock starts by itself. No scale? Keep using weights.",
+  },
+],
+}
+
+export const FEATURE_INTROS: FeatureIntro[] = [PROJECT_GUIDE_INTRO, SCALE_INTRO]
 
 // ─── Seen flags ───────────────────────────────────────────────────────────────
 
@@ -101,9 +137,13 @@ function useIntroFlags(): number {
   return useSyncExternalStore(subscribe, getVersion, getVersion)
 }
 
-// The first unseen intro a workout's blocks need, if any.
+// The unseen intros a workout's blocks need, in order.
+export function dueFeatureIntros(blocks: any[]): FeatureIntro[] {
+  return FEATURE_INTROS.filter((f) => !isIntroSeen(f.key) && f.applies(blocks))
+}
+
 export function dueFeatureIntro(blocks: any[]): FeatureIntro | null {
-  return FEATURE_INTROS.find((f) => !isIntroSeen(f.key) && f.applies(blocks)) ?? null
+  return dueFeatureIntros(blocks)[0] ?? null
 }
 
 // ─── Showing them ─────────────────────────────────────────────────────────────
@@ -118,6 +158,14 @@ export function showFeatureIntro(intro: FeatureIntro, opts: { finishLabel?: stri
   const req = { intro, finishLabel: opts.finishLabel ?? "Got it", onDone: opts.onDone }
   if (hosts.size === 0) { opts.onDone?.(); return }
   hosts.forEach((h) => h(req))
+}
+
+// Several, one after the other (the last one says `finishLabel`), then `onDone`.
+export function showFeatureIntros(intros: FeatureIntro[], opts: { finishLabel?: string; onDone?: () => void } = {}): void {
+  const [first, ...rest] = intros
+  if (!first) { opts.onDone?.(); return }
+  if (!rest.length) { showFeatureIntro(first, opts); return }
+  showFeatureIntro(first, { finishLabel: "Next", onDone: () => showFeatureIntros(rest, opts) })
 }
 
 // One instance, in the tabs layout.
