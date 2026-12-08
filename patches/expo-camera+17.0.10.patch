@@ -18,7 +18,7 @@ index 8a2bad6..dddcbab 100644
    override var reason: String {
      "Could not decode image metadata"
 diff --git a/node_modules/expo-camera/ios/Current/CameraSessionManager.swift b/node_modules/expo-camera/ios/Current/CameraSessionManager.swift
-index dc2a548..c722cf9 100644
+index dc2a548..073f086 100644
 --- a/node_modules/expo-camera/ios/Current/CameraSessionManager.swift
 +++ b/node_modules/expo-camera/ios/Current/CameraSessionManager.swift
 @@ -37,6 +37,11 @@ class CameraSessionManager: NSObject {
@@ -50,16 +50,21 @@ index dc2a548..c722cf9 100644
        if let audioCapturedevice = AVCaptureDevice.default(for: .audio) {
          do {
            let audioDeviceInput = try AVCaptureDeviceInput(device: audioCapturedevice)
-@@ -157,6 +172,19 @@ class CameraSessionManager: NSObject {
+@@ -157,6 +172,24 @@ class CameraSessionManager: NSObject {
      }
    }
  
 +  // .playAndRecord + .mixWithOthers so recording doesn't stop music already
-+  // playing in another app. Returns the error description on failure.
++  // playing in another app. Bluetooth headphones are allowed as A2DP
++  // (output only), not HFP (.allowBluetooth): with HFP, iOS switches them to
++  // call mode the moment the camera opens, so music drops to phone-call
++  // quality and their mic records instead of the iPhone's. With A2DP the
++  // music stays as it was and the iPhone's own mic records the climb.
++  // Returns the error description on failure.
 +  static func activateRecordingAudioSession() -> String? {
 +    do {
 +      let audioSession = AVAudioSession.sharedInstance()
-+      try audioSession.setCategory(.playAndRecord, options: [.mixWithOthers, .allowBluetooth, .defaultToSpeaker])
++      try audioSession.setCategory(.playAndRecord, options: [.mixWithOthers, .allowBluetoothA2DP, .defaultToSpeaker])
 +      try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
 +      return nil
 +    } catch {
