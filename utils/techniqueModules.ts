@@ -64,7 +64,7 @@ export interface ModuleSlide {
   icon: string // an Ionicons name
   title: string
   text: string
-  demo?: boolean // shows the module's demo video (components/techniqueDemo.ts)
+  demo?: boolean // shows the module's demo video (components/techniqueIntro.tsx)
 }
 
 export interface TechniqueModule {

@@ -1,6 +1,8 @@
 import { Body, Mono, Slides, usePaper, type Slide } from "@/components/paper"
+import { techniqueIntroSlides } from "@/components/techniqueIntro"
 import { scaleSupported } from "@/services/scale"
 import { isEdgeLift } from "@/utils/edgeWarmup"
+import { FOOTWORK, getTechniqueModule, moduleBlockName, TECHNIQUE_MODULE_IDS, TECHNIQUE_MODULES } from "@/utils/techniqueModules"
 import { Ionicons } from "@expo/vector-icons"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { useEffect, useState, useSyncExternalStore } from "react"
@@ -56,9 +58,24 @@ export const SCALE_INTRO: FeatureIntro = {
 ],
 }
 
-// The Project bouldering redo has no entry: its strategy slides open the
-// workout's first Project block (Federico's design, 2026-12-08).
-export const FEATURE_INTROS: FeatureIntro[] = [SCALE_INTRO]
+// Technique modules (PR #124, docs/technique-modules.md): a module's slides,
+// demo video included, before the first workout that has it (the warm-up of
+// a Technique plan's odd workouts). They were the block's first screen until
+// 2026-12-08; same seen-flag, so whoever saw them there isn't shown them again.
+export const TECHNIQUE_INTROS: FeatureIntro[] = TECHNIQUE_MODULE_IDS.map((id) => {
+  const module = TECHNIQUE_MODULES[id]
+  return {
+    key: `technique-${id}`,
+    name: moduleBlockName(module),
+    applies: (blocks) => blocks.some((b) => b?.type === "technique_module" && (getTechniqueModule(b.moduleId) ?? FOOTWORK).id === id),
+    slides: techniqueIntroSlides(module),
+  }
+})
+
+// In the workout's order: a technique module is the warm-up, the scale comes
+// with S&C. The Project bouldering redo has no entry: its strategy slides
+// open the workout's first Project block (Federico's design, 2026-12-08).
+export const FEATURE_INTROS: FeatureIntro[] = [...TECHNIQUE_INTROS, SCALE_INTRO]
 
 // ─── Seen flags ───────────────────────────────────────────────────────────────
 

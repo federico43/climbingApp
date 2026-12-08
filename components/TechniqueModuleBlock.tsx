@@ -1,12 +1,11 @@
 import { ActiveScreen } from "@/components/ActiveScreen"
 import { BlockIntro } from "@/components/BlockIntro"
-import { DemoVideo } from "@/components/DemoVideo"
 import { ringFill, timerColor } from "@/components/IntervalVisuals"
 import {
-  Body, Card, CardTitle, GhostButton, IconButton, Mono, Slides, SlidesBody, StartBar, TextButton, usePaper, type Slide,
+  Body, Card, CardTitle, GhostButton, IconButton, Mono, Slides, StartBar, TextButton, usePaper,
 } from "@/components/paper"
 import { useAuth } from "@/components/auth-context"
-import { techniqueDemo } from "@/components/techniqueDemo"
+import { techniqueIntroSlides } from "@/components/techniqueIntro"
 import VideoRecorder from "@/components/VideoRecorder"
 import { useOptionalActivePlan } from "@/contexts/ActivePlanContext"
 import { useTechniqueProgress } from "@/contexts/TechniqueProgressContext"
@@ -43,8 +42,10 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 // Technique plan's odd workouts. Built so a beginner can go through it alone,
 // with no coach there to explain (Federico 2026-12-05):
 //
-//   first time on this phone: the module's intro slides with the demo video
-//   (Federico 2026-11-28: the first thing they see; new → name → why → how)
+//   (the module's intro slides with the demo video come before, in the
+//   workout preview: components/FeatureIntros.tsx; Federico 2026-12-08, a
+//   new feature's intro shows before the workout starts, new → name → why
+//   → how)
 //   → block intro: today's rule, how it works, what unlocks the next level
 //   → spray wall, 10 min (pausable): explore with the rule
 //   → each route (Footwork: 1): climb it normally → again with the rule,
@@ -63,7 +64,6 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 // up where it was and the session history shows it.
 
 type Step =
-  | { at: "welcome" }
   | { at: "intro" }
   | { at: "spray" }
   | { at: "normal"; route: number }
@@ -81,8 +81,6 @@ interface Props {
   goToNextBlock: () => void
   goToPreviousBlock?: () => void
 }
-
-const INTRO_SEEN = (id: string) => `feature-intro-seen:technique-${id}`
 
 export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBlock, goToPreviousBlock }: Props) {
   const module: TechniqueModule = getTechniqueModule(block?.moduleId) ?? FOOTWORK
@@ -126,18 +124,12 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
   const setup = frozen ?? live
   const level = moduleLevel(module, setup.level)
 
-  // Phone-only marks: the intro was seen; the level last shown (for "New level").
-  const [introSeen, markIntroSeen] = useStoredValue(INTRO_SEEN(module.id))
+  // Phone-only mark: the level last shown (for "New level").
   const [levelSeen, saveLevelSeen] = useStoredValue(`technique-level-seen:${userId ?? "-"}:${module.id}`)
   const newLevel = setup.kind !== "start_check" && levelSeen != null && Number(levelSeen) < setup.level
 
   // ── Where we are ───────────────────────────────────────────────────────────
-  const [step, setStep] = useState<Step | null>(() => (resume.at === "intro" ? null : resume.at === "normal" ? { at: "normal", route: resume.route } : { at: resume.at }))
-  // A fresh session waits for the "intro seen" mark: the first time, the
-  // intro slides come before anything else.
-  useEffect(() => {
-    if (step === null && introSeen !== undefined) setStep(introSeen === "1" ? { at: "intro" } : { at: "welcome" })
-  }, [step, introSeen])
+  const [step, setStep] = useState<Step>(() => (resume.at === "normal" ? { at: "normal", route: resume.route } : { at: resume.at }))
 
   const [breaks, setBreaks] = useState<number | null>(null)
   const [feel, setFeel] = useState<RouteFeel | null>(null)
@@ -160,19 +152,14 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
   const filmed = filmedHere || attempts.some((a) => !!a.videoId)
   const one = module.routesPerSession === 1
 
-  const spray = useCountdown(module.sprayMinutes, step?.at === "spray", `${module.name} · spray wall`, () => {
+  const spray = useCountdown(module.sprayMinutes, step.at === "spray", `${module.name} · spray wall`, () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
     setStep({ at: "normal", route: 1 })
   })
 
-  // ── Slides (first time, "See the intro again", "Watch the example") ───────
-  const demo = techniqueDemo(module.id)
-  const slides: Slide[] = module.intro
-    .filter((s) => !s.demo || demo != null)
-    .map((s) => ({
-      poster: s.poster, icon: s.icon as Slide["icon"], title: s.title, text: s.text,
-      media: s.demo && demo != null ? <DemoVideo source={demo} label={`${module.name} example`} /> : undefined,
-    }))
+  // ── Slides ("See the intro again", "Watch the example") ────────────────────
+  // The first time, they come before the workout (components/FeatureIntros.tsx).
+  const slides = techniqueIntroSlides(module)
   const demoSlides = slides.filter((s) => s.media)
   const popups = (
     <>
@@ -251,13 +238,6 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
   }
 
   // ── Screens ────────────────────────────────────────────────────────────────
-  if (step === null) return <View style={{ flex: 1 }} />
-
-  if (step.at === "welcome") {
-    const done = () => { markIntroSeen("1"); setStep({ at: "intro" }) }
-    return <SlidesBody label={`${module.name} module`} slides={slides} finishLabel="Let's start" onFinish={done} onClose={done} inset={false} />
-  }
-
   if (step.at === "intro") {
     return (
       <>

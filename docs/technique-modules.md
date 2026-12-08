@@ -44,7 +44,7 @@ Each module session: spray wall to explore (5 to 6 easy moves at a time, with th
 
 `components/TechniqueModuleBlock.tsx`, step by step:
 
-1. **Intro slides, first time on this phone** (Federico 2026-11-28: a feature's intro is the **first thing** the athlete sees of it, before the block intro; slides in this order: **there's something new** → **its name** → **why** → **how to use it**). They're the block's first screen, like the next-session tasks intro. The "how" part has two slides: Federico's demo video, then the session in one paragraph. Seen = AsyncStorage `feature-intro-seen:technique-<id>`. "See the intro again" on the block intro reopens them.
+1. **Intro slides, before the first workout with the module** (Federico 2026-11-28: a feature's intro is the **first thing** the athlete sees of it; slides in this order: **there's something new** → **its name** → **why** → **how to use it**. 2026-12-08: a new feature's intro shows in the **workout preview**, before the workout starts, never as a screen once a block is up). They're an entry in `components/FeatureIntros.tsx` (`TECHNIQUE_INTROS`, slides from `components/techniqueIntro.tsx`): the Home / Plan workout card shows "New in this workout · Footwork module · see how it works" above Start, and Start shows the slides first, the last one ending on "Start workout". The "how" part has two slides: Federico's demo video, then the session in one paragraph. Seen = AsyncStorage `feature-intro-seen:technique-<id>` (the same flag as when they were the block's first screen, until 2026-12-08). "See the intro again" on the block intro reopens them.
 2. **Block intro:** level, route colour, 20 min; a "New level" card when the rule changed since the last session (AsyncStorage `technique-level-seen:<userId>:<id>`); the start check or retest card; **today's rule** with "Watch the example"; How it works (numbered) and what unlocks the next level ("To move up to Level 2: 2 sessions in a row with 0–1 breaks that felt OK or easy. Then your coach checks your video. You have 1 of 2.").
 3. **Spray wall**, 10 min, pausable (`hooks/useCountdown.ts`, shared with route exploration): the rule's cue and three steps (5 to 6 easy moves then step off and rest, stay low, no spray wall → any easy wall). At 0 it goes on to the route.
 4. **The route** (`routesPerSession`, Footwork: 1): pick one (colour swatch) and climb it **the normal way** → **with the rule** (with a tip: foot first, then hand) and **film it for the coach** → **two taps**: rule breaks (0 / 1 / 2 / 3+, with what counts as one) and how it felt. A module with more routes a session says "Route 2 of 2" and offers "Out of time? Finish with 1 route".
@@ -68,13 +68,13 @@ Each module session: spray wall to explore (5 to 6 easy moves at a time, with th
 
 **Demo video:** `components/DemoVideo.tsx` loops it muted, mixes with the athlete's music (never stops it), starts as soon as it's ready, tap to pause, corner button for full screen. It ships **inside the app** (`assets/videos/footwork-demo.mp4`), so it plays at once with no download. The cut since 2026-12-07 is made for someone who knows nothing about the rule: part 1 is one move in slow motion (0.4×) with a ring on the left foot ("Flat on the wall · no hold", "While a hand moves"); part 2 is the whole climb at normal speed. 26 s, 720×960 (3:4), H.264, no audio, 2.2 MB. Rebuild it with `bash scripts/technique-modules/demo/footwork-demo.sh <IMG_0947.MOV>` (source in the project files).
 - **iPhone clips are HDR** (HLG, BT.2020). Copied as they are, phones play them washed out: the script tone-maps to SDR BT.709 and tags the file so. Do the same for any new demo clip.
-- **Room for the video:** inside the workout the slides use `SlidesBody inset={false}` (the workout screen already keeps clear of the top bar and home bar; a second inset pushed everything down and shrank the video), and a slide with a video has a smaller card.
+- **Room for the video:** a slide with a video has a smaller card. (While the slides were the block's first screen, 2026-12-05 to 12-08, they used `SlidesBody inset={false}`: the workout screen already keeps clear of the top bar and home bar, and a second inset pushed everything down and shrank the video.)
 
 ## Text and instruction types
 
 | Field | Instruction type | Shown |
 | --- | --- | --- |
-| `module.intro` | Slides | First time only, before anything else (new → name → why → how). **Never names a technique** |
+| `module.intro` | Slides | In the workout preview, before the first workout with the module (new → name → why → how). **Never names a technique** |
 | `level.rule` | Coach notes | Block intro and the "with the rule" screen. **Never names a technique** (a test checks this) |
 | `module.howItWorks` | How it works | Numbered card under the coach notes, ≤ 4 steps |
 | `level.cue` | Cue | One line on the spray wall screen |
