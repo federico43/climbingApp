@@ -1,6 +1,7 @@
 import { useRestNotification } from "@/hooks/useRestNotification"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { ScReviewLog } from "@/utils/scReview"
+import type { CoachEvent } from "@/utils/projectCoach"
 import type { ModuleAttemptData } from "@/utils/techniqueSession"
 import { withoutRedoneRounds } from "@/utils/scRedo"
 
@@ -45,6 +46,9 @@ export interface Attempt {
   reviewClip?: boolean    // filmed because the app asked (for the coach to review)
   reviewPrompted?: boolean // logging this one raised the "film your next attempt" prompt
   pbv?: number           // 2 = logged by the v2 runtime
+  // Project bouldering coach (utils/projectCoach.ts): one tap of the coach
+  // (an answer, Film, Step back…); the block's state is these replayed.
+  pe?: CoachEvent
   // Route exploration (utils/routeExploration.ts): part 1 = one per route
   // (level = colour, wall, tries = the go it went on), part 2 = the
   // end-of-block answer (success = worked something out, fallReasons, notes).
@@ -285,7 +289,7 @@ export function useWorkout(protocolInput: Block[]) {
   }, [currentBlockIndex])
 
   const logAttempt = useCallback(
-    ({ success, video, notes, level, scData, highPoint, projectId, rpe, routeId, variation, fallReasons, videoId, reviewClip, reviewPrompted, pbv, part, wall, tries, scReview, technique }: Omit<Attempt, "blockIndex" | "type" | "timestamp">) => {
+    ({ success, video, notes, level, scData, highPoint, projectId, rpe, routeId, variation, fallReasons, videoId, reviewClip, reviewPrompted, pbv, pe, part, wall, tries, scReview, technique }: Omit<Attempt, "blockIndex" | "type" | "timestamp">) => {
       if (status !== "running" || !currentBlock) return
 
       const newAttempt: Attempt = {
@@ -304,6 +308,7 @@ export function useWorkout(protocolInput: Block[]) {
         ...(reviewClip ? { reviewClip } : {}),
         ...(reviewPrompted ? { reviewPrompted } : {}),
         ...(pbv ? { pbv } : {}),
+        ...(pe ? { pe } : {}),
         // Route exploration: which part, the wall and the go it went on.
         ...(part != null ? { part } : {}),
         ...(wall ? { wall } : {}),

@@ -1,7 +1,8 @@
 import { BlockNotes } from "@/components/BlockNotes"
-import { IconButton, Melt, Mono, PosterHeadline, posterSize, StartBar } from "@/components/paper"
+import { Melt, Mono, PosterHeadline, posterSize, StartBar } from "@/components/paper"
 import { usePaper } from "@/theme/paper/PaperThemeProvider"
 import { introMeta, shortNoteParts } from "@/utils/blockIntro"
+import { useHeaderBack } from "@/utils/blockTimer"
 import { Ionicons } from "@expo/vector-icons"
 import React, { useState } from "react"
 import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native"
@@ -11,8 +12,9 @@ type IconName = React.ComponentProps<typeof Ionicons>["name"]
 // A block's idle screen before it starts (mock-ups 2026-11-25, "B · Idle"):
 // the block name as a huge poster, the melt filling the screen under it, a
 // mono meta line ("4 MIN · 6 ROUNDS · NOSE IN · MOUTH OUT") and the ink Start
-// bar at the bottom. The workout's own header (Block 01 / 03, ⋯, close,
-// progress) sits above it, inside the safe area.
+// bar at the bottom. The workout's own header (Back, ⋯, close, progress) sits
+// above it, inside the safe area; `onBack` sets what its Back does here
+// (Federico's design 2026-12-08: Back lives in the header for every block).
 //
 // A short coach note rides on the meta line; a longer one keeps its notes
 // card, which scrolls between the poster and the meta line with any
@@ -45,6 +47,7 @@ export function BlockIntro({
   const size = Math.min(82, posterSize(title, 82, width))
   // The melt starts half way down the poster and runs to the bottom.
   const meltTop = Math.max(0, posterBottom - size)
+  useHeaderBack(onBack)
 
   return (
     <View style={styles.root} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
@@ -53,13 +56,8 @@ export function BlockIntro({
           <Melt top={meltTop} height={Math.max(200, height - meltTop)} />
         </View>
       )}
-      {onBack && (
-        <View style={styles.backRow}>
-          <IconButton icon="chevron-back" label="Previous block" size={34} onPress={onBack} />
-        </View>
-      )}
       <View
-        style={[styles.poster, { marginTop: onBack ? 4 : 18 }]}
+        style={[styles.poster, { marginTop: 8 }]}
         onLayout={(e) => setPosterBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}
       >
         <PosterHeadline size={size}>{title}</PosterHeadline>
@@ -78,7 +76,6 @@ export function BlockIntro({
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  backRow: { flexDirection: "row", paddingHorizontal: 16, paddingTop: 4 },
   poster: { paddingHorizontal: 16 },
   content: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 24, paddingBottom: 12, gap: 16 },
   footer: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 12 },

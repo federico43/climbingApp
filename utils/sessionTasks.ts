@@ -80,6 +80,22 @@ export function newerList(a: SessionTaskList, b: SessionTaskList): SessionTaskLi
   return b.updatedAt > a.updatedAt ? b : a
 }
 
+// A change made on one phone to `base`, about to be saved over `server`.
+// The coach and the athlete both edit the list (Federico 2026-12-08), so
+// when the server's copy is newer than the one the change was made on, the
+// change is made again on the server's copy and the other edit stays.
+// null = no need (the server's copy isn't newer).
+export function rebaseTasks(
+  base: SessionTaskList,
+  server: SessionTaskList,
+  change: (l: SessionTaskList) => SessionTaskList,
+): SessionTaskList | null {
+  if (server.updatedAt <= base.updatedAt) return null
+  const next = change(server)
+  // Newer than the server's, so it wins wherever the two meet.
+  return next === server ? server : { ...next, updatedAt: Math.max(next.updatedAt, server.updatedAt + 1) }
+}
+
 // "5 tries", "1 try", "10 min".
 export function amountLabel(t: Pick<SessionTask, "mode" | "amount">): string {
   if (t.mode === "time") return `${t.amount} min`

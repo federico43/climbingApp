@@ -1,13 +1,13 @@
 import { BlockIntro } from "@/components/BlockIntro"
 import { minutesLabel } from "@/utils/blockIntro"
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
-import { ringFill, timerColor, TimerBar, TimerRing } from "@/components/IntervalVisuals"
+import { ringFill, timerColor, TimerRing } from "@/components/IntervalVisuals"
 import CustomButton from "@/components/customButton"
 import { useAuth } from "@/components/auth-context"
 import VideoRecorder from "@/components/VideoRecorder"
 import type { Attempt } from "@/hooks/WorkoutHook"
 import { getUsers } from "@/services/BoulderGraphService"
-import { useBlockTimer, useRestPause } from "@/utils/blockTimer"
+import { useBlockSecondsLeft, useBlockTimer, useRestPause } from "@/utils/blockTimer"
 import { BoulderLevelOptions, colourIndex, colourLabel, shiftColour } from "@/utils/boulderColours"
 import {
   FALL_REASONS, fallReasonLabel, normalizeProjectBlock, PROJECT_V2, resumedBlockStart,
@@ -18,14 +18,14 @@ import { shared_stylesSheet, TopBar } from "@/utils/BlockStyles"
 import { Ionicons } from "@expo/vector-icons"
 import { ID } from "appwrite"
 import * as Haptics from "expo-haptics"
-import { useBlockTimerAlert } from "@/hooks/useBlockTimerAlert"
-import { usePauseClock } from "@/hooks/usePauseClock"
 import React, { useEffect, useRef, useState } from "react"
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import { useNextBlockLabel } from "@/utils/blockNav"
 import { useTaskBlockActions } from "@/contexts/WorkoutContext"
 import { amountLabel, isTaskBlock, isTaskIntroBlock, triesLeft, type FocusTaskNote } from "@/utils/sessionTasks"
 import { TaskIntroStep } from "@/components/SessionTasks"
+import { ProjectCoachBlock } from "@/components/project/ProjectCoachBlock"
+import { isCoachBlock } from "@/utils/projectCoach"
 
 // Project bouldering v2 (docs/project-bouldering-v2.md): work boulders of one
 // grade against the block's clock. One big button logs an attempt and starts
@@ -62,9 +62,12 @@ function clock(secs: number): string {
 
 // The first-task intro block (docs/session-tasks.md) has its own screen until
 // the athlete writes the task; then the block runs as that task (a new
-// component, so the run starts fresh).
+// component, so the run starts fresh). Every other project block is the
+// coach (docs/project-guide.md), except a block resumed from before it with
+// goes already logged, which finishes as it started.
 export function ProjectBoulderingBlock(props: Props) {
   if (isTaskIntroBlock(props.block)) return <TaskIntroStep />
+  if (isCoachBlock(props.block) && !props.attempts.some((a) => !a.pe)) return <ProjectCoachBlock {...props} />
   return <ProjectBoulderingRun {...props} />
 }
 
@@ -90,25 +93,24 @@ function ProjectBoulderingRun({
   const rest = useRestPause()
   const { User } = useAuth()
 
-  // Resuming (or coming back to) a block with attempts: the clock is rebuilt
-  // from them (the live timer isn't persisted) and the grade from their level.
-  const [startedAt, setStartedAt] = useState<number | null>(() => resumedBlockStart(attempts.map((a) => a.timestamp)))
+  // The block's clock is the workout header's timer pill (Federico's design
+  // 2026-12-08), pausable there, beeping at 0:00. Resuming (or coming back
+  // to) a block with attempts: rebuilt from them (the live timer isn't
+  // persisted), and the grade from their level.
+  const resumeAt = resumedBlockStart(attempts.map((a) => a.timestamp))
+  const startedAt = blockTimer.startedAt
   const [grade, setGrade] = useState<string>(() => settings.grade || summarizeProjectAttempts(attempts).grade)
-  // Pausable like every timer: the block clock reads `pause.now()`.
-  const pause = usePauseClock()
-  const pauseNow = pause.now
-  const [now, setNow] = useState(Date.now())
-  const secondsLeft = startedAt == null ? limitSecs : limitSecs - Math.floor((now - startedAt) / 1000)
+  const clockLeft0 = useBlockSecondsLeft()
+  const secondsLeft = clockLeft0 ?? (resumeAt == null ? limitSecs : limitSecs - Math.floor((Date.now() - resumeAt) / 1000))
   const left = triesLeft(task, attempts.length)
   const [phase, setPhase] = useState<Phase>(() =>
     attempts.length === 0 ? "intro" : (timed ? secondsLeft <= 0 : left === 0) ? "review" : "ready"
   )
   const [overtime, setOvertime] = useState(false)   // "One more attempt" after time's up
-  // Beeps when the block's time runs out, and notifies if the app is in the background.
-  useBlockTimerAlert(
-    timed && startedAt != null && limitSecs > 0 && !overtime && phase !== "review" ? pause.real(startedAt + limitSecs * 1000) : null,
-    blockTitle,
-  )
+  const clockStart = blockTimer.start
+  useEffect(() => {
+    if (resumeAt != null && startedAt == null && phase !== "review") clockStart({ at: resumeAt, total: limitSecs })
+  }, [resumeAt, startedAt, phase, clockStart, limitSecs])
 
   // Review-clip prompt: the per-block caps come from the attempts themselves
   // (reviewPromptHistory); only the unanswered card and an accepted "film the
@@ -131,13 +133,6 @@ function ProjectBoulderingRun({
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  // Tick the block clock once it has started.
-  useEffect(() => {
-    if (startedAt == null) return
-    const id = setInterval(() => setNow(pauseNow()), 500)
-    return () => clearInterval(id)
-  }, [startedAt, pauseNow])
 
   // Time's up: ask once the athlete is between attempts (never mid-rest).
   useEffect(() => {
@@ -166,8 +161,7 @@ function ProjectBoulderingRun({
   const summary = summarizeProjectAttempts(attempts)
 
   function start() {
-    blockTimer.start()
-    if (startedAt == null) { pause.reset(); setStartedAt(Date.now()); setNow(Date.now()) }
+    blockTimer.start({ total: limitSecs })
     setPhase("ready")
   }
 
@@ -240,18 +234,6 @@ function ProjectBoulderingRun({
     setPromptVisible(false)
     setPhase("ready")
   }
-
-  // The block clock: the big full-width strip (readable from the wall, Federico
-  // 2026-11-28: the 46 pt ring was too small). Tap anywhere on it to pause.
-  const timeBar = timed && startedAt != null && (
-    <TimerBar
-      total={limitSecs}
-      left={secondsLeft}
-      text={secondsLeft > 0 ? clock(secondsLeft) : `+${clock(-secondsLeft)}`}
-      paused={pause.paused}
-      onTogglePause={phase !== "review" ? pause.toggle : undefined}
-    />
-  )
 
   // The algorithm asks for a review clip: a full-screen takeover so it can't be
   // missed (Federico 2026-11-05: the small card was being ignored). Shown on
@@ -366,7 +348,6 @@ function ProjectBoulderingRun({
           title={blockTitle}
           onBack={attempts.length === 0 ? () => setPhase(settings.grade || task ? "intro" : "grade") : undefined}
         />
-        {timeBar}
         <View style={s.readyBody}>
           <View style={s.readyTop}>
             {/* Grade under the clock — TopBar's side slot is too narrow for it. */}

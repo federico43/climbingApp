@@ -9,7 +9,9 @@ import { SettingsButton } from "@/components/SettingsButton"
 import { useActivePlan } from "@/contexts/ActivePlanContext"
 import { Body, Card, CardTitle, GhostButton, Melt, Mono, PaperScreen, PosterHeadline, posterSize, PrimaryCTA, StickyFooter, usePaper } from "@/components/paper"
 import { useWorkoutContext } from "@/contexts/WorkoutContext"
+import { useSessionTasks } from "@/contexts/SessionTasksContext"
 import { getUsers, listAthleteTemplates, ProtocolRow } from "@/services/BoulderGraphService"
+import { takeServerProjects } from "@/services/projects"
 import { useFocusEffect } from "@react-navigation/native"
 import { Redirect, useRouter } from "expo-router"
 import { useCallback, useEffect, useState } from "react"
@@ -36,6 +38,7 @@ function HomeContent() {
   const t = usePaper()
   const { width } = useWindowDimensions()
   const { User, userName } = ConsumeAuth()
+  const { takeServerTasks } = useSessionTasks()
   const router = useRouter()
   const [templates, setTemplates] = useState<ProtocolRow[]>([])
   const [homeWorkoutId, setHomeWorkoutId] = useState<string | null>(null)
@@ -55,10 +58,14 @@ function HomeContent() {
       ])
       setTemplates(rows)
       setHomeWorkoutId((me as any)?.homeWorkoutId ?? null)
+      // The coach may have changed the next-session tasks.
+      takeServerTasks((me as any)?.nextTasks)
+      // The projects (Project bouldering) ride on the same row: no read of their own.
+      if (me) takeServerProjects(User!.$id, (me as any).project)
     } finally {
       setLoading(false)
     }
-  }, [User])
+  }, [User, takeServerTasks])
 
   useFocusEffect(
     useCallback(() => {

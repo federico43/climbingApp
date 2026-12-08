@@ -2,8 +2,8 @@
 //   node --import ./scripts/progression-tests/alias-hook.mjs scripts/progression-tests/homeStatus.test.ts
 
 import assert from "node:assert/strict"
-import { buildStatusMessages, durationLabel, highlightParts, lastClimb, NUDGE_AFTER_DAYS } from "@/utils/homeStatus"
-import { avgTries, explorationDays, segmentsOf, topsDelta } from "@/utils/explorationStats"
+import { buildStatusMessages, durationLabel, highlightParts, homeFocus, lastClimb, NUDGE_AFTER_DAYS } from "@/utils/homeStatus"
+import { colourPyramid, explorationDays, hardestEver, hardestTop, nextColour, pointsDelta, wallGrid, wallInsight, wallsTopped } from "@/utils/explorationStats"
 
 const at = (iso: string) => new Date(iso).getTime()
 const session = (iso: string, blocks: any[], durations: Record<number, number>, attempts: any[] = []) => ({
@@ -72,13 +72,83 @@ const ex = (iso: string, routes: [string, string, boolean, number][]) => ({
     { $createdAt: "2026-11-20T12:00:00", attempts: JSON.stringify([{ type: "project_bouldering", success: true }]) },
   ])
   assert.deepEqual(days.map((d) => d.tops), [1, 3])
-  assert.equal(topsDelta(days), 2)
   const last = days[1]
-  assert.deepEqual(segmentsOf(last, "colour"), [{ key: "blue", count: 2 }, { key: "green", count: 1 }])
-  assert.deepEqual(segmentsOf(last, "wall"), [{ key: "placa1", count: 1 }, { key: "slab", count: 2 }])
-  assert.equal(avgTries(last.triesByColour.blue), "1.5")
-  assert.deepEqual(last.triedColours, ["blue", "green", "yellow"])
+  // Yellow was tried but not sent: the hardest top is green.
+  assert.equal(hardestTop(last), "green")
+  assert.equal(wallsTopped(last), 2)
+  // Blue 1st go 1, blue 2nd go 0.9, green 3rd go 2×0.8 = 1.6 → 3.5.
+  assert.equal(last.points, 3.5)
+  assert.deepEqual(last.sent.map((r) => `${r.colour}/${r.wall}`), ["blue/placa1", "blue/slab", "green/slab"])
+  assert.equal(pointsDelta(days), 2.5)
 }
-assert.equal(topsDelta([]), null)
+assert.equal(pointsDelta([]), null)
+assert.equal(hardestTop({ day: "2026-12-01", tops: 0, sent: [], missed: [], points: 0 }), null)
+
+// The detail behind the card (same sample athlete as the options board).
+{
+  const days = explorationDays([
+    ex("2026-11-20T12:00:00", [["blue", "placa1", true, 1], ["green", "slab", true, 2], ["yellow", "desplome", false, 3]]),
+    ex("2026-11-24T12:00:00", [["blue", "placa1", true, 1], ["blue", "slab", true, 1], ["green", "placa2", true, 1], ["yellow", "desplome", true, 2]]),
+    ex("2026-11-27T12:00:00", [["blue", "placa2", true, 1], ["green", "slab", true, 1], ["green", "placa1", true, 2], ["yellow", "slab", true, 1], ["red", "desplome", false, 3]]),
+    ex("2026-12-01T12:00:00", [["green", "placa1", true, 1], ["yellow", "placa2", true, 2], ["yellow", "slab", true, 1], ["red", "desplome", true, 3], ["black", "slab", false, 3]]),
+  ])
+  assert.deepEqual(days.map((d) => d.points), [2.8, 6.7, 7.8, 10.9])
+  assert.deepEqual(colourPyramid(days), [
+    { colour: "black", tops: 0, missedGoes: 3 },
+    { colour: "red", tops: 1, missedGoes: 3 },
+    { colour: "yellow", tops: 4, missedGoes: 3 },
+    { colour: "green", tops: 5, missedGoes: 0 },
+    { colour: "blue", tops: 4, missedGoes: 0 },
+  ])
+  assert.deepEqual(hardestEver(days), { colour: "red", wall: "desplome", day: "2026-12-01" })
+  assert.deepEqual(nextColour(days), { colour: "black", goes: 3 })
+  const grid = wallGrid(days)
+  assert.deepEqual(grid.map((r) => [r.wall, r.tops, r.hardest]), [["placa1", 4, "green"], ["placa2", 3, "yellow"], ["desplome", 2, "red"], ["slab", 5, "yellow"]])
+  assert.deepEqual(grid[3].byColour, { blue: 1, green: 2, yellow: 2 })
+  assert.equal(wallInsight(grid), "Placa 1 is where you stay lowest: up to Green. Your hardest top is on Desplome.")
+  // Two walls tie for the lowest (blue): no "stay lowest" sentence.
+  assert.equal(wallInsight(wallGrid(days.slice(1, 2))), "Your hardest top is on Desplome.")
+  // A wall with no tops is named first.
+  assert.equal(wallInsight(wallGrid(explorationDays([ex("2026-12-01T12:00:00", [["blue", "placa1", true, 1], ["green", "slab", true, 1]])]))), "No tops on Placa 2 or Desplome yet. Your hardest top is on Slab.")
+  assert.equal(wallInsight(wallGrid([])), "")
+  assert.equal(nextColour([]), null)
+}
+
+// The coach's notes from Project bouldering: after the nudge, before "You last climbed…".
+{
+  const notes = [
+    { key: "pg-aware", text: "You often climb without noticing your body. *Step back more often.*" },
+    { key: "pg-key", text: "Your key lately: *hip position*." },
+  ]
+  const m = buildStatusMessages({ today: "2026-12-04", sessions: [s1], workoutInProgress: false, coachNotes: notes, workoutsDoneThisWeek: 1, workoutsPerWeek: 3 })
+  assert.deepEqual(m.map((x) => x.key), ["pg-aware", "pg-key", "last", "week"])
+  const late = buildStatusMessages({ today: "2026-12-11", sessions: [s1], workoutInProgress: false, coachNotes: notes })
+  assert.deepEqual(late.map((x) => x.key), ["nudge", "pg-aware", "pg-key", "last"])
+  // Training right now: only that one.
+  assert.deepEqual(buildStatusMessages({ today: "2026-12-04", sessions: [s1], workoutInProgress: true, coachNotes: notes }).map((x) => x.key), ["training"])
+}
+
+// Which card Home opens on: what the last session had (Project bouldering or Route exploration).
+{
+  const a = (type: string, iso: string) => ({ type, timestamp: at(iso), blockIndex: 0 })
+  const run = (iso: string, attempts: any[]) => session(iso, [], {}, attempts)
+  const ex = run("2026-12-01T10:00:00", [a("route_exploration", "2026-12-01T10:05:00")])
+  const pb = run("2026-12-03T10:00:00", [a("constraint_warmup", "2026-12-03T10:01:00"), a("project_bouldering", "2026-12-03T10:30:00")])
+  const sc = run("2026-12-05T10:00:00", [a("strength_conditioning", "2026-12-05T10:10:00")])
+  assert.equal(homeFocus([]), null)
+  assert.equal(homeFocus([sc]), null)
+  assert.equal(homeFocus([ex]), "exploration")
+  assert.equal(homeFocus([ex, pb]), "project")
+  // The newest session without either: the one before it decides.
+  assert.equal(homeFocus([pb, sc, ex]), "project")
+  // Both in one session: the one done last.
+  assert.equal(homeFocus([run("2026-12-06T10:00:00", [a("project_bouldering", "2026-12-06T10:10:00"), a("route_exploration", "2026-12-06T11:00:00")])]), "exploration")
+  assert.equal(homeFocus([run("2026-12-06T10:00:00", [a("route_exploration", "2026-12-06T10:10:00"), a("project_bouldering", "2026-12-06T11:00:00")])]), "project")
+  // Same day: the session saved later wins; broken attempts are skipped.
+  const morning = run("2026-12-07T09:00:00", [a("project_bouldering", "2026-12-07T08:30:00")])
+  const evening = run("2026-12-07T19:00:00", [a("route_exploration", "2026-12-07T18:30:00")])
+  assert.equal(homeFocus([evening, morning]), "exploration")
+  assert.equal(homeFocus([morning, { ...evening, attempts: "not json" }]), "project")
+}
 
 console.log("homeStatus tests passed")

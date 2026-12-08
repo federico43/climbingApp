@@ -1,10 +1,24 @@
 import React from "react"
-import { Pressable, StyleSheet, Text, View } from "react-native"
-import { CardTitle, IconButton, Melt, PosterHeadline, posterSize } from "@/components/paper"
+import { StyleSheet, Text, View } from "react-native"
+import { CardTitle, Melt, PosterHeadline, posterSize } from "@/components/paper"
 import { paperSheet, usePaperScope, useSheet } from "@/theme/paper/legacy"
 import { font } from "@/theme/paper/tokens"
+import { useHeaderBack } from "@/utils/blockTimer"
+
+// ─── Header back ──────────────────────────────────────────────────────────────
+
+// For a block screen with no TopBar / BlockIntro / ActiveScreen: sets what
+// the workout header's Back does while it's on screen.
+export function SetHeaderBack({ onBack }: { onBack?: () => void }) {
+  useHeaderBack(onBack)
+  return null
+}
 
 // ─── Top Bar ──────────────────────────────────────────────────────────────────
+
+// A block screen's title row. Its Back is the workout header's (Federico's
+// design 2026-12-08): `onBack` sets what that button does on this screen;
+// without it the header goes to the previous block.
 
 export function TopBar({
   title,
@@ -22,15 +36,14 @@ export function TopBar({
 }) {
   const topBar_styles = useSheet(topBar_stylesSheet)
   const paper = usePaperScope()
+  useHeaderBack(onBack)
   if (paper) {
     const big = poster && !!title
     return (
       <View style={[topBar_styles.bar, (hideBorder || big) && { borderBottomWidth: 0 }]}>
         {big && <Melt top={44} height={300} />}
         <View style={topBar_styles.row}>
-          <View style={topBar_styles.side}>
-            {onBack ? <IconButton icon="chevron-back" label="Back" size={34} onPress={onBack} /> : null}
-          </View>
+          <View style={topBar_styles.side} />
           {big ? <View style={{ flex: 1 }} /> : (
             <CardTitle size={20} numberOfLines={1} style={{ flex: 1, textAlign: "center" }}>{title ?? ""}</CardTitle>
           )}
@@ -42,14 +55,7 @@ export function TopBar({
   }
   return (
     <View style={[topBar_styles.bar, hideBorder && { borderBottomWidth: 0 }]}>
-      <Pressable
-        onPress={onBack}
-        disabled={!onBack}
-        style={topBar_styles.side}
-        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-      >
-        {onBack ? <Text style={topBar_styles.backText}>←</Text> : null}
-      </Pressable>
+      <View style={topBar_styles.side} />
       <Text style={topBar_styles.title} numberOfLines={1}>
         {title ?? ""}
       </Text>

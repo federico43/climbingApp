@@ -13,6 +13,7 @@ Athletes need to spend a few minutes every session on one thing they haven't fig
 3. **Keep or close.** At the end of the block the athlete picks **Keep it** (back next session) or **Close it**. If they sent it, Close is preselected. A task carries over until the athlete closes it.
 4. **Not today.** "Not today" in the block's ⋯ menu skips the block for this session only, and the task stays. (No link on the block's intro, Federico 2026-11-22.)
 5. **Edit any time.** The "Next session" card (summary, Plan page, Home) lists the open tasks, each with a pencil (opens a short sheet: text, tries or time limit) and a bin that removes it. "Add a task" opens the same sheet empty. There is no separate edit mode. A changed task keeps its id, so a workout already running it still closes the right one. Dev builds show a "Dev · show the intro in the next workout" link on the card to test the intro again.
+6. **The coach edits them too** (Federico 2026-12-08): "Next session tasks" on the athlete's page (Overview, under Homework), same rows and sheet, saved on the athlete's `users.nextTasks`. A save reads the row first and makes the change again on a copy the other side changed meanwhile (`rebaseTasks`), so neither edit is lost. Home passes its fresh user row to the list (`takeServerTasks`), so the athlete sees the coach's change with no extra read.
 
 ## The intro
 
