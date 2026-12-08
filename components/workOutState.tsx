@@ -11,7 +11,7 @@ import { useSessionSyncState } from "@/services/sessionSyncQueue"
 import { BlockRenderer } from "@/utils/blockRenderer"
 import {
   BlockMenuContext, BlockProgressContext, BlockTimerContext, HeaderBackContext, RestPauseContext,
-  type BlockMenuItem, type BlockTimerApi, type HeaderBack,
+  type BlockMenuItem, type BlockStart, type BlockTimerApi, type HeaderBack,
 } from "@/utils/blockTimer"
 import { LastBlockContext } from "@/utils/blockNav"
 import { WorkoutHeader } from "@/components/WorkoutHeader"
@@ -166,25 +166,35 @@ export function WorkOutState({
   const { now: clockNow, toggle: clockToggle, reset: clockReset, paused: clockPaused, real: clockReal } = blockClock
   const running = run && run.index === currentBlockIndex ? run : null
   const limitSecs = Math.max(0, Math.round((currentBlock?.timeLimit ?? 0) * 60))
+  // start / stop / skip stay the same functions while the block is on
+  // screen (they read the run through runRef): a block may list them in an
+  // effect's deps (route exploration stops and starts the clock per part),
+  // and if they changed with every run that effect would restart the clock
+  // forever (stuck pill, 2026-12-08).
+  const startClock = useCallback((opts?: BlockStart) => {
+    if (runRef.current?.index === currentBlockIndex) return
+    clockReset()
+    setRun({ index: currentBlockIndex, at: opts?.at ?? Date.now(), total: Math.max(0, Math.round(opts?.total ?? limitSecs)) })
+  }, [currentBlockIndex, limitSecs, clockReset, setRun])
+  const stopClock = useCallback(() => {
+    if (runRef.current?.index === currentBlockIndex) setRun(null)
+  }, [currentBlockIndex, setRun])
+  // Forward = an earlier start; the pill, the block's own countdown and the
+  // 0:00 alert all read the run.
+  const skipClock = useCallback((seconds: number) => {
+    const r = runRef.current
+    if (r?.index === currentBlockIndex && seconds) setRun({ ...r, at: r.at - Math.round(seconds) * 1000 })
+  }, [currentBlockIndex, setRun])
   const blockTimer = useMemo<BlockTimerApi>(() => ({
-    start: (opts) => {
-      if (runRef.current?.index === currentBlockIndex) return
-      clockReset()
-      setRun({ index: currentBlockIndex, at: opts?.at ?? Date.now(), total: Math.max(0, Math.round(opts?.total ?? limitSecs)) })
-    },
-    stop: () => { if (runRef.current?.index === currentBlockIndex) setRun(null) },
-    // Forward = an earlier start; the pill, the block's own countdown and
-    // the 0:00 alert all read the run.
-    skip: (seconds) => {
-      const r = runRef.current
-      if (r?.index === currentBlockIndex && seconds) setRun({ ...r, at: r.at - Math.round(seconds) * 1000 })
-    },
+    start: startClock,
+    stop: stopClock,
+    skip: skipClock,
     toggle: clockToggle,
     total: running?.total ?? limitSecs,
     startedAt: running?.at ?? null,
     paused: clockPaused,
     now: clockNow,
-  }), [currentBlockIndex, running, limitSecs, clockPaused, clockNow, clockToggle, clockReset, setRun])
+  }), [startClock, stopClock, skipClock, running, limitSecs, clockPaused, clockNow, clockToggle])
   // Beeps at 0:00 and notifies when it runs out with the app in the
   // background. Blocks never move on by themselves at 0:00 (Project shows
   // its summary).
