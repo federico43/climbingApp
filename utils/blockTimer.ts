@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react"
+import { createContext, useContext, useEffect, useRef, useState } from "react"
 
 // The block's clock, owned by the workout host and shown as the timer pill
 // in the workout's header (Federico's design 2026-12-08: every block's clock
@@ -11,12 +11,15 @@ import { createContext, useContext, useEffect, useState } from "react"
 // (e.g. Back to the block's first screen, or before a part with its own
 // length). Tapping the pill pauses it (`toggle`); `now()` is the pausable
 // clock's time, so `startedAt + total * 1000 - now()` is what's left.
+// `skip(seconds)` moves a running clock forward (negative = back): the ⋯
+// menu's "Skip time" in Project bouldering, and its undo.
 export type BlockStart = { at?: number; total?: number }
 
 export type BlockTimerApi = {
   start: (opts?: BlockStart) => void
   stop: () => void
   toggle: () => void
+  skip: (seconds: number) => void
   /** The block's length in seconds; 0 = no time limit (no pill). */
   total: number
   startedAt: number | null
@@ -25,7 +28,7 @@ export type BlockTimerApi = {
 }
 
 export const BlockTimerContext = createContext<BlockTimerApi>({
-  start: () => {}, stop: () => {}, toggle: () => {}, total: 0, startedAt: null, paused: false, now: () => Date.now(),
+  start: () => {}, stop: () => {}, toggle: () => {}, skip: () => {}, total: 0, startedAt: null, paused: false, now: () => Date.now(),
 })
 
 export const useBlockTimer = () => useContext(BlockTimerContext)
@@ -84,4 +87,30 @@ export function useHeaderBack(back: HeaderBack) {
   const set = useContext(HeaderBackContext)
   useEffect(() => { set(back) }, [set, back])
   useEffect(() => () => set(undefined), [set])
+}
+
+// Items a block adds to the workout's ⋯ menu while it's on screen, above
+// "Leave as homework" (Project bouldering: "Skip time", Federico 2026-12-08).
+export type BlockMenuItem = {
+  key: string
+  label: string
+  sub: string
+  icon: "play-forward-outline"
+  onPress: () => void
+}
+
+export const BlockMenuContext = createContext<(items: BlockMenuItem[]) => void>(() => {})
+
+/** Puts `items` in the ⋯ menu while the calling block is on screen. A press
+ *  runs the item's latest `onPress`; the menu itself only changes when a
+ *  key, label or line under it does (not on every clock tick). */
+export function useBlockMenuItems(items: BlockMenuItem[]) {
+  const set = useContext(BlockMenuContext)
+  const latest = useRef(items)
+  useEffect(() => { latest.current = items })
+  const sig = items.map((i) => `${i.key}|${i.label}|${i.sub}|${i.icon}`).join("\n")
+  useEffect(() => {
+    set(latest.current.map((i) => ({ ...i, onPress: () => latest.current.find((x) => x.key === i.key)?.onPress() })))
+  }, [set, sig])
+  useEffect(() => () => set([]), [set])
 }

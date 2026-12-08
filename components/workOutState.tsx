@@ -10,8 +10,8 @@ import { useWorkout } from "@/hooks/WorkoutHook"
 import { useSessionSyncState } from "@/services/sessionSyncQueue"
 import { BlockRenderer } from "@/utils/blockRenderer"
 import {
-  BlockProgressContext, BlockTimerContext, HeaderBackContext, RestPauseContext,
-  type BlockTimerApi, type HeaderBack,
+  BlockMenuContext, BlockProgressContext, BlockTimerContext, HeaderBackContext, RestPauseContext,
+  type BlockMenuItem, type BlockTimerApi, type HeaderBack,
 } from "@/utils/blockTimer"
 import { LastBlockContext } from "@/utils/blockNav"
 import { WorkoutHeader } from "@/components/WorkoutHeader"
@@ -113,8 +113,10 @@ export function WorkOutState({
   } = workout
 
   // ⋯ menu on the block: leave it as homework (what's logged is kept, the
-  // rest goes to the Plan page's homework — utils/homework.ts) or skip it.
+  // rest goes to the Plan page's homework — utils/homework.ts) or skip it,
+  // plus the block's own items (useBlockMenuItems: Project's "Skip time").
   const [blockMenu, setBlockMenu] = useState(false)
+  const [menuItems, setMenuItems] = useState<BlockMenuItem[]>([])
 
   const [swapping, setSwapping] = useState(false)
   const nothingLogged = !attempts.some((a) => a.blockIndex === currentBlockIndex)
@@ -171,6 +173,12 @@ export function WorkOutState({
       setRun({ index: currentBlockIndex, at: opts?.at ?? Date.now(), total: Math.max(0, Math.round(opts?.total ?? limitSecs)) })
     },
     stop: () => { if (runRef.current?.index === currentBlockIndex) setRun(null) },
+    // Forward = an earlier start; the pill, the block's own countdown and
+    // the 0:00 alert all read the run.
+    skip: (seconds) => {
+      const r = runRef.current
+      if (r?.index === currentBlockIndex && seconds) setRun({ ...r, at: r.at - Math.round(seconds) * 1000 })
+    },
     toggle: clockToggle,
     total: running?.total ?? limitSecs,
     startedAt: running?.at ?? null,
@@ -250,6 +258,23 @@ export function WorkOutState({
       <Pressable style={styles.menuBackdrop} onPress={() => setBlockMenu(false)}>
         <Pressable style={[styles.menuSheet, { paddingBottom: insets.bottom + 16 }]} onPress={() => {}}>
           <Mono style={styles.menuTitle}>{currentBlock?.blockName || "This block"}</Mono>
+          {menuItems.map((it) => (
+            <Pressable
+              key={it.key}
+              style={({ pressed }) => [styles.menuItem, pressed && styles.pressed]}
+              onPress={() => { setBlockMenu(false); it.onPress() }}
+              accessibilityRole="button"
+              accessibilityLabel={`${it.label}. ${it.sub}`}
+            >
+              <View style={[styles.menuIcon, { borderColor: t.ghostBorder }]}>
+                <Ionicons name={it.icon} size={18} color={t.ink} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Body weight={800} size={16}>{it.label}</Body>
+                <Body muted size={13} style={{ marginTop: 2 }}>{it.sub}</Body>
+              </View>
+            </Pressable>
+          ))}
           {/* A task can't be left as homework: "Not today" keeps it for next session. */}
           {!taskBlock && <Pressable
             style={({ pressed }) => [styles.menuItem, pressed && styles.pressed]}
@@ -512,6 +537,7 @@ export function WorkOutState({
           <RestPauseContext.Provider value={restPause}>
           <BlockProgressContext.Provider value={setInBlock}>
           <HeaderBackContext.Provider value={setBack}>
+          <BlockMenuContext.Provider value={setMenuItems}>
           <LastBlockContext.Provider value={isLastBlock}>
             <BlockRenderer
               block={currentBlock}
@@ -530,6 +556,7 @@ export function WorkOutState({
               blockStartTime={blockStartTime}
             />
           </LastBlockContext.Provider>
+          </BlockMenuContext.Provider>
           </HeaderBackContext.Provider>
           </BlockProgressContext.Provider>
           </RestPauseContext.Provider>

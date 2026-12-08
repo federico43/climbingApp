@@ -4,10 +4,10 @@ import { useCoachBlockInfo } from "@/contexts/WorkoutContext"
 import type { Attempt } from "@/hooks/WorkoutHook"
 import { useProjects } from "@/services/projects"
 import { useNextBlockLabel } from "@/utils/blockNav"
-import { useBlockSecondsLeft, useBlockTimer, useHeaderBack, type HeaderBack } from "@/utils/blockTimer"
+import { blockSecondsLeft, useBlockMenuItems, useBlockSecondsLeft, useBlockTimer, useHeaderBack, type HeaderBack } from "@/utils/blockTimer"
 import { normalizeProjectBlock } from "@/utils/progression/projectBouldering"
 import {
-  autoEvent, autoStep, isCoachEvent, logStrip, replay, screen, startEvent, summarize, timed,
+  autoEvent, autoStep, isCoachEvent, logStrip, replay, screen, skipEvent, skippedSeconds, skipTarget, startEvent, summarize, timed,
   type CoachEvent, type ProjectStart, type Timing,
 } from "@/utils/projectCoach"
 import { COLOURS, coachRun, listAfterRuns, projectStart, type CoachRun, type ProjectPick } from "@/utils/projects"
@@ -28,7 +28,8 @@ import { StrategyIntro } from "./StrategyIntro"
 //   → Choose your project (name, colour, wall angle)
 //   → the coach: film the first go, work the boulder, step back, answer one
 //     thing at a time, back on the wall with a plan… at 5 minutes left
-//     "Film a good go", at 0:00 the summary.
+//     "Film a good go", at 0:00 the summary. ⋯ Skip time jumps the clock
+//     there (Federico 2026-12-08).
 // Every tap is one attempt carrying a coach event (`pe`); the state is the
 // events replayed (utils/projectCoach.ts), so the header's Back undoes the
 // last tap and a resumed workout lands where it was. The block's clock is
@@ -75,12 +76,13 @@ export function ProjectCoachBlock({ block, logAttempt, undoLastAttempt, attempts
   const [filming, setFilming] = useState<CoachEvent | null>(null)
 
   // The clock: picked back up from the first tap when coming back to the
-  // block (or after a restart of the app).
+  // block (or after a restart of the app), with any time skipped.
   const timerStart = timer.start
   const timerRunning = timer.startedAt != null
+  const skipped = skippedSeconds(own.map((a) => a.pe))
   useEffect(() => {
-    if (state.started && firstAt != null && !timerRunning) timerStart({ at: firstAt, total })
-  }, [state.started, firstAt, timerRunning, timerStart, total])
+    if (state.started && firstAt != null && !timerRunning) timerStart({ at: firstAt - skipped * 1000, total })
+  }, [state.started, firstAt, timerRunning, timerStart, total, skipped])
 
   const left = useBlockSecondsLeft()
   const timing: Timing = { left, total, lastFilmDone: state.sawLastFilm }
@@ -100,6 +102,9 @@ export function ProjectCoachBlock({ block, logAttempt, undoLastAttempt, attempts
   const autoDone = useRef<string | null>(null)
   useEffect(() => {
     if (!auto) return
+    // The clock may have just moved (Skip time, or Back undoing it): check
+    // with the time now, not the last tick.
+    if (autoStep(state, { ...timing, left: blockSecondsLeft(timer) }) !== auto) return
     const key = `${state.events}:${auto}`
     if (autoDone.current === key) return
     autoDone.current = key
@@ -128,9 +133,23 @@ export function ProjectCoachBlock({ block, logAttempt, undoLastAttempt, attempts
     log(ev, { videoId: rowId })
   }
 
+  // ⋯ Skip time: to the last 5 minutes, or to the end.
+  const skipTo = filming ? null : skipTarget(state, timing)
+  function skipTime() {
+    if (!skipTo || left == null) return
+    const ev = skipEvent(skipTo, left)
+    if (ev.skip) timer.skip(ev.skip)
+    log(ev)
+  }
+  useBlockMenuItems(skipTo ? [{
+    key: "skip-time", label: "Skip time", icon: "play-forward-outline", onPress: skipTime,
+    sub: skipTo === "lastFilm" ? "To the last 5 minutes: film a good go" : "To the end of the block: the summary",
+  }] : [])
+
   // The header's Back: one step back. Before the start: the slides (first
   // block) or the previous block; after it: undo the last tap (undoing the
-  // start goes back to Choose your project, the clock with it).
+  // start goes back to Choose your project, the clock with it; undoing a
+  // Skip time gives the time back).
   const lastEvent = own[own.length - 1]?.pe
   const back: HeaderBack = filming
     ? () => setFilming(null)
@@ -138,6 +157,7 @@ export function ProjectCoachBlock({ block, logAttempt, undoLastAttempt, attempts
       ? () => {
           undoLastAttempt?.()
           if (lastEvent?.start) { timer.stop(); setPhase("choose") }
+          else if (lastEvent?.skip) timer.skip(-lastEvent.skip)
         }
       : phase === "choose" && first
         ? () => setPhase("intro")

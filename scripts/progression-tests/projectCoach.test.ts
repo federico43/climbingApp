@@ -5,7 +5,7 @@
 import assert from "node:assert/strict"
 import {
   autoEvent, autoStep, COACH_V, coachLine, currentMove, entryText, logStrip, moments, nextTimeOf, nextTimeSentence, NOT_STARTED, planTitle,
-  recapSentence, replay, screen, startEvent, suggestedPlan, summarize, timed,
+  recapSentence, replay, screen, skipEvent, skippedSeconds, skipTarget, startEvent, suggestedPlan, summarize, timed,
   type CoachEvent, type CoachState, type Entry, type LastTime, type ProjectStart, type Screen, type Sentence, type Timing,
 } from "@/utils/projectCoach"
 import {
@@ -221,6 +221,37 @@ const NEW: ProjectStart = { pid: "p1", name: "Techo negro", colour: "black", wal
   r.circle()
   assert.equal(r.state().step, "summary")
   assert.deepEqual(moments(r.state().log).map((m) => m.text), ["Filmed your first go", "Filmed your last go"])
+}
+
+// ── ⋯ Skip time (Federico 2026-12-08): to the last 5 minutes, then the end ──
+{
+  const T = (left: number | null, over: Partial<Timing> = {}): Timing => ({ left, total: 1200, lastFilmDone: false, ...over })
+  const on = (step: CoachState["step"], extra: Partial<CoachState> = {}): CoachState => ({ ...NOT_STARTED, started: true, step, ...extra })
+  assert.equal(skipTarget(NOT_STARTED, T(900)), null)
+  assert.equal(skipTarget(on("working"), T(null)), null)
+  assert.equal(skipTarget(on("stepBack"), T(900)), "lastFilm")             // mid-question too
+  assert.equal(skipTarget(on("working"), T(300)), "summary")
+  assert.equal(skipTarget(on("working", { sawLastFilm: true }), T(900)), "summary")
+  assert.equal(skipTarget(on("working"), T(400, { total: 480 })), "summary")  // too short for a last film
+  assert.equal(skipTarget(on("summary"), T(900)), null)
+  assert.deepEqual(skipEvent("lastFilm", 912), { v: COACH_V, to: "lastFilm", auto: true, skip: 612 })
+  assert.deepEqual(skipEvent("summary", 240), { v: COACH_V, to: "summary", auto: true, skip: 240 })
+  assert.deepEqual(skipEvent("summary", -2), { v: COACH_V, to: "summary", auto: true })
+
+  // In the flow: skip to "Film a good go", film, then skip to the end.
+  const r = run(NEW)
+  r.circle()
+  r.events.push(skipEvent("lastFilm", 1100))
+  let s = r.scr()
+  assert.ok(s.kind === "circle" && s.film === "last" && s.title === "Film a good go")
+  assert.equal(skipTarget(r.state(), T(300)), "summary")
+  r.circle()
+  r.events.push(skipEvent("summary", 280))
+  assert.equal(r.state().step, "summary")
+  assert.equal(skippedSeconds([null, ...r.events, { not: "an event" }]), 800 + 280)
+  // Back undoes the skip like a tap (the block gives the seconds back).
+  r.back()
+  assert.equal(r.state().step, "lastGoes")
 }
 
 // ── Session 2: welcome back, one go from the start, how far ──

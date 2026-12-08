@@ -109,6 +109,7 @@ export interface CoachEvent {
   plan?: PlanId            // the plan from here on
   start?: ProjectStart     // the session's first event
   auto?: true              // moved by the clock, not a tap
+  skip?: number            // ⋯ Skip time: seconds the block's clock jumped
 }
 
 export interface CoachState {
@@ -505,6 +506,27 @@ export function autoEvent(to: Step): CoachEvent {
   return { v: COACH_V, to, auto: true }
 }
 
+// ⋯ Skip time (Federico 2026-12-08): forward to the last 5 minutes ("Film
+// a good go"), or, once that's done or the block is too short for it, to
+// the end (the summary). The event keeps the seconds skipped: Back gives
+// them back to the clock, and a resumed block counts them.
+export type SkipTo = "lastFilm" | "summary"
+
+export function skipTarget(s: CoachState, t: Timing): SkipTo | null {
+  if (!s.started || t.left == null || s.step === "summary") return null
+  if (t.left > LAST_FILM_SECS && t.total >= LAST_FILM_MIN_BLOCK_SECS && !t.lastFilmDone && !s.sawLastFilm) return "lastFilm"
+  return "summary"
+}
+
+export function skipEvent(to: SkipTo, left: number): CoachEvent {
+  const skip = Math.max(0, Math.round(left) - (to === "lastFilm" ? LAST_FILM_SECS : 0))
+  return { v: COACH_V, to, auto: true, ...(skip > 0 ? { skip } : {}) }
+}
+
+/** The seconds skipped in a block's events (its clock, picked back up). */
+export function skippedSeconds(events: unknown[]): number {
+  return events.reduce<number>((sum, e) => sum + (isCoachEvent(e) && typeof e.skip === "number" && e.skip > 0 ? e.skip : 0), 0)
+}
 
 // ─── Summary ──────────────────────────────────────────────────────────────────
 
