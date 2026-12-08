@@ -227,6 +227,9 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
   // firing; useFeedbackReplay below drives the whole composited preview off
   // this player's timeUpdate. Matches FeedbackViewer.tsx's bubblePlayer.
   const bubblePlayer = useVideoPlayer(bubbleUri ? { uri: bubbleUri } : null, (p) => {
+    // Keeps the coach's music going while the take plays back (see the clip
+    // player in VideoPlayerModal).
+    p.audioMixingMode = "mixWithOthers"
     p.loop = true
     p.timeUpdateEventInterval = 0.1
     // Not playing here: the statusChange listener below starts it once it

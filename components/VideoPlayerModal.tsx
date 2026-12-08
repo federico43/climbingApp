@@ -129,6 +129,11 @@ function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, sta
   else if (fileUri === null && preparing === null && streamUrl) source = streamSource(streamUrl)
   const isLocalFile = !!fileUri || (!video && !!uri && !/^https?:/i.test(uri))
   const player = useVideoPlayer(source, (p) => {
+    // Plays over the athlete's or coach's music instead of stopping it.
+    // expo-video's default ("auto") makes iOS pause Spotify etc. as soon as
+    // an unmuted clip plays, and it doesn't come back on its own. This is
+    // also the clip the coach records feedback over.
+    p.audioMixingMode = "mixWithOthers"
     p.timeUpdateEventInterval = 0.1
     p.play()
   })
