@@ -7,6 +7,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage"
 import React, { useEffect, useRef, useState } from "react"
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
+import Svg, { Path } from "react-native-svg"
 
 // The first time an athlete opens the new S&C (Federico, 2026-12-08, his
 // call for this redesign): a "New look" card on the block's intro, then
@@ -137,17 +138,17 @@ export function ScTour({ onDone }: { onDone: () => void }) {
   const cardTop = below ? h.y + h.hh + 16 : undefined
   const cardBottom = below ? undefined : height - h.y + 16
   const arrowLeft = Math.max(24, Math.min(width - 56, h.x + h.w / 2 - 9 - 16))
-  const scrim = "rgba(10,8,14,0.42)"
+  // A round button gets a circle, anything else a rounded box.
+  const r = Math.abs(h.w - h.hh) < 8 ? Math.min(h.w, h.hh) / 2 : Math.min(20, h.w / 2, h.hh / 2)
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onDone} statusBarTranslucent>
       {/* The scrim with a hole where the thing is. */}
-      <View style={[styles.abs, { left: 0, right: 0, top: 0, height: Math.max(0, h.y), backgroundColor: scrim }]} />
-      <View style={[styles.abs, { left: 0, right: 0, top: h.y + h.hh, bottom: 0, backgroundColor: scrim }]} />
-      <View style={[styles.abs, { left: 0, width: Math.max(0, h.x), top: h.y, height: h.hh, backgroundColor: scrim }]} />
-      <View style={[styles.abs, { left: h.x + h.w, right: 0, top: h.y, height: h.hh, backgroundColor: scrim }]} />
+      <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
+        <Path d={scrimWithHole(h.x, h.y, h.w, h.hh, r)} fill="rgba(10,8,14,0.42)" fillRule="evenodd" />
+      </Svg>
       <View
         pointerEvents="none"
-        style={[styles.abs, { left: h.x, top: h.y, width: h.w, height: h.hh, borderRadius: Math.min(h.w, h.hh) / 2, borderWidth: 4, borderColor: "#8AD6A2" }]}
+        style={[styles.abs, { left: h.x, top: h.y, width: h.w, height: h.hh, borderRadius: r, borderWidth: 4, borderColor: "#8AD6A2" }]}
       />
       <View
         accessibilityViewIsModal
@@ -171,6 +172,15 @@ export function ScTour({ onDone }: { onDone: () => void }) {
         </View>
       </View>
     </Modal>
+  )
+}
+
+/** The whole screen minus a rounded box (even-odd fill). */
+function scrimWithHole(x: number, y: number, w: number, h: number, r: number) {
+  const a = (tx: number, ty: number) => `A${r} ${r} 0 0 1 ${tx} ${ty}`
+  return (
+    "M-50 -50H5000V5000H-50Z " +
+    `M${x + r} ${y}H${x + w - r}${a(x + w, y + r)}V${y + h - r}${a(x + w - r, y + h)}H${x + r}${a(x, y + h - r)}V${y + r}${a(x + r, y)}Z`
   )
 }
 

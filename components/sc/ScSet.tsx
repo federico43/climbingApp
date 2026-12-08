@@ -75,6 +75,11 @@ export function SetColumns({ amountLabel, amount, loadLabel, load, onChangeLoad,
   const tourRef = useTourTarget(onChangeLoad ? "load" : "load-fixed")
   const max = small ? 80 : 96
   const amountSize = Math.min(max, Math.round((max * 5) / Math.max(5, amount.length)))
+  // The load fits its column: a long word ("Bodyweight", "Orange") gets
+  // smaller instead of breaking in the middle.
+  const [loadW, setLoadW] = useState(150)
+  const longest = Math.max(4, ...(load ?? "").split(/\s+/).map((w) => w.length))
+  const loadSize = Math.max(22, Math.min(44, Math.floor(loadW / (0.66 * longest))))
   return (
     <View style={[styles.cols, { marginTop: small ? 18 : 26 }]}>
       <View style={styles.amountCol} accessible accessibilityLabel={`${amountLabel}: ${amount}`}>
@@ -84,9 +89,16 @@ export function SetColumns({ amountLabel, amount, loadLabel, load, onChangeLoad,
       {load != null && (
         <>
           <View style={[styles.rule, { backgroundColor: t.hairline }]} />
-          <View style={styles.loadCol} ref={tourRef} collapsable={false}>
+          <View style={styles.loadCol} ref={tourRef} collapsable={false} onLayout={(e) => setLoadW(Math.round(e.nativeEvent.layout.width))}>
             <Kicker>{loadLabel ?? "Load"}</Kicker>
-            <Text style={[styles.load, { color: t.ink }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.5}>{load}</Text>
+            <Text
+              style={[styles.load, { color: t.ink, fontSize: loadSize, lineHeight: loadSize + 2 }]}
+              numberOfLines={2}
+              adjustsFontSizeToFit
+              minimumFontScale={0.5}
+            >
+              {load}
+            </Text>
             {!!onChangeLoad && <Link label="Change" icon="pencil" onPress={onChangeLoad} />}
           </View>
         </>

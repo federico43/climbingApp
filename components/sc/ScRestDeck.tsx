@@ -76,8 +76,8 @@ export function ScRestDeck({ kicker, title, cards, onChange, empty, footer }: {
         <View style={{ flex: 1 }}>
           <Animated.ScrollView
             horizontal
-            style={{ flexGrow: 0 }}
-            contentContainerStyle={{ paddingHorizontal: side - gap / 2, paddingVertical: 10, alignItems: "flex-start" }}
+            style={{ flex: 1 }}
+            contentContainerStyle={{ paddingHorizontal: side - gap / 2, paddingVertical: 10, alignItems: "stretch" }}
             showsHorizontalScrollIndicator={false}
             snapToInterval={snap}
             decelerationRate="fast"
@@ -96,7 +96,7 @@ export function ScRestDeck({ kicker, title, cards, onChange, empty, footer }: {
                     transform: [{ scale: x.interpolate({ inputRange, outputRange: [0.9, 1, 0.9], extrapolate: "clamp" }) }],
                   }}
                 >
-                  <WheelCard card={c} small={small} onChange={(patch) => onChange(c.key, patch)} />
+                  <WheelCard card={c} small={small} fill onChange={(patch) => onChange(c.key, patch)} />
                 </Animated.View>
               )
             })}
@@ -117,12 +117,18 @@ export function ScRestDeck({ kicker, title, cards, onChange, empty, footer }: {
 }
 
 /** One card: photo, name and load, the wheel, the effort (tests use it without the effort). */
-export function WheelCard({ card, small, onChange }: { card: DeckCard; small: boolean; onChange: (p: { value?: number; effort?: Effort | null }) => void }) {
+export function WheelCard({ card, small, fill, onChange }: {
+  card: DeckCard; small: boolean
+  /** Take the room it's given: the photo grows (no empty space under the deck on a tall phone). */
+  fill?: boolean
+  onChange: (p: { value?: number; effort?: Effort | null }) => void
+}) {
   const t = usePaper()
   const sheet = useSheetColor()
+  const photoH = small ? 72 : 110
   return (
-    <View style={[styles.card, { backgroundColor: sheet, borderColor: t.mode === "dark" ? "rgba(255,255,255,0.09)" : "rgba(18,16,20,0.10)" }]}>
-      <ScPhoto uri={card.photoUri} style={[styles.photo, { height: small ? 72 : 110 }]} position="35% 40%" />
+    <View style={[styles.card, fill && { flex: 1 }, { backgroundColor: sheet, borderColor: t.mode === "dark" ? "rgba(255,255,255,0.09)" : "rgba(18,16,20,0.10)" }]}>
+      <ScPhoto uri={card.photoUri} style={[styles.photo, fill ? { flex: 1, minHeight: photoH } : { height: photoH }]} position="35% 40%" />
       <View style={styles.nameRow}>
         <Text style={[styles.name, { color: t.ink }]} numberOfLines={2}>{card.name}</Text>
         {!!card.meta && <Text style={[styles.meta, { color: t.textMuted }]} numberOfLines={1}>{card.meta}</Text>}

@@ -781,7 +781,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
       const t = targetFor(ex.focus, ex.reps, timed ? "seconds" : "reps")
       const high = t?.high ?? targetNumber(ex.reps)
       top = wheelTop(high, value)
-      unit = split ? (timed ? "s each side" : "each side") : timed ? "seconds" : "reps"
+      unit = split ? (timed ? "seconds each side" : "each side") : timed ? "seconds" : "reps"
     }
     const weight = l.weight ?? l.weightLeft
     const bandIdx = l.band != null ? ladderIndexOf(l.band) : -1
