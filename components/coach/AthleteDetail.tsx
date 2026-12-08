@@ -9,6 +9,7 @@ import { PlanTimelineCard } from "@/components/PlanTimelineCard"
 import { SessionDetailModal } from "@/components/SessionDetailModal"
 import { AthleteCard, useFlashLevel } from "@/components/coach/AthleteCard"
 import { HomeworkCard } from "@/components/coach/HomeworkCard"
+import { AthleteTasksCard } from "@/components/coach/AthleteTasksCard"
 import { PlanCard } from "@/components/coach/PlanCard"
 import { RecentActivityCard } from "@/components/coach/RecentActivityCard"
 import { ActivePill } from "@/components/coach/ActivePill"
@@ -166,6 +167,8 @@ export function AthleteDetail({
       onChanged={() => { reloadHomework(); onChanged() }}
     />
   )
+  // Right under homework: both are what the athlete does next.
+  const tasksCard = <AthleteTasksCard key={`tasks-${athlete.$id}`} athlete={athlete} />
   const planCard = (
     <PlanCard
       athlete={athlete}
@@ -308,6 +311,7 @@ export function AthleteDetail({
                 <View style={styles.sideCol}>
                   {athleteCard}
                   {homeworkCard}
+                  {tasksCard}
                   {cardioCard}
                 </View>
               </View>
@@ -315,6 +319,7 @@ export function AthleteDetail({
               // One column: homework first — it's the reason to open the screen.
               <View style={styles.stack}>
                 {homeworkCard}
+                {tasksCard}
                 {planCard}
                 {timelineCard}
                 {athleteCard}
@@ -375,6 +380,7 @@ export function AthleteDetail({
             </View>
             <View style={styles.sideCol}>
               {homeworkCard}
+              {tasksCard}
               {activityCard}
               {cardioCard}
               {athleteCard}
@@ -384,6 +390,7 @@ export function AthleteDetail({
           // One column: homework first — it's the reason to open the screen.
           <>
             {homeworkCard}
+            {tasksCard}
             {planCard}
             {timelineCard}
             {statsCard}

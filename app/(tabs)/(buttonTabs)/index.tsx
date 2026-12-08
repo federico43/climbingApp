@@ -9,6 +9,7 @@ import { SettingsButton } from "@/components/SettingsButton"
 import { useActivePlan } from "@/contexts/ActivePlanContext"
 import { Body, Card, CardTitle, GhostButton, Melt, Mono, PaperScreen, PosterHeadline, posterSize, PrimaryCTA, StickyFooter, usePaper } from "@/components/paper"
 import { useWorkoutContext } from "@/contexts/WorkoutContext"
+import { useSessionTasks } from "@/contexts/SessionTasksContext"
 import { getUsers, listAthleteTemplates, ProtocolRow } from "@/services/BoulderGraphService"
 import { useFocusEffect } from "@react-navigation/native"
 import { Redirect, useRouter } from "expo-router"
@@ -36,6 +37,7 @@ function HomeContent() {
   const t = usePaper()
   const { width } = useWindowDimensions()
   const { User, userName } = ConsumeAuth()
+  const { takeServerTasks } = useSessionTasks()
   const router = useRouter()
   const [templates, setTemplates] = useState<ProtocolRow[]>([])
   const [homeWorkoutId, setHomeWorkoutId] = useState<string | null>(null)
@@ -55,10 +57,12 @@ function HomeContent() {
       ])
       setTemplates(rows)
       setHomeWorkoutId((me as any)?.homeWorkoutId ?? null)
+      // The coach may have changed the next-session tasks.
+      takeServerTasks((me as any)?.nextTasks)
     } finally {
       setLoading(false)
     }
-  }, [User])
+  }, [User, takeServerTasks])
 
   useFocusEffect(
     useCallback(() => {

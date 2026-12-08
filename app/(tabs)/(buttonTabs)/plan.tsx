@@ -1,6 +1,7 @@
 import { ConsumeAuth } from "@/components/auth-context"
 import { tasksAllowedFor } from "@/utils/sessionTasks"
 import { TasksCardWithEditor } from "@/components/SessionTasks"
+import { useSessionTasks } from "@/contexts/SessionTasksContext"
 import {
   Body, Card, CardTitle, Mono, PaperScreen,
   SectionHeader, SpecsRow, usePaper, usePaperStyles,
@@ -77,6 +78,7 @@ function parseBlocks(p: ProtocolRow): any[] {
 // Athlete's training plan: focus, days left, workouts left.
 export default function PlanScreen() {
   const { User, userName } = ConsumeAuth()
+  const { takeServerTasks } = useSessionTasks()
   const workoutCtx = useWorkoutContext()
   const [plan, setPlan] = useState<TrainingPlanRow | null>(null)
   const [workouts, setWorkouts] = useState<ProtocolRow[]>([])
@@ -112,6 +114,8 @@ export default function PlanScreen() {
       setTemplates(templateRows)
       setHomeWorkoutId((userRow as any)?.homeWorkoutId ?? null)
       setDefaultClasses((userRow as any)?.defaultClasses ?? [])
+      // The coach may have changed the next-session tasks.
+      takeServerTasks((userRow as any)?.nextTasks)
       setWorkouts(planWorkouts)
       setSessions(sessionRows)
     } catch (e) {
@@ -121,7 +125,7 @@ export default function PlanScreen() {
     } finally {
       setLoading(false)
     }
-  }, [User])
+  }, [User, takeServerTasks])
 
   useFocusEffect(
     useCallback(() => {

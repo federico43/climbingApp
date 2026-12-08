@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict"
 import {
-  addTask, amountLabel, COLUMN_SIZE, canAdd, closedTaskIds, editTask, EMPTY_TASKS, fillIntroBlock, isTaskIntroBlock, isTaskSlot, isTaskBlock, MAX_TEXT, newerList, parseSessionTasks,
+  addTask, amountLabel, COLUMN_SIZE, canAdd, closedTaskIds, editTask, EMPTY_TASKS, fillIntroBlock, isTaskIntroBlock, isTaskSlot, isTaskBlock, MAX_TEXT, newerList, parseSessionTasks, rebaseTasks,
   removeTasks, serializeSessionTasks, taskBlock, taskInsertIndex, tasksAllowedFor, triesLeft, withTaskBlocks,
   type SessionTaskList,
 } from "@/utils/sessionTasks"
@@ -127,6 +127,24 @@ assert.equal(triesLeft(taskBlock(two.tasks[0]).focusTask, 7), 0)
 let worst = EMPTY_TASKS
 for (const id of ["lzz9x0abcde", "lzz9x0abcdf"]) worst = addTask(worst, { text: '"'.repeat(200), mode: "tries", amount: 20 }, id, day, 1795400000000)
 assert.ok(serializeSessionTasks(worst).length < COLUMN_SIZE, `${serializeSessionTasks(worst).length}`)
+
+// both edit it: a change made on an older copy is made again on the newer one
+{
+  const phone = addTask(EMPTY_TASKS, { text: "Blue crux", mode: "tries", amount: 5 }, "a", day, 10)
+  const coach = addTask(phone, { text: "Drop knee", mode: "time", amount: 10 }, "b", day, 20)   // saved by the coach
+  const remove = (l: SessionTaskList) => removeTasks(l, ["a"], 30)
+  assert.equal(rebaseTasks(phone, phone, remove), null)                                    // nobody else changed it
+  assert.equal(rebaseTasks(coach, phone, remove), null)                                    // the server's is older
+  assert.deepEqual(rebaseTasks(phone, coach, remove)!.tasks.map((t) => t.id), ["b"])       // the coach's task stays
+  const edit = (l: SessionTaskList) => editTask(l, "a", { text: "Blue crux, left", mode: "tries", amount: 5 }, 30)
+  assert.deepEqual(rebaseTasks(phone, coach, edit)!.tasks.map((t) => t.text), ["Blue crux, left", "Drop knee"])
+  // the change made earlier than the coach's save still wins over it
+  const early = (l: SessionTaskList) => removeTasks(l, ["a"], 15)
+  assert.equal(rebaseTasks(phone, coach, early)!.updatedAt, 21)
+  // gone on the server meanwhile: the edit changes nothing, and nothing comes back
+  const gone = removeTasks(coach, ["a"], 25)
+  assert.equal(rebaseTasks(phone, gone, edit), gone)
+}
 
 const _typed: SessionTaskList = two
 void _typed
