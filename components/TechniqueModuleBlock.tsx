@@ -1,21 +1,21 @@
 import { ActiveScreen } from "@/components/ActiveScreen"
 import { BlockIntro } from "@/components/BlockIntro"
-import { ringFill, timerColor } from "@/components/IntervalVisuals"
 import {
-  Body, Card, CardTitle, GhostButton, IconButton, Mono, Slides, StartBar, TextButton, usePaper,
+  Body, Card, CardTitle, GhostButton, Mono, Slides, StartBar, TextButton, usePaper,
 } from "@/components/paper"
 import { useAuth } from "@/components/auth-context"
 import { techniqueIntroSlides } from "@/components/techniqueIntro"
 import VideoRecorder from "@/components/VideoRecorder"
 import { useOptionalActivePlan } from "@/contexts/ActivePlanContext"
 import { useTechniqueProgress } from "@/contexts/TechniqueProgressContext"
-import { useCountdown } from "@/hooks/useCountdown"
 import { useStoredValue } from "@/hooks/useStoredValue"
 import type { Attempt } from "@/hooks/WorkoutHook"
 import { getOwnUserRow } from "@/services/ownUserRow"
-import { useC } from "@/theme/paper/legacy"
 import { font } from "@/theme/paper/tokens"
 import { useNextBlockLabel } from "@/utils/blockNav"
+import {
+  useBlockSecondsLeft, useBlockTimer, useHeaderBack, useReportBlockProgress, type HeaderBack,
+} from "@/utils/blockTimer"
 import { BoulderLevelOptions, colourLabel, shiftColour } from "@/utils/boulderColours"
 import { isFinalPlanWeek, localDateStr } from "@/utils/planRotation"
 import { saveVideoLocally } from "@/utils/saveVideo"
@@ -28,7 +28,7 @@ import {
 } from "@/utils/techniqueProgress"
 import {
   BREAK_OPTIONS, checkLines, colourRoute, FEEL_OPTIONS, levelTitle, moduleSessionLog, outcomeText, passLine, pickChip,
-  resumeStep, routeLine, routeLogs, sprayNotes,
+  resumeStep, routeLine, routeLogs, sprayNotes, stepProgress,
   type ModuleAnswerData, type ModuleResultData, type ModuleRouteData,
 } from "@/utils/techniqueSession"
 import { clockText } from "@/utils/timerDial"
@@ -47,7 +47,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 //   new feature's intro shows before the workout starts, new → name → why
 //   → how)
 //   → block intro: today's rule, how it works, what unlocks the next level
-//   → spray wall, 10 min (pausable): explore with the rule
+//   → spray wall, 10 min on the workout header's timer pill (pausable
+//     there): explore with the rule
 //   → each route (Footwork: 1): climb it normally → again with the rule,
 //     filmed for the coach → two taps
 //   → one question → what they found, and what it did to their level.
@@ -61,7 +62,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 // (contexts/TechniqueProgressContext.tsx), never from the workout, so a
 // workout built weeks ago is never out of date. Every step is logged on the
 // workout's attempts (utils/techniqueSession.ts), so a reopened block picks
-// up where it was and the session history shows it.
+// up where it was and the session history shows it. Back is the workout
+// header's (Federico's design 2026-12-08): one step back inside the block.
 
 type Step =
   | { at: "intro" }
@@ -82,9 +84,8 @@ interface Props {
   goToPreviousBlock?: () => void
 }
 
-export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBlock, goToPreviousBlock }: Props) {
+export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBlock }: Props) {
   const module: TechniqueModule = getTechniqueModule(block?.moduleId) ?? FOOTWORK
-  const C = useC()
   const t = usePaper()
   const nextLabel = useNextBlockLabel("Next block")
   const userId = useAuth().User?.$id ?? null
@@ -152,10 +153,32 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
   const filmed = filmedHere || attempts.some((a) => !!a.videoId)
   const one = module.routesPerSession === 1
 
-  const spray = useCountdown(module.sprayMinutes, step.at === "spray", `${module.name} · spray wall`, () => {
+  // ── The clock ──────────────────────────────────────────────────────────────
+  // The spray wall's minutes run on the workout header's timer pill
+  // (Federico's design 2026-12-08: it replaces every block's own clock),
+  // pausable there and beeping at 0:00. The other steps are untimed: no pill.
+  // Started by the step's way in (Start, or Back from the route); stopped as
+  // soon as the step is another one, also when the block is opened again.
+  const timer = useBlockTimer()
+  const { stop: timerStop } = timer
+  const inSpray = step.at === "spray"
+  useEffect(() => { if (!inSpray) timerStop() }, [inSpray, timerStop])
+  const left = useBlockSecondsLeft()
+  // At 0:00 the spray wall goes on to the route.
+  const sprayOver = inSpray && left != null && left <= 0
+  useEffect(() => {
+    if (!sprayOver) return
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
     setStep({ at: "normal", route: 1 })
-  })
+  }, [sprayOver])
+  function goSpray() {
+    timer.stop()
+    timer.start({ total: module.sprayMinutes * 60 })
+    setStep({ at: "spray" })
+  }
+  // The header's line under the buttons: the pill fills it on the spray
+  // wall, the steps after it say how far along they are.
+  useReportBlockProgress(stepProgress(step.at, "route" in step ? step.route : 1, module.routesPerSession))
 
   // ── Slides ("See the intro again", "Watch the example") ────────────────────
   // The first time, they come before the workout (components/FeatureIntros.tsx).
@@ -175,7 +198,7 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
   function start() {
     setFrozen(live)
     saveLevelSeen(String(live.level))
-    setStep({ at: "spray" })
+    goSpray()
   }
 
   // The routes are done (or the athlete stops early): count them on the
@@ -238,12 +261,12 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
   }
 
   // ── Screens ────────────────────────────────────────────────────────────────
+  // (The header's Back: the previous block here, hidden on the first.)
   if (step.at === "intro") {
     return (
       <>
         <BlockIntro
           title={module.name}
-          onBack={goToPreviousBlock}
           facts={[`Level ${level.number} of ${module.levels.length}`, level.name, `${colourLabel(setup.colour)} ${one ? "route" : "routes"}`, `${module.sessionMinutes} min`]}
           startLabel="Start"
           startSub={`Spray wall · ${module.sprayMinutes} min`}
@@ -281,23 +304,13 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
   }
 
   if (step.at === "spray") {
-    const total = module.sprayMinutes * 60
+    // The time left is the header's pill: the steps get the room.
     return (
       <ActiveScreen
         title="Spray wall"
-        meta={`${clockText(total)} total`}
+        meta={`${clockText(module.sprayMinutes * 60)} total`}
         onBack={() => setStep({ at: "intro" })}
         notes={sprayNotes(module, setup.level)}
-        ring={{
-          fill: ringFill(total, spray.left),
-          color: timerColor(C, "work"),
-          title: "Explore · left",
-          seconds: spray.left,
-          text: clockText(spray.left),
-          glow: spray.left > 0,
-          paused: spray.paused,
-          onTogglePause: spray.toggle,
-        }}
         action={{ label: "Done", next: one ? "Your route" : "Route 1", onPress: () => setStep({ at: "normal", route: 1 }) }}
       />
     )
@@ -310,7 +323,9 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
       <>
         <BlockIntro
           title={one ? "Your route" : `Route ${n}`}
-          onBack={n === 1 ? () => setStep({ at: "spray" }) : undefined}
+          // Route 1: back to the spray wall (its minutes start again). A later
+          // route: the routes before are saved, so the previous block.
+          onBack={n === 1 ? goSpray : undefined}
           facts={one ? ["The normal way", "Then with the rule"] : [`Route ${n} of ${module.routesPerSession}`, "The normal way"]}
           startLabel="Done"
           startSub="Next · same route with the rule"
@@ -342,7 +357,8 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
       <View style={{ flex: 1 }}>
         <BlockIntro
           title="With the rule"
-          onBack={() => setStep({ at: "normal", route: n })}
+          // With the camera open, the header's Back closes it (like Project bouldering's).
+          onBack={showCamera ? () => setShowCamera(false) : () => setStep({ at: "normal", route: n })}
           facts={[one ? "Same route" : `Route ${n}`, levelTitle(level)]}
           startLabel="Done"
           startSub="Next · two taps"
@@ -483,17 +499,19 @@ export function TechniqueModuleBlock({ block, attempts, logAttempt, goToNextBloc
 // ─── Pieces ───────────────────────────────────────────────────────────────────
 
 // The log / question / result screens: a title row (like ActiveScreen's),
-// the content scrolling, and the ink bar at the bottom.
-function StepScreen({ title, onBack, action, children }: {
+// the content scrolling, and the ink bar at the bottom. `onBack` is what the
+// header's Back does here; none hides it (the routes are already counted:
+// going back makes no sense).
+function StepScreen({ title, onBack = null, action, children }: {
   title: string
-  onBack?: () => void
+  onBack?: HeaderBack
   action: { label: string; next?: string; icon?: React.ComponentProps<typeof Ionicons>["name"]; disabled?: boolean; onPress: () => void }
   children: React.ReactNode
 }) {
+  useHeaderBack(onBack)
   return (
     <View style={{ flex: 1 }}>
       <View style={styles.titleRow}>
-        {onBack && <IconButton icon="chevron-back" label="Back" size={40} onPress={onBack} />}
         <CardTitle size={22} numberOfLines={1} style={{ flex: 1 }}>{title}</CardTitle>
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>

@@ -7,7 +7,7 @@ import { FOOTWORK } from "@/utils/techniqueModules"
 import { freshModuleProgress, logSession, type ModuleProgress } from "@/utils/techniqueProgress"
 import {
   BREAK_OPTIONS, breaksLabel, checkLines, colourRoute, moduleSessionLog, moduleSessionSummary, outcomeText, passLine,
-  passRuleText, pickChip, resumeStep, routeLine, routeLogs, sprayNotes,
+  passRuleText, pickChip, resumeStep, routeLine, routeLogs, sprayNotes, stepProgress,
   type ModuleAnswerData, type ModuleResultData, type ModuleRouteData,
 } from "@/utils/techniqueSession"
 
@@ -48,6 +48,22 @@ assert.deepEqual(resumeStep(moduleSessionLog([route(1, 0, "ok"), route(2, 0, "ok
 // Footwork: 1 route a session
 assert.equal(M.routesPerSession, 1)
 assert.deepEqual(resumeStep(moduleSessionLog([route(1, 0, "ok")]), M.routesPerSession), { at: "question", apply: true })
+
+// ─── The workout header's line ────────────────────────────────────────────────
+
+// Not started on the intro; the spray wall's pill fills the line itself.
+assert.equal(stepProgress("intro", 1, 1), null)
+assert.equal(stepProgress("spray", 1, 1), null)
+// The route's steps from half way, in order, below the question's.
+const line = (["normal", "rule", "log", "question", "reveal"] as const).map((at) => stepProgress(at, 1, 1)!)
+assert.equal(line[0], 0.5)
+for (let i = 1; i < line.length; i++) assert.ok(line[i] > line[i - 1], `step ${i} moves the line on`)
+assert.equal(line[3], 0.9)
+assert.equal(line[4], 1)
+// Two routes: route 2 comes after route 1's log, and still before the question.
+assert.ok(stepProgress("normal", 2, 2)! > stepProgress("log", 1, 2)!)
+assert.ok(stepProgress("log", 2, 2)! < 0.9)
+assert.equal(stepProgress("normal", 9, 2), stepProgress("normal", 2, 2)) // clamped
 
 // ─── The question's chips ─────────────────────────────────────────────────────
 

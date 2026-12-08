@@ -107,6 +107,23 @@ export function resumeStep(log: ModuleSessionLog, routesPerSession: number): Res
   return { at: "intro" }
 }
 
+// The block's steps, in order (components/TechniqueModuleBlock.tsx).
+export type SessionStepAt = "intro" | "spray" | "normal" | "rule" | "log" | "question" | "reveal"
+
+// How far through the block a step is (0–1), for the line under the workout
+// header's buttons. null on the block intro (not started yet) and on the
+// spray wall, whose timer pill fills the line; the routes' steps take it from
+// half way, the question and what they found end it.
+export function stepProgress(at: SessionStepAt, route: number, routesPerSession: number): number | null {
+  if (at === "intro" || at === "spray") return null
+  if (at === "question") return 0.9
+  if (at === "reveal") return 1
+  const routes = Math.max(1, routesPerSession)
+  const n = Math.min(Math.max(1, route), routes)
+  const within = at === "normal" ? 0 : at === "rule" ? 1 / 3 : 2 / 3
+  return 0.5 + 0.4 * ((n - 1 + within) / routes)
+}
+
 // ─── The question ─────────────────────────────────────────────────────────────
 
 // A tap on a chip: on/off, at most the question's maxPicks (a new pick past
