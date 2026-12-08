@@ -345,9 +345,18 @@ set is big and every phase also has a word, a sound and a tap.
   ends = go beep + strong tap; a hold ends = stop beep + success vibration;
   logged = light tap, no sound. The rest's end beep stays with
   `useRestNotification`.
-- Not changed: the Edge Lifts warm-up and max test (PR #140), Max Hangs
-  test, pull-up and band tests, the review slides. They use the new Start
-  bar inside the new frame.
+- **Portable scale (PR #140, docs/portable-scale.md)** on the new screens:
+  the scale card sits on the brief under the load card. When the scale is
+  on, an Edge Lift's hold is not the auto-run hold: each side is a
+  `ScaleHold` (the pull starts the clock), then `ScaleHoldDone` with Redo,
+  "Switch to right side" / "Log it" on the Start bar, then Held with the
+  "Scale: avg … · peak …" line under the tiles (saved as the log's note; an
+  Undo keeps it). The brief's bar says "On the scale · your pull starts the
+  clock". Warm-up holds: "Skip to right side / Skip to rest" is a ghost
+  button (not the Start bar), "Skip the warm-up" a link.
+- Not changed: the Edge Lifts warm-up and max test screens (PR #140), Max
+  Hangs test, pull-up and band tests, the review slides. They use the new
+  Start bar inside the new frame.
 
 ## 4. Open questions
 
