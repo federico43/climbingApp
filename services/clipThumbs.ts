@@ -67,13 +67,15 @@ function thumbDir(): string | null {
 }
 
 async function withSlot<T>(work: () => Promise<T>): Promise<T> {
+  // A full house waits for a slot to be handed over (running stays the same).
   if (running >= MAX_PARALLEL) await new Promise<void>((resolve) => waiting.push(resolve))
-  running++
+  else running++
   try {
     return await work()
   } finally {
-    running--
-    waiting.shift()?.()
+    const next = waiting.shift()
+    if (next) next()
+    else running--
   }
 }
 

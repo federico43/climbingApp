@@ -51,6 +51,9 @@ class DownloadCancelled extends Error {
 
 interface Download {
   clip: CacheableClip
+  // Its own partial file, so a download that replaces a cancelled one of
+  // the same clip never shares (or has deleted) the file it writes to.
+  part: string
   resumable: FileSystem.DownloadResumable
   // Background (prefetch) downloads give way to the clip on screen and skip
   // big files; a feedback download (downloadClip) does neither.
@@ -64,6 +67,9 @@ const downloads = new Map<string, Download>()
 let queue: CacheableClip[] = []
 // Too big or failed this app session: not tried again until the next launch.
 const skipped = new Set<string>()
+// Cache files played this app session: never trimmed while the app runs, so a
+// clip on screen can't lose its file.
+const played = new Set<string>()
 let holds = 0
 let pumping = false
 let opened: string[] | null = null
@@ -96,7 +102,12 @@ export async function getCachedClip(clip: CacheableClip): Promise<string | null>
 // (prefetch, earlier feedback), or the athlete's own recording that it was
 // uploaded from.
 export async function findClipOnPhone(clip: CacheableClip): Promise<string | null> {
-  return (await getCachedClip(clip)) ?? (await localCopyOfUpload(clip.$id).catch(() => null))
+  const cached = await getCachedClip(clip)
+  if (cached) {
+    played.add(clipFileName(clip.$id, clip.url))
+    return cached
+  }
+  return localCopyOfUpload(clip.$id).catch(() => null)
 }
 
 async function loadOpened(): Promise<string[]> {
@@ -125,10 +136,11 @@ function startDownload(clip: CacheableClip, background: boolean): Download {
   const dir = clipDir()
   const uri = clipFileUri(clip)
   if (!dir || !uri) throw new Error("No cache folder on this platform")
-  const part = uri + ".part"
+  const part = `${uri}.${Date.now()}.part`
   let tooBig = false
   const download: Download = {
     clip,
+    part,
     resumable: FileSystem.createDownloadResumable(clip.url, part, {}, ({ totalBytesWritten, totalBytesExpectedToWrite }) => {
       if (totalBytesExpectedToWrite <= 0) return
       if (download.background && totalBytesExpectedToWrite > PREFETCH_MAX_BYTES) {
@@ -156,6 +168,7 @@ function startDownload(clip: CacheableClip, background: boolean): Download {
       if (result.status < 200 || result.status >= 300) throw new Error(`Download failed (${result.status})`)
       await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {})
       await FileSystem.moveAsync({ from: part, to: uri })
+      if (!download.background) played.add(clipFileName(clip.$id, clip.url))
       trimCache().catch((e) => console.warn("[clipCache] trim failed:", e?.message ?? e))
       return uri
     } catch (e) {
@@ -321,9 +334,10 @@ async function trimCache(): Promise<void> {
       }),
     )
   ).filter((f): f is { name: string; size: number; modifiedAt: number } => f !== null)
-  // Downloads still running keep their partial file; a partial file left by
-  // an app that was killed mid-download goes like any other old file.
-  const keep = new Set([...downloads.values()].map((d) => clipFileName(d.clip.$id, d.clip.url) + ".part"))
+  // Downloads still running keep their partial file (a partial file left by
+  // an app that was killed mid-download goes like any other old file), and
+  // clips played this session keep theirs.
+  const keep = new Set([...played, ...[...downloads.values()].map((d) => d.part.slice(dir.length))])
   for (const name of planEviction(files, MAX_CACHE_BYTES, keep)) {
     await FileSystem.deleteAsync(dir + name, { idempotent: true }).catch(() => {})
   }
