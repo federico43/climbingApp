@@ -1,7 +1,7 @@
 import { useHoldUpdates } from "@/utils/updateHold"
 import { DebugLogOverlay } from '@/components/DebugLogOverlay';
 import { useHoldTimerSound } from "@/services/timerSound"
-import { holdRecordingAudio } from "@/services/recordingAudio"
+import { describeRecordingAudio, holdRecordingAudio } from "@/services/recordingAudio"
 import { ATHLETE_CLIP_BITRATE, RECORDING_CODEC } from "@/services/recordingQuality"
 import {
   elapsedLabel,
@@ -50,6 +50,14 @@ function classifyLens(name: string): { id: string; label: string } | null {
   if (n.includes("telephoto")) return { id: name, label: "2×" }
   if (n.includes("wide") || n.includes("camera")) return { id: name, label: "1×" }
   return null
+}
+
+// Whether another app's music (Spotify etc.) is still playing at each step,
+// plus the phone's audio setup: a 🐞 log then shows what stopped the music.
+// Logs nothing on builds that can't tell.
+function logAudio(step: string) {
+  const audio = describeRecordingAudio()
+  if (audio) console.log(`VideoRecorder: audio ${step} · ${audio}`)
 }
 
 // One tap of the record button. Its result only counts while it is still
@@ -116,6 +124,7 @@ export default function VideoRecorder({ onFinish, onClose }: any) {
     // An incoming call or Control Center turns the app "inactive"; going to
     // the background stops the camera session.
     const sub = AppState.addEventListener("change", (state) => console.log("VideoRecorder: app state", state))
+    logAudio("before the camera")
     return () => {
       sub.remove()
       console.log("VideoRecorder: component unmounted")
@@ -308,6 +317,7 @@ export default function VideoRecorder({ onFinish, onClose }: any) {
         return
       }
       console.log(`${tag()} calling recordAsync · free disk ${formatBytes(freeBytes)}`)
+      setTimeout(() => logAudio(`${tag()} while recording`), 1500)
       // `quality` is not a recordAsync option (CameraRecordingOptions has no
       // such field — it silently did nothing); video quality is controlled
       // via the CameraView `videoQuality` and `videoBitrate` props below
@@ -323,6 +333,7 @@ export default function VideoRecorder({ onFinish, onClose }: any) {
       if (video?.audioFallbackReason) {
         console.warn(`${tag()} recorded via audio fallback, first attempt failed:`, video.audioFallbackReason)
       }
+      logAudio(`${tag()} after stop`)
       if (!isCurrent()) return
       if (!video?.uri) throw new Error("Recording finished without a file.")
       // Don't commit yet — show the preview so the user can review. (Also
@@ -438,7 +449,11 @@ export default function VideoRecorder({ onFinish, onClose }: any) {
         videoBitrate={ATHLETE_CLIP_BITRATE}
         selectedLens={Platform.OS === "ios" ? selectedLens : undefined}
         onAvailableLensesChanged={(e) => setAvailableLenses(e.lenses)}
-        onCameraReady={() => { console.log(`VideoRecorder: camera ready${muted ? " (no sound)" : ""}`); setCameraReady(true) }}
+        onCameraReady={() => {
+          console.log(`VideoRecorder: camera ready${muted ? " (no sound)" : ""}`)
+          setCameraReady(true)
+          setTimeout(() => logAudio("camera open"), 1000)
+        }}
         onMountError={(e) => console.error("VideoRecorder: camera mount error:", e.message)}
       />}
 

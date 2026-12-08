@@ -15,6 +15,47 @@ type ExpoVideoModule = { setAudioSessionLocked?: (locked: boolean) => void }
 
 const expoVideo = requireOptionalNativeModule<ExpoVideoModule>("ExpoVideo")
 
+// Music (Spotify etc.) playing while the camera records. Since iOS 18 a
+// camera that records with the mic stops other apps' audio unless iOS is told
+// to mix: setting the audio session to mix by hand wasn't enough (Spotify
+// still stopped on an iPhone 12 Pro Max, iOS 27.2.1, 2026-12-08). Builds with
+// patches/expo-camera+17.0.10.patch from 2026-12-08 on take a strategy:
+// - "auto": iOS sets the audio session up itself, like the Camera app, and
+//   mixes with other apps (what react-native-vision-camera 5 does);
+// - "manual": the app sets it up (mix, Bluetooth headphones as A2DP, speaker)
+//   and iOS is told to mix too;
+// - "legacy": the app sets it up and nothing else (older builds).
+// Switching needs no new build: change it here and reload.
+type CameraAudioStrategy = "auto" | "manual" | "legacy"
+export const CAMERA_AUDIO_STRATEGY: CameraAudioStrategy = "auto"
+
+type ExpoCameraModule = {
+  setRecordingAudioStrategy?: (strategy: CameraAudioStrategy) => void
+  describeRecordingAudio?: () => string
+}
+
+const expoCamera = requireOptionalNativeModule<ExpoCameraModule>("ExpoCamera")
+
+// Before any camera opens: it's read when a camera is created.
+try {
+  expoCamera?.setRecordingAudioStrategy?.(CAMERA_AUDIO_STRATEGY)
+} catch (err) {
+  console.warn("recordingAudio: couldn't set the camera audio strategy:", err)
+}
+
+/**
+ * The phone's audio right now, for the logs: whether another app's music is
+ * still playing, the audio session and where sound goes in and out. Null on
+ * builds without it (and on Android).
+ */
+export function describeRecordingAudio(): string | null {
+  try {
+    return expoCamera?.describeRecordingAudio?.() ?? null
+  } catch {
+    return null
+  }
+}
+
 let holds = 0
 
 /** Whether this build can keep clip playback from cutting a recording. */

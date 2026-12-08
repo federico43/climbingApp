@@ -3,7 +3,7 @@ import { PaperDark, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { DebugLogOverlay } from "@/components/DebugLogOverlay"
 import { DrawingCanvas } from "@/components/DrawingCanvas"
 import { useFeedbackReplay } from "@/hooks/useFeedbackReplay"
-import { canHoldRecordingAudio, holdRecordingAudio } from "@/services/recordingAudio"
+import { canHoldRecordingAudio, describeRecordingAudio, holdRecordingAudio } from "@/services/recordingAudio"
 import { COACH_BUBBLE_BITRATE, RECORDING_CODEC } from "@/services/recordingQuality"
 import { getCachedVideoAspect, loadVideoAspect, VideoAspectSize } from "@/services/videoAspect"
 import { createVideoFeedback, Stroke, TimelineEvent, uploadBubbleVideo, VideoRow } from "@/services/videoStorage"
@@ -69,6 +69,14 @@ let takeCount = 0
 // "fb#2 +4.1s": which take, and the time since its Start tap.
 function tag(take: Take): string {
   return `fb#${take.id} ${elapsedLabel(take.tappedAt, Date.now())}`
+}
+
+// Whether another app's music is still playing at this step of a take, plus
+// the phone's audio setup (see describeRecordingAudio). Nothing on builds
+// that can't tell.
+function logAudio(take: Take, step: string) {
+  const audio = describeRecordingAudio()
+  if (audio) dbg(`${tag(take)} audio ${step} · ${audio}`)
 }
 
 interface Props {
@@ -360,6 +368,7 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
     const take: Take = { id: ++takeCount, tappedAt: Date.now(), startedAt: 0, stopRequested: false, stoppedAt: 0 }
     takeRef.current = take
     dbg(`${tag(take)} start tapped, clip at ${formatTime(player.currentTime * 1000)}`)
+    logAudio(take, "before the camera")
     timelineRef.current = []
     setStrokes([])
     setInteractionMode("control")
@@ -396,6 +405,7 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
     }
     const isCurrent = () => takeRef.current === take && !unmountedRef.current
     dbg(`${tag(take)} camera ready`)
+    logAudio(take, "camera open")
 
     async function startWithRetry() {
       await wait(300)
@@ -416,6 +426,7 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
         timelineRef.current = [{ type: p.playing ? "play" : "pause", atMs: 0, videoPositionMs: p.currentTime * 1000 }]
         setRecordingLive(true)
         dbg(`${tag(take!)} recordAsync (attempt ${attempt} of ${maxAttempts})`)
+        setTimeout(() => logAudio(take!, "while recording"), 1500)
         try {
           // The codec makes iOS apply the bubble's videoBitrate (services/recordingQuality.ts).
           const result = await camera!.recordAsync({ maxDuration: MAX_RECORDING_MS / 1000, codec: RECORDING_CODEC })
@@ -449,6 +460,7 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
   // The file is saved: after Stop, or because the camera ended the
   // recording by itself (the 3-minute limit, or the phone cut it).
   function onTakeSaved(take: Take, uri: string) {
+    logAudio(take, "after stop")
     if (take.stopRequested) {
       dbg(`${tag(take)} saved ${Date.now() - take.stoppedAt} ms after stop`)
     } else {
