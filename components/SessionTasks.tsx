@@ -26,7 +26,7 @@ import { useSafeAreaInsets, type EdgeInsets } from "react-native-safe-area-conte
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
 
 // A task: tap it (or the pencil) to change it, the bin removes it.
-function TaskRow({ task, onEdit, onRemove, first }: { task: SessionTask; onEdit: () => void; onRemove: () => void; first?: boolean }) {
+export function TaskRow({ task, onEdit, onRemove, first }: { task: SessionTask; onEdit: () => void; onRemove: () => void; first?: boolean }) {
   const t = usePaper()
   const styles = usePaperStyles(makeStyles)
   return (

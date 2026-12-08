@@ -2,7 +2,7 @@ import { Mono, SectionHeader, SpecsRow, usePaper } from "@/components/paper"
 import { FullMelt } from "@/components/paper/Surface"
 import { HomeHeader } from "@/components/home/HomeHeader"
 import { StatusCard } from "@/components/home/StatusCard"
-import { ExplorationCard } from "@/components/home/ExplorationCard"
+import { HomeFocusSection } from "@/components/home/HomeFocusSection"
 import { ClassesCard } from "@/components/home/ClassesCard"
 import { HomeWorkoutCard } from "@/components/home/HomeWorkoutCard"
 import { HomeworkPreview } from "@/components/HomeworkSection"
@@ -11,6 +11,7 @@ import { pickLatestWorkout } from "@/components/LatestWorkoutCard"
 import { listAthleteTemplates, type AppUser, type ProtocolRow, type SessionRow, type TrainingPlanRow } from "@/services/BoulderGraphService"
 import { useClassSchedule } from "@/utils/classScheduleStore"
 import { buildStatusMessages, dayName } from "@/utils/homeStatus"
+import { parseProjectList, projectMessages } from "@/utils/projects"
 import { currentOrNextPause, pauseOn } from "@/utils/planPauses"
 import { daysLeft as planDaysLeft, donePlanWorkouts, doneThisWeek } from "@/utils/planProgress"
 import { addDays, localDateStr, PLAN_WEEKS, planWeek, WORKOUTS_PER_WEEK } from "@/utils/planRotation"
@@ -21,7 +22,8 @@ import { ActivityIndicator, View } from "react-native"
 // The coach's view of an athlete's home (Federico 2026-12-05): the athlete's
 // three slides, stacked one under the other in phone-wide frames, built from
 // the athlete's own data so the coach can spot what looks wrong. Read-only:
-// no Start, no reminders, no writes. What lives on the signed-in phone (this
+// no Start, no reminders, no writes (the Project bouldering / Route
+// exploration toggle only changes what this preview shows). What lives on the signed-in phone (this
 // week's classes, cardio, session tasks) isn't shown, and "training right
 // now" can't be known from here.
 
@@ -54,6 +56,9 @@ export function AthleteHomePreview({
 
   const today = localDateStr(new Date())
   const history = useMemo(() => buildDurationHistory(sessions), [sessions])
+  // Their projects ride on their row (users.project), already read.
+  const projects = useMemo(() => parseProjectList(athlete.project), [athlete.project])
+  const coachNotes = useMemo(() => projectMessages(projects, Date.now()), [projects])
   if (!templates) return <ActivityIndicator style={{ marginTop: 40 }} color={t.mintDeep} />
   if (!plan) {
     return <Mono style={{ marginTop: 20 }}>No training plan: the athlete sees the plain home without slides.</Mono>
@@ -80,6 +85,7 @@ export function AthleteHomePreview({
     workoutInProgress: false,
     workoutsDoneThisWeek: !over && !notStarted && !pausedNow ? thisWeek : null,
     workoutsPerWeek: WORKOUTS_PER_WEEK,
+    coachNotes,
   })
   const { workout, scPart } = pickLatestWorkout(templates, athlete.homeWorkoutId)
   const homework = templates.filter((x) => x.planPart === "homework")
@@ -92,7 +98,7 @@ export function AthleteHomePreview({
       <Mono style={{ alignSelf: "flex-start" }}>{`How ${athlete.username || "the athlete"} sees Home · read-only`}</Mono>
       <Frame label="Slide 1" header={header}>
         <StatusCard messages={messages} />
-        <ExplorationCard sessions={sessions} />
+        <HomeFocusSection sessions={sessions} list={projects} />
         <ClassesCard pkg={classes.left[athlete.$id] ?? null} />
       </Frame>
       <Frame label="Slide 2" header={header}>

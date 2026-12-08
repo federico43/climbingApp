@@ -1,12 +1,11 @@
 // The portable scale on the Edge Lifts screens (services/scale.ts):
 // - ScaleCard: on the brief — turn the scale on/off for Edge Lifts, and see
-//   whether it's found, with what to do when it isn't. Shows the first-time
-//   intro slides before anything else.
+//   whether it's found, with what to do when it isn't. Its first-time intro
+//   shows in the workout preview (components/FeatureIntros.tsx).
 // - ScaleHold: a hold on the scale — target and live force, and a clock the
 //   pull runs by itself (utils/scale/hold.ts), so the hands stay on the edge.
 // Laid out like the rest of the S&C screens (same type scale and cards).
 
-import { Slides, type Slide } from "@/components/paper"
 import {
   addScaleListener, openBluetoothSettings, retryScale, scaleLive, setDemoPull, setDemoTarget, setScaleEnabled, useScale, zeroScale,
   type ScaleSnapshot,
@@ -16,7 +15,6 @@ import {
   holdAverage, holdPaused, holdSecs, holdShownMs, holdStep, holdStopped, newHold, pullZone, type HoldMode, type HoldState,
 } from "@/utils/scale/hold"
 import { convertWeight, type WeightUnit } from "@/utils/scProgression"
-import AsyncStorage from "@react-native-async-storage/async-storage"
 import { Ionicons } from "@expo/vector-icons"
 import { Audio } from "expo-av"
 import * as Haptics from "expo-haptics"
@@ -24,48 +22,9 @@ import React, { useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from "react-native"
 
 // ─── First-time intro ───────────────────────────────────────────────────────
-
-const INTRO_KEY = "feature-intro-seen:scale-edge-lifts"
-
-// New feature → its name → why → how (feature-intro rule).
-export const SCALE_INTRO: Slide[] = [
-  {
-    poster: "New",
-    icon: "sparkles",
-    title: "Something new for Edge Lifts",
-    text: "You can now do your Edge Lifts pulling on a portable scale, instead of lifting weights.",
-  },
-  {
-    poster: "Scale mode",
-    icon: "speedometer",
-    title: "Scale mode",
-    text: "A Bluetooth crane scale (WH-C06) between an anchor and your edge. You pull, the app reads the force.",
-  },
-  {
-    poster: "Why",
-    icon: "trending-up",
-    title: "Why use it",
-    text: "No loading weights. The app shows the force to pull, starts the clock when you reach it and saves the real force you held.",
-  },
-  {
-    poster: "How",
-    icon: "bluetooth",
-    title: "How to use it",
-    text: "Turn the scale on and set it to kg. Tap \"Use my scale\". Then just pull: the clock starts by itself. No scale? Keep using weights.",
-  },
-]
-
-function useIntroSeen(): [boolean | null, () => void] {
-  const [seen, setSeen] = useState<boolean | null>(null)
-  useEffect(() => {
-    AsyncStorage.getItem(INTRO_KEY).then((v) => setSeen(v === "1")).catch(() => setSeen(true))
-  }, [])
-  const markSeen = () => {
-    setSeen(true)
-    AsyncStorage.setItem(INTRO_KEY, "1").catch(() => {})
-  }
-  return [seen, markSeen]
-}
+// Shown in the workout preview, before the workout opens (Federico
+// 2026-12-08: not a pop-up a second after the S&C block appears):
+// SCALE_INTRO in components/FeatureIntros.tsx, same seen-flag.
 
 // ─── A clock for the screen (the scale's last reading goes stale) ──────────
 
@@ -98,16 +57,10 @@ export function ScaleCard({ unit }: { unit: WeightUnit }) {
   const styles = useSheet(sheet)
   const s = useScale()
   const now = useNow(1000)
-  const [introSeen, markIntroSeen] = useIntroSeen()
-
-  const intro = (
-    <Slides visible={introSeen === false} label="Edge Lifts" slides={SCALE_INTRO} finishLabel="Got it" onClose={markIntroSeen} />
-  )
 
   if (!s.enabled) {
     return (
       <View style={styles.card}>
-        {intro}
         <View style={styles.cardHead}>
           <Ionicons name="bluetooth" size={18} color={C.textSecondary} />
           <Text style={styles.cardTitle}>Portable scale</Text>
@@ -122,7 +75,6 @@ export function ScaleCard({ unit }: { unit: WeightUnit }) {
 
   return (
     <View style={styles.card}>
-      {intro}
       <ScaleStatusLine s={s} now={now} unit={unit} />
       <Pressable onPress={() => setScaleEnabled(false)} hitSlop={6}>
         <Text style={styles.mutedLink}>Use weights instead</Text>

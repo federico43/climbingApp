@@ -1,6 +1,7 @@
 import { ConsumeAuth } from "@/components/auth-context"
 import { tasksAllowedFor } from "@/utils/sessionTasks"
 import { TasksCardWithEditor } from "@/components/SessionTasks"
+import { useSessionTasks } from "@/contexts/SessionTasksContext"
 import {
   Body, Card, CardTitle, Mono, PaperScreen,
   SectionHeader, SpecsRow, usePaper, usePaperStyles,
@@ -8,10 +9,12 @@ import {
 import { HomeHeader } from "@/components/home/HomeHeader"
 import { HomePager } from "@/components/home/HomePager"
 import { StatusCard } from "@/components/home/StatusCard"
-import { ExplorationCard } from "@/components/home/ExplorationCard"
+import { HomeFocusSection } from "@/components/home/HomeFocusSection"
 import { ClassesCard } from "@/components/home/ClassesCard"
 import { HomeWorkoutCard } from "@/components/home/HomeWorkoutCard"
 import { buildStatusMessages, dayName } from "@/utils/homeStatus"
+import { takeServerProjects, useProjects } from "@/services/projects"
+import { projectMessages } from "@/utils/projects"
 import { font, type PaperTheme } from "@/theme/paper/tokens"
 import { pickLatestWorkout } from "@/components/LatestWorkoutCard"
 import { LaunchExtras } from "@/components/LaunchExtras"
@@ -77,6 +80,7 @@ function parseBlocks(p: ProtocolRow): any[] {
 // Athlete's training plan: focus, days left, workouts left.
 export default function PlanScreen() {
   const { User, userName } = ConsumeAuth()
+  const { takeServerTasks } = useSessionTasks()
   const workoutCtx = useWorkoutContext()
   const [plan, setPlan] = useState<TrainingPlanRow | null>(null)
   const [workouts, setWorkouts] = useState<ProtocolRow[]>([])
@@ -112,6 +116,10 @@ export default function PlanScreen() {
       setTemplates(templateRows)
       setHomeWorkoutId((userRow as any)?.homeWorkoutId ?? null)
       setDefaultClasses((userRow as any)?.defaultClasses ?? [])
+      // The coach may have changed the next-session tasks.
+      takeServerTasks((userRow as any)?.nextTasks)
+      // The projects (Project bouldering) ride on the same row: no read of their own.
+      if (userRow) takeServerProjects(User!.$id, (userRow as any).project)
       setWorkouts(planWorkouts)
       setSessions(sessionRows)
     } catch (e) {
@@ -121,7 +129,7 @@ export default function PlanScreen() {
     } finally {
       setLoading(false)
     }
-  }, [User])
+  }, [User, takeServerTasks])
 
   useFocusEffect(
     useCallback(() => {
@@ -182,6 +190,7 @@ export default function PlanScreen() {
           </View>
         ) : (
           <PlanBody
+            userId={User?.$id ?? null}
             plan={plan}
             templates={templates}
             homeWorkoutId={homeWorkoutId}
@@ -204,6 +213,7 @@ export default function PlanScreen() {
 // ─── Body ─────────────────────────────────────────────────────────────────────
 
 function PlanBody({
+  userId,
   plan,
   templates,
   homeWorkoutId,
@@ -215,6 +225,7 @@ function PlanBody({
   onStart,
   onChanged,
 }: {
+  userId: string | null
   plan: TrainingPlanRow
   templates: ProtocolRow[]
   homeWorkoutId: string | null
@@ -261,18 +272,22 @@ function PlanBody({
         ? ["Paused", `Back *${shortDate(addDays(pause!.end, 1))}*`]
         : [`*${left}* day${left !== 1 ? "s" : ""} left`, `*${thisWeek}* of ${WORKOUTS_PER_WEEK} this week`]
 
-  // Slide 1: how training is going (Federico's mock-up 2026-12-05).
+  // Slide 1: how training is going (Federico's mock-up 2026-12-05), with
+  // the coach's notes and the projects from Project bouldering (2026-12-08).
+  const projects = useProjects(userId)
+  const coachNotes = useMemo(() => projectMessages(projects.list, Date.now()), [projects.list])
   const messages = buildStatusMessages({
     today,
     sessions,
     workoutInProgress: workoutCtx.workoutActive && workoutCtx.workoutMinimized,
     workoutsDoneThisWeek: !over && !notStarted && !pausedNow ? thisWeek : null,
     workoutsPerWeek: WORKOUTS_PER_WEEK,
+    coachNotes,
   })
   const slide1 = (
     <View style={{ gap: 12, paddingTop: 4 }}>
       <StatusCard messages={messages} onPress={workoutCtx.workoutActive && workoutCtx.workoutMinimized ? workoutCtx.expand : undefined} />
-      <ExplorationCard sessions={sessions} />
+      <HomeFocusSection sessions={sessions} list={projects.list} />
       <ClassesCard />
     </View>
   )

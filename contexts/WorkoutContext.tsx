@@ -1,5 +1,8 @@
 import { useAuth } from "@/components/auth-context"
+import { dueFeatureIntros, showFeatureIntros } from "@/components/FeatureIntros"
 import { useSessionTasks } from "@/contexts/SessionTasksContext"
+import { saveProjectsAfterSession } from "@/services/projects"
+import { isCoachBlock } from "@/utils/projectCoach"
 import { closedTaskIds, fillIntroBlock, removeTasks, withTaskBlocks, type SessionTask } from "@/utils/sessionTasks"
 import { useHoldUpdates } from "@/utils/updateHold"
 import { useWorkout } from "@/hooks/WorkoutHook"
@@ -138,6 +141,8 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
       // on every relaunch until the first attempt was logged.
       if (ageMs > STALE_MS) {
         if ((saved.attempts?.length ?? 0) > 0) {
+          const left = blocksLeftOut(new Set(saved.skippedBlocks ?? []), new Set(saved.homeworkBlocks ?? []), saved.attempts)
+          saveProjectsAfterSession(saved.userId ?? null, saved.protocol ?? [], saved.attempts, left)
           await enqueueSession(
             {
               ...serializeSession(
@@ -215,12 +220,12 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
   // so there's never a moment where the workout exists nowhere.
   useEffect(() => {
     if (workout.status !== "completed") return
+    const left = blocksLeftOut(workout.skippedBlocks, workout.homeworkBlocks, workout.attempts)
     enqueueSession(
       {
         // Skipped blocks (and homework ones with nothing logged) are dropped
         // and indices remapped (see serializeSession).
-        ...serializeSession(protocol, workout.attempts, workout.blockDurations,
-          blocksLeftOut(workout.skippedBlocks, workout.homeworkBlocks, workout.attempts)),
+        ...serializeSession(protocol, workout.attempts, workout.blockDurations, left),
         ...link,
       },
       {
@@ -233,16 +238,24 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     // cancelled workout never gets here, so it changes nothing).
     const closed = closedTaskIds(protocol, workout.skippedBlocks)
     if (closed.length) updateTasks((l) => removeTasks(l, closed, Date.now()))
+    // Each Project block's project moves on with what the block ended on
+    // (same rule: only a saved workout changes them).
+    saveProjectsAfterSession(userId, protocol, workout.attempts, left)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per completion, with that moment's data
   }, [workout.status])
 
   const openWorkout = useCallback((p: any[], name: string, l?: SessionLink, opts?: { tasks?: boolean }) => {
-    // Athletes with no tasks who haven't seen the intro get the intro block.
-    setProtocol(opts?.tasks ? withTaskBlocks(p, currentTasks(), { intro: role === "athlete" && !isIntroSeen() }) : p)
-    setProtocolName(name)
-    setLink(l ?? null)
-    setModalVisible(true)
-    setWorkoutMinimized(false)
+    const open = () => {
+      // Athletes with no tasks who haven't seen the intro get the intro block.
+      setProtocol(opts?.tasks ? withTaskBlocks(p, currentTasks(), { intro: role === "athlete" && !isIntroSeen() }) : p)
+      setProtocolName(name)
+      setLink(l ?? null)
+      setModalVisible(true)
+      setWorkoutMinimized(false)
+    }
+    // A new feature in this workout the athlete hasn't seen: its slides
+    // first, then the workout (Federico 2026-12-08, components/FeatureIntros.tsx).
+    showFeatureIntros(role === "athlete" ? dueFeatureIntros(p) : [], { finishLabel: "Start workout", onDone: open })
   }, [currentTasks, isIntroSeen, role])
 
   const setTaskClosed = useCallback((index: number, closed: boolean) => {
@@ -344,4 +357,17 @@ export function useTaskBlockActions(): {
     setClosed: (closed) => ctx.setTaskClosed(index, closed),
     fillIntro: (task) => ctx.setIntroTask(index, task),
   }
+}
+
+// For the running Project bouldering block (docs/project-guide.md): the
+// earlier Project blocks of this workout that weren't skipped. The strategy
+// slides open only the first one (Federico 2026-12-08), and a later block
+// sees the projects as they'll be once the earlier ones are saved.
+export function useCoachBlockInfo(): { first: boolean; earlier: number[] } | null {
+  const ctx = useContext(WorkoutContext)
+  if (!ctx) return null
+  const index = ctx.workout.currentBlockIndex
+  const skipped = ctx.workout.skippedBlocks
+  const earlier = ctx.protocol.flatMap((b, i) => (i < index && !skipped.has(i) && isCoachBlock(b) ? [i] : []))
+  return { first: earlier.length === 0, earlier }
 }
