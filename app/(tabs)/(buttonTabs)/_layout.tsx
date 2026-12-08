@@ -136,6 +136,7 @@ function TabsWithPlan() {
         <Tabs.Screen name="workout-library" options={{ href: null }} />
         <Tabs.Screen name="schedule" options={{ href: null }} />
         <Tabs.Screen name="push-log" options={{ href: null }} />
+        <Tabs.Screen name="routines" options={{ href: null }} />
         </Tabs>
 
       {/* Workout modal lives at the layout level so it overlays everything */}

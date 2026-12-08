@@ -17,6 +17,7 @@ import { StatsCard } from "@/components/coach/StatsCard"
 import { useAthleteStats } from "@/hooks/useAthleteStats"
 import { TemplatesCard } from "@/components/coach/TemplatesCard"
 import { CardioCard } from "./CardioCard"
+import { RoutinesCard } from "@/components/coach/RoutinesCard"
 import { cardSheet } from "@/components/coach/styles"
 import {
   AppUser,
@@ -193,6 +194,7 @@ export function AthleteDetail({
   const statsCard = <StatsCard key={athlete.$id} columns={wide ? 3 : 2} data={stats} />
   const videos = <AthleteVideos athlete={athlete} />
   const cardioCard = <CardioCard key={`cardio-${athlete.$id}`} athlete={athlete} />
+  const routinesCard = <RoutinesCard key={`routines-${athlete.$id}`} athlete={athlete} plan={plan} sessions={sessions} />
 
   const modals = (
     <>
@@ -309,6 +311,7 @@ export function AthleteDetail({
                   {athleteCard}
                   {homeworkCard}
                   {cardioCard}
+                  {routinesCard}
                 </View>
               </View>
             ) : (
@@ -319,6 +322,7 @@ export function AthleteDetail({
                 {timelineCard}
                 {athleteCard}
                 {cardioCard}
+                {routinesCard}
                 {activityCard}
               </View>
             ))}
@@ -377,6 +381,7 @@ export function AthleteDetail({
               {homeworkCard}
               {activityCard}
               {cardioCard}
+              {routinesCard}
               {athleteCard}
             </View>
           </View>
@@ -389,6 +394,7 @@ export function AthleteDetail({
             {statsCard}
             {activityCard}
             {cardioCard}
+            {routinesCard}
             {athleteCard}
             {templatesCard}
             {videos}

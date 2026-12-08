@@ -10,7 +10,6 @@ import {
 import { font } from "@/theme/paper/tokens"
 import { pauseOn } from "@/utils/planPauses"
 import { localDateStr } from "@/utils/planRotation"
-import { usePopupTurn } from "@/utils/popupTurn"
 import {
   blocksOf, CANT_REASON_LABEL, CANT_REASONS, cantDaysOf, dayWord, dealOf, EVERY_LABEL, everyOf, inlineDay, isRunning,
   lastDays, routineState, tally, timeLabel12, versionMinutes, withCantDay, withoutCantDay,
@@ -19,10 +18,10 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { useFocusEffect } from "@react-navigation/native"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { ActivityIndicator, Alert, Modal, Pressable, StyleProp, Text, View, ViewStyle } from "react-native"
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context"
+import { ActivityIndicator, Alert, Pressable, StyleProp, Text, View, ViewStyle } from "react-native"
 import { RoutineDeal } from "./RoutineDeal"
 import { RoutineDots } from "./RoutineDots"
+import { RoutineSheet } from "./RoutineSheet"
 
 // The athlete's home routines on Home / Plan (docs/routines.md; the canvas,
 // board R3). One card per running routine: what's due, the last 12 days,
@@ -287,26 +286,6 @@ function QuietButton({ label, onPress }: { label: string; onPress: () => void })
 
 // ─── Can't today ──────────────────────────────────────────────────────────────
 
-function Sheet({ visible, onClose, children }: { visible: boolean; onClose: () => void; children: React.ReactNode }) {
-  const t = usePaper()
-  const shown = usePopupTurn(visible)
-  return (
-    <Modal visible={shown} transparent animationType="slide" onRequestClose={onClose}>
-      {/* Its own native window: its own safe-area provider, so the sheet clears the home indicator. */}
-      <SafeAreaProvider>
-        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)", justifyContent: "flex-end" }} onPress={onClose}>
-          <Pressable onPress={() => {}} style={{ backgroundColor: t.paper, borderTopLeftRadius: 26, borderTopRightRadius: 26, borderWidth: 1, borderColor: t.cardBorder }}>
-            <SafeAreaView edges={["bottom"]} style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: 8, gap: 12 }}>
-              <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: t.ringIdle, alignSelf: "center" }} />
-              {children}
-            </SafeAreaView>
-          </Pressable>
-        </Pressable>
-      </SafeAreaProvider>
-    </Modal>
-  )
-}
-
 function CantSheet({ routine, onClose, onSend }: {
   routine: RoutineRow | null
   onClose: () => void
@@ -326,7 +305,7 @@ function CantSheet({ routine, onClose, onSend }: {
   }
 
   return (
-    <Sheet visible={!!routine} onClose={onClose}>
+    <RoutineSheet visible={!!routine} onClose={onClose}>
       <CardTitle size={26}>Can&apos;t today?</CardTitle>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {CANT_REASONS.map((r) => {
@@ -349,7 +328,7 @@ function CantSheet({ routine, onClose, onSend }: {
       </View>
       <Text style={{ fontFamily: font.body, fontSize: 14, color: t.textMuted }}>Your coach sees it. It moves to tomorrow.</Text>
       <PrimaryCTA label={sending ? "Sending…" : "Tell my coach"} icon={null} disabled={!reason || sending} onPress={send} />
-    </Sheet>
+    </RoutineSheet>
   )
 }
 
@@ -368,7 +347,7 @@ function TodaySheet({ routine, state, onClose, onStart, onCant }: {
   const status = state?.today?.status
   const doneToday = status === "done" || status === "easy" || status === "gym"
   return (
-    <Sheet visible={!!routine} onClose={onClose}>
+    <RoutineSheet visible={!!routine} onClose={onClose}>
       <Mono color={t.pink}>{doneToday ? "Routine · done today" : "Routine · today"}</Mono>
       <CardTitle size={30}>{routine?.name.trim() || "Routine"}</CardTitle>
       {doneToday && <Text style={{ fontFamily: font.body, fontSize: 14, color: t.textMuted }}>Already done today. Nice.</Text>}
@@ -379,6 +358,6 @@ function TodaySheet({ routine, state, onClose, onStart, onCant }: {
         </View>
         {!doneToday && status !== "cant" && <QuietButton label="Can't today" onPress={onCant} />}
       </View>
-    </Sheet>
+    </RoutineSheet>
   )
 }
