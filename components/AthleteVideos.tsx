@@ -1,6 +1,6 @@
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { AppUser } from "@/services/BoulderGraphService"
-import { removeCachedClip } from "@/services/clipCache"
+import { prefetchClips, removeCachedClip } from "@/services/clipCache"
 import { forgetClipThumb, knownClipThumb, loadClipThumb } from "@/services/clipThumbs"
 import { VideoRow, deleteVideo, getFeedbackForAthlete, getVideosByUserId } from "@/services/videoStorage"
 import { VideoPlayerModal } from "@/components/VideoPlayerModal"
@@ -18,6 +18,11 @@ function formatDate(iso: string): string {
   const d = new Date(iso)
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short" })
 }
+
+// A coach who taps a clip right after opening the tab streams it; only after
+// this long do the newest unopened clips start downloading in the background
+// (wifi only, see prefetchClips), so the two don't compete.
+const PREFETCH_DELAY_MS = 5000
 
 // Coach view: the selected athlete's submitted clips (auto-uploaded from their
 // training). Tap to play. Silently hidden when there are no clips (or the
@@ -68,6 +73,16 @@ export function AthleteVideos({ athlete }: { athlete: AppUser }) {
     refreshFeedbackIds()
     return () => { cancelled = true }
   }, [athlete.$id, refreshFeedbackIds])
+
+  // Option E: the newest clips the coach hasn't opened get ready ahead of
+  // time, so they open instantly (services/clipCache.ts).
+  useEffect(() => {
+    if (videos.length === 0) return
+    const id = setTimeout(() => {
+      prefetchClips(videos).catch((e: any) => console.warn("[clipCache] prefetch failed:", e?.message ?? e))
+    }, PREFETCH_DELAY_MS)
+    return () => clearTimeout(id)
+  }, [videos])
 
   function handleDelete(v: VideoRow) {
     Alert.alert("Remove clip", "Remove this clip from the athlete's submissions?", [

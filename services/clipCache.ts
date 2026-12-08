@@ -206,13 +206,17 @@ interface NetworkModule {
   getNetworkStateAsync(): Promise<{ type?: string }>
 }
 
+// What background downloads do on an app build that can't tell wifi from
+// mobile data (see onWifi): false = wait for a build that can.
+const PREFETCH_WITHOUT_WIFI_CHECK = false
+
 // Background downloads only run on wifi (or a cable). Telling wifi from
-// mobile data needs the expo-network native module, which this app build
-// doesn't have yet: until a build includes it (npx expo install expo-network
-// before the next eas build), this says no and nothing downloads ahead.
+// mobile data needs the expo-network native module, which the current app
+// builds don't have: until one does (npx expo install expo-network before the
+// next eas build), PREFETCH_WITHOUT_WIFI_CHECK decides.
 async function onWifi(): Promise<boolean> {
   const network = requireOptionalNativeModule<NetworkModule>("ExpoNetwork")
-  if (!network) return false
+  if (!network) return PREFETCH_WITHOUT_WIFI_CHECK
   try {
     const { type } = await network.getNetworkStateAsync()
     return type === "WIFI" || type === "ETHERNET"
@@ -236,7 +240,7 @@ async function cachedIds(clips: CacheableClip[]): Promise<Set<string>> {
 export async function prefetchClips(clips: CacheableClip[]): Promise<void> {
   if (!clipDir() || clips.length === 0) return
   if (!(await onWifi())) {
-    if (__DEV__) console.log("[clipCache] not on wifi (or no wifi check in this build): no background downloads")
+    if (__DEV__) console.log("[clipCache] not on wifi (or no wifi check in this app build): no background downloads")
     return
   }
   const [openedIds, cached] = await Promise.all([loadOpened(), cachedIds(clips)])
