@@ -1,4 +1,5 @@
 import { PosterHeadline } from "@/components/paper"
+import { useTourTarget } from "@/components/sc/ScTour"
 import { Kicker, Link, ScFooter, ScPhoto, ScTitle, SwipeSheet, useSheetColor } from "@/components/sc/ui"
 import { usePaper } from "@/theme/paper/PaperThemeProvider"
 import { font } from "@/theme/paper/tokens"
@@ -70,6 +71,8 @@ export function SetColumns({ amountLabel, amount, loadLabel, load, onChangeLoad,
   amountLabel: string; amount: string; loadLabel?: string; load?: string; onChangeLoad?: () => void; small?: boolean
 }) {
   const t = usePaper()
+  // The first-time tour points at the load's Change (components/sc/ScTour.tsx).
+  const tourRef = useTourTarget(onChangeLoad ? "load" : "load-fixed")
   const max = small ? 80 : 96
   const amountSize = Math.min(max, Math.round((max * 5) / Math.max(5, amount.length)))
   return (
@@ -81,7 +84,7 @@ export function SetColumns({ amountLabel, amount, loadLabel, load, onChangeLoad,
       {load != null && (
         <>
           <View style={[styles.rule, { backgroundColor: t.hairline }]} />
-          <View style={styles.loadCol}>
+          <View style={styles.loadCol} ref={tourRef} collapsable={false}>
             <Kicker>{loadLabel ?? "Load"}</Kicker>
             <Text style={[styles.load, { color: t.ink }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.5}>{load}</Text>
             {!!onChangeLoad && <Link label="Change" icon="pencil" onPress={onChangeLoad} />}

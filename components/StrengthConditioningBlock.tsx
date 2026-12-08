@@ -4,6 +4,7 @@ import { LoadSheet, ScSetScreen, WeightStepper, type SetNote } from "@/component
 import { EdgeChoose, EdgeConfirm, NextCard, NextRest, ScaleSetup, WarmupSummary, type EdgeHow } from "@/components/sc/EdgeScreens"
 import { ScRestDeck, WheelCard, type DeckCard } from "@/components/sc/ScRestDeck"
 import { useTimedRest } from "@/components/sc/TimedRest"
+import { NewLookCard, ScTour, useNewLookSeen } from "@/components/sc/ScTour"
 import { ScIntro, type IntroRow } from "@/components/sc/ScIntro"
 import { Kicker, Link, OutlineButton, ScFooter, ScTitle } from "@/components/sc/ui"
 import { usePaper } from "@/theme/paper/PaperThemeProvider"
@@ -14,6 +15,7 @@ import { shared_stylesSheet } from "@/utils/BlockStyles"
 import { amountLabel, ExerciseUnit, isTimedExercise } from "@/utils/exerciseUnit"
 import { useBlockMenuItems, useBlockTimer, useHeaderBack, useHeaderLeft, useReportBlockProgress, type HeaderLeft } from "@/utils/blockTimer"
 import { scBlockFraction } from "@/utils/scFlow"
+import { deckValue, keepCardNumbers, middleOf, wheelTop, withDeckEdit } from "@/utils/scDeck"
 import { loadWeightUnit, saveWeightUnit, WeightUnit } from "@/utils/weightUnit"
 import { getSessions, getUsers, setBandCombos, setEdgeLiftMax, setHangMax, setPullupTest, type ExerciseRow as LibraryExercise, type SessionRow } from "@/services/BoulderGraphService"
 import { currentMax, EDGE_WARMUP, isEdgeLift, needsWarmup, warmupRamp, type WarmupSet } from "@/utils/edgeWarmup"
@@ -213,6 +215,10 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
   // The workout's bar moves set by set (docs/sc-block-ux.md, Phase 8).
   useReportBlockProgress(phase === "intro" ? 0 : phase === "review" ? 1 : scBlockFraction(logs.length, block.rounds, block.exercises.length))
   useEffect(() => { preloadCues() }, [])
+  // The first time on the new S&C: "New look" on the intro, then the tour
+  // on the first set screen (components/sc/ScTour.tsx).
+  const [newLookSeen, markNewLookSeen] = useNewLookSeen()
+  const [touring, setTouring] = useState(false)
   // The rest's end reads the latest logs (the round's numbers are fixed on
   // its cards while the timer runs).
   const logsRef = useRef(logs)
@@ -631,14 +637,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     }
     // A set done again (Back): the numbers set on its card stay (a new
     // hold measures again).
-    const before = logs.find((l) => l.exerciseIndex === idx && l.round === round)
-    const sameShape = before && (before.repsLeft != null) === (full.repsLeft != null)
-    if (before && sameShape && !timed && ex.type !== "7/3s") {
-      full = {
-        ...full, repsCompleted: before.repsCompleted ?? full.repsCompleted, repsLeft: before.repsLeft ?? full.repsLeft, repsRight: before.repsRight ?? full.repsRight,
-        effort: before.effort, rpe: before.rpe, rpeLeft: before.rpeLeft, rpeRight: before.rpeRight,
-      }
-    }
+    if (!timed && ex.type !== "7/3s") full = keepCardNumbers(logs.find((l) => l.exerciseIndex === idx && l.round === round), full)
     setLogs((prev) => [...prev.filter((l) => l.exerciseIndex !== idx || l.round !== round), full])
 
     // Remember the weight / level for this exercise so the next round prefills them.
@@ -762,31 +761,16 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
   // A card's number or effort, changed in the rest.
   function editLog(idx: number, round: number, patch: { value?: number; effort?: Effort | null }) {
     const ex = effectiveExercise(idx)
-    setLogs((prev) => prev.map((l) => {
-      if (l.exerciseIndex !== idx || l.round !== round) return l
-      const next = { ...l }
-      const split = l.repsLeft != null || l.repsRight != null
-      if (patch.value != null) {
-        if (l.seriesDone != null) next.seriesDone = patch.value
-        else if (split) { next.repsLeft = String(patch.value); next.repsRight = String(patch.value) }
-        else next.repsCompleted = String(patch.value)
-      }
-      if (patch.effort !== undefined) {
-        const rpe = patch.effort ? String(effortToRpe(patch.effort, ex.type !== "7/3s" ? ex.focus : undefined)) : undefined
-        next.effort = patch.effort ?? undefined
-        if (split) { next.rpeLeft = rpe; next.rpeRight = rpe } else next.rpe = rpe
-      }
-      return next
-    }))
+    const rpeOf = (e: Effort) => effortToRpe(e, ex.type !== "7/3s" ? ex.focus : undefined)
+    setLogs((prev) => prev.map((l) => (l.exerciseIndex === idx && l.round === round ? withDeckEdit(l, patch, rpeOf) : l)))
   }
 
   // A round's set as a card in the rest.
   function deckCard(l: ExerciseLog): DeckCard {
     const idx = l.exerciseIndex
     const ex = effectiveExercise(idx)
-    const n = (v?: string) => { const x = parseFloat(v ?? ""); return Number.isFinite(x) ? x : 0 }
     const split = l.repsLeft != null || l.repsRight != null
-    const value = l.seriesDone != null ? l.seriesDone : split ? Math.min(n(l.repsLeft), n(l.repsRight)) : n(l.repsCompleted)
+    const value = deckValue(l)
     let top: number
     let unit: string
     if (ex.type === "7/3s") {
@@ -796,7 +780,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
       const timed = isTimedExercise(ex)
       const t = targetFor(ex.focus, ex.reps, timed ? "seconds" : "reps")
       const high = t?.high ?? targetNumber(ex.reps)
-      top = Math.max(high * 2, high + 10, value + 5)
+      top = wheelTop(high, value)
       unit = split ? (timed ? "s each side" : "each side") : timed ? "seconds" : "reps"
     }
     const weight = l.weight ?? l.weightLeft
@@ -900,6 +884,12 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
         startLabel={prefillReady ? "Start" : "Loading…"}
         startDisabled={!prefillReady}
         onStart={() => { blockTimer.start(); setPhase("circuit") }}
+        overlay={prefillReady && newLookSeen === false && !touring ? (
+          <NewLookCard
+            onShow={() => { markNewLookSeen(); setTouring(true); blockTimer.start(); setPhase("circuit") }}
+            onSkip={markNewLookSeen}
+          />
+        ) : undefined}
       />
     )
   }
@@ -1044,6 +1034,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
             onDone={recordSet}
           />
         )}
+        {touring && <ScTour onDone={() => setTouring(false)} />}
         <ExerciseSwapPicker
           visible={pickerOpen}
           reason={pickerFor?.reason ?? "choice"}
@@ -1894,7 +1885,7 @@ function LoggedExerciseUI({
   // The set as done, with the reps on the target's middle (the rest's card
   // starts there) or the seconds the hold measured.
   function record(measured?: HoldResult, forces?: Partial<Record<Side, ScaleHoldResult>>) {
-    const mid = target ? Math.round((target.low + target.high) / 2) : timerTarget || 10
+    const mid = target ? middleOf(target.low, target.high) : timerTarget || 10
     const left = measured ? measured.left : mid
     const right = measured ? measured.right ?? measured.left : mid
     const w = usesWeight && weight > 0 ? String(weight) : undefined
