@@ -332,12 +332,59 @@ function mainBlockFor(index: number, built: BuiltPlanWorkout[], startType?: Main
       if (uses[i] < uses[pick] || (uses[i] === uses[pick] && pick === last)) pick = i
     }
     if (n === index) break
-    const used = builtMainBlock(mainType, bySlot.get(n)?.blocks)
+    const w = bySlot.get(n)
+    const used = builtMainBlock(mainType, w?.blocks)
+    // The coach changed this workout's focus: it didn't use a block of this type.
+    if (!used && w && hasBuiltMainBlock(w.blocks)) continue
     const u = used ? blocks.findIndex((b) => sameRef(b, used)) : pick
     uses[u]++
     last = u
   }
   return blocks[pick]
+}
+
+// The coach changing one workout's focus (its main type) by hand, for that
+// workout only (coach 2026-12-06): the main block of the new type is the one
+// the plan's built workouts used least (on a tie, not the one used last; at
+// the start, the first in MAIN_BLOCKS), and the S&C focus follows the type
+// as it does in the rotation. Back to the rotation's own type, its own spec.
+export function mainBlockForType(mainType: MainType, built: BuiltPlanWorkout[]): LibraryBlockRef {
+  const blocks = MAIN_BLOCKS[mainType]
+  const bySlot = new Map<number, BuiltPlanWorkout>()
+  for (const w of built) {
+    const prev = bySlot.get(w.planIndex)
+    if (!prev || w.createdAt > prev.createdAt) bySlot.set(w.planIndex, w)
+  }
+  const uses = blocks.map(() => 0)
+  let last = -1
+  let lastSlot = 0
+  for (const [slot, w] of bySlot) {
+    const used = builtMainBlock(mainType, w.blocks)
+    if (!used) continue
+    const u = blocks.findIndex((b) => sameRef(b, used))
+    uses[u]++
+    if (slot > lastSlot) { lastSlot = slot; last = u }
+  }
+  let pick = 0
+  for (let i = 1; i < blocks.length; i++) {
+    if (uses[i] < uses[pick] || (uses[i] === uses[pick] && pick === last)) pick = i
+  }
+  return blocks[pick]
+}
+
+export function specWithType(
+  rotation: WorkoutSpec,
+  mainType: MainType,
+  plan: Pick<PlanShape, "scFocuses">,
+  built: BuiltPlanWorkout[],
+): Pick<WorkoutSpec, "mainType" | "mainBlock" | "scFocus"> {
+  if (mainType === rotation.mainType) return { mainType, mainBlock: rotation.mainBlock, scFocus: rotation.scFocus }
+  return {
+    mainType,
+    // Conditioning plans have no climbing block.
+    mainBlock: rotation.mainBlock ? mainBlockForType(mainType, built) : null,
+    scFocus: rotation.scFocus ? effectiveFocus(SC_FOCUS_FOR[mainType], plan.scFocuses) : null,
+  }
 }
 
 // The warm-up of workout `index`. Constraints and 1 on 1 off alternate

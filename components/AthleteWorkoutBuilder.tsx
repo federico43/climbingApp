@@ -76,9 +76,13 @@ export function AthleteWorkoutBuilder({
   initialHomeworkIds,
   plan,
   focusLabel,
+  planPanel,
   onClose,
   onSaved,
 }: {
+  /** A new plan workout: the plan card's focus and ⇄ Swaps, shown above the
+   *  blocks. Gets the builder's setters to rebuild the parts they change. */
+  planPanel?: (edit: { setBlocks: (f: (prev: Block[]) => Block[]) => void; setName: (f: (prev: string) => string) => void }) => React.ReactNode
   /** The athlete's plan focus ("Mental"), for the eyebrow ("FEDE18 · MENTAL FOCUS"). */
   focusLabel?: string | null
   athlete?: AppUser | null
@@ -494,6 +498,7 @@ export function AthleteWorkoutBuilder({
       </View>
       {athlete && <View style={{ marginTop: 14 }}><AthleteRecentSessionsSummary athleteId={athlete.$id} wide={wide} flat={spine} /></View>}
       {!spine && warmup}
+      {planPanel?.({ setBlocks, setName })}
       <View style={s.pRule}>
         <Mono color={P.ink} size={11} style={{ flex: 1 }}>The workout</Mono>
         {blocks.length > 0 && <Mono color={P.ink} size={11}>{`${totalMin} min`}</Mono>}
@@ -654,6 +659,7 @@ export function AthleteWorkoutBuilder({
 
           {/* The constraint warm-up rotation for this athlete (3 blocks). */}
           {athlete && !plan && <SuggestedWarmupCard athleteId={athlete.$id} blocks={blocks} onApply={setBlocks} />}
+          {planPanel?.({ setBlocks, setName })}
           </>)}
 
           {/* GestureHandlerRootView wraps ONLY the card grid. Wrapping the
