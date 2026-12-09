@@ -24,13 +24,12 @@ export interface HeaderClock {
 }
 
 export function WorkoutHeader({
-  clock, left, onBack, onMenu, onMinimize, onClose, blocks, current, fraction, started, topInset, menuRef,
+  clock, left, onBack, onMenu, onMinimize, onClose, blocks, current, fraction, started, topInset,
 }: {
   clock: HeaderClock | null
   /** What the block shows on the left when no block clock runs (rounds ring, a label, a phase clock). */
   left?: HeaderLeft | null
   /** The ⋯ button's wrapper, for the S&C tour's spotlight. */
-  menuRef?: React.Ref<View>
   onBack?: () => void
   onMenu: () => void
   onMinimize?: () => void
@@ -49,9 +48,7 @@ export function WorkoutHeader({
         {clock ? <TimerPill clock={clock} /> : left ? <HeaderLeftView left={left} /> : <View style={{ flex: 1 }} />}
         <View style={{ flexDirection: "row", gap: 6 }}>
           {onBack && <HeaderButton icon="chevron-back" label="Back" onPress={onBack} />}
-          <View ref={menuRef} collapsable={false}>
-            <HeaderButton icon="ellipsis-horizontal" label="Block options" onPress={onMenu} />
-          </View>
+          <HeaderButton icon="ellipsis-horizontal" label="Block options" onPress={onMenu} />
           {onMinimize && <HeaderButton icon="chevron-down" label="Minimise workout" onPress={onMinimize} />}
           <HeaderButton icon="close" label="Exit workout" onPress={onClose} />
         </View>

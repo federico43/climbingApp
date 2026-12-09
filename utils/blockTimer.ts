@@ -158,9 +158,3 @@ export function useHeaderLeft(left: HeaderLeft | null, priority = 0) {
   }, [register, id, sig, priority])
   useEffect(() => () => register(id, null, priority), [register, id, priority])
 }
-
-// Where the header's ⋯ button is on screen, for the first-time tour's
-// spotlight (components/sc/ScTour.tsx). Null when it can't be measured.
-export type Rect = { x: number; y: number; width: number; height: number }
-export const HeaderMenuAnchorContext = createContext<() => Promise<Rect | null>>(async () => null)
-export const useHeaderMenuAnchor = () => useContext(HeaderMenuAnchorContext)

@@ -348,9 +348,7 @@ reads, no red / yellow (mint for actions).
 - **Tests** in the same style: pull-up test, band test (wheel per try,
   150 s rest), Edge Lifts max test (+2 kg / +5 lb after a held try, save
   wheel, 180 s rest; scale: best so far line), Max Hangs test.
-- **First time** (`ScTour`): a "New look" card on the intro (Show me /
-  Skip), then spotlights on the real set screen: ⋯ = Change exercise, the
-  load's Change. Once per phone (`sc.newLookSeen`).
+- **First time:** the "New look" card + spotlights were built and then taken out (Federico, 2026-12-08: bugs, he checks them later).
 - Not changed: the block-done review slides and the Change exercise list.
 
 ## 4. Open questions
@@ -371,7 +369,7 @@ reads, no red / yellow (mint for actions).
 | File | Change |
 | --- | --- |
 | `components/StrengthConditioningBlock.tsx` | Phases 1–9 |
-| `components/sc/` | Phase 9: `ScIntro`, `ScSet` (set screen, details and load sheets), `ScRestDeck`, `HoldColumns`, `EdgeScreens`, `TimedRest`, `ScTour`, `ui` (bar, wheel, sheet) |
+| `components/sc/` | Phase 9: `ScIntro`, `ScSet` (set screen, details and load sheets), `ScRestDeck`, `HoldColumns`, `EdgeScreens`, `TimedRest`, `ui` (bar, wheel, sheet) |
 | `utils/scDeck.ts`, `utils/scFlow.ts`, `services/scCues.ts` | Phase 9: rest-card values; progress and hold steps; sounds and taps |
 | `components/ZoomableImage.tsx` | New, Phase 1 |
 | `utils/weightUnit.ts` | New, Phase 1 — saved kg / lb |

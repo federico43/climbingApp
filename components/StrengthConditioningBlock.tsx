@@ -4,7 +4,6 @@ import { LoadSheet, ScSetScreen, WeightStepper, type SetNote } from "@/component
 import { EdgeChoose, EdgeConfirm, NextCard, NextRest, ScaleSetup, WarmupSummary, type EdgeHow } from "@/components/sc/EdgeScreens"
 import { ScRestDeck, WheelCard, type DeckCard } from "@/components/sc/ScRestDeck"
 import { useTimedRest } from "@/components/sc/TimedRest"
-import { NewLookCard, ScTour, useNewLookSeen } from "@/components/sc/ScTour"
 import { ScIntro, type IntroRow } from "@/components/sc/ScIntro"
 import { Kicker, Link, OutlineButton, ScFooter, ScTitle } from "@/components/sc/ui"
 import { usePaper } from "@/theme/paper/PaperThemeProvider"
@@ -215,10 +214,6 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
   // The workout's bar moves set by set (docs/sc-block-ux.md, Phase 8).
   useReportBlockProgress(phase === "intro" ? 0 : phase === "review" ? 1 : scBlockFraction(logs.length, block.rounds, block.exercises.length))
   useEffect(() => { preloadCues() }, [])
-  // The first time on the new S&C: "New look" on the intro, then the tour
-  // on the first set screen (components/sc/ScTour.tsx).
-  const [newLookSeen, markNewLookSeen] = useNewLookSeen()
-  const [touring, setTouring] = useState(false)
   // The rest's end reads the latest logs (the round's numbers are fixed on
   // its cards while the timer runs).
   const logsRef = useRef(logs)
@@ -884,12 +879,6 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
         startLabel={prefillReady ? "Start" : "Loading…"}
         startDisabled={!prefillReady}
         onStart={() => { blockTimer.start(); setPhase("circuit") }}
-        overlay={prefillReady && newLookSeen === false && !touring ? (
-          <NewLookCard
-            onShow={() => { markNewLookSeen(); setTouring(true); blockTimer.start(); setPhase("circuit") }}
-            onSkip={markNewLookSeen}
-          />
-        ) : undefined}
       />
     )
   }
@@ -1034,7 +1023,6 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
             onDone={recordSet}
           />
         )}
-        {touring && <ScTour onDone={() => setTouring(false)} />}
         <ExerciseSwapPicker
           visible={pickerOpen}
           reason={pickerFor?.reason ?? "choice"}

@@ -10,8 +10,8 @@ import { useWorkout } from "@/hooks/WorkoutHook"
 import { useSessionSyncState } from "@/services/sessionSyncQueue"
 import { BlockRenderer } from "@/utils/blockRenderer"
 import {
-  BlockMenuContext, BlockProgressContext, BlockTimerContext, HeaderBackContext, HeaderLeftContext, HeaderMenuAnchorContext, RestPauseContext,
-  headerLeftSignature, type BlockMenuItem, type BlockStart, type BlockTimerApi, type HeaderBack, type HeaderLeft, type Rect,
+  BlockMenuContext, BlockProgressContext, BlockTimerContext, HeaderBackContext, HeaderLeftContext, RestPauseContext,
+  headerLeftSignature, type BlockMenuItem, type BlockStart, type BlockTimerApi, type HeaderBack, type HeaderLeft,
 } from "@/utils/blockTimer"
 import { LastBlockContext } from "@/utils/blockNav"
 import { WorkoutHeader } from "@/components/WorkoutHeader"
@@ -232,13 +232,6 @@ export function WorkOutState({
     setHeaderLeft((prev) => (prev.sig === sig && prev.left?.kind === next?.kind && (next?.kind !== "clock") ? prev : { sig, left: next }))
   }, [])
 
-  // The ⋯ button's place on screen (the S&C tour's spotlight).
-  const menuAnchorRef = useRef<View>(null)
-  const measureMenu = useCallback(() => new Promise<Rect | null>((resolve) => {
-    const node = menuAnchorRef.current
-    if (!node) return resolve(null)
-    node.measureInWindow((x, y, width, height) => resolve(width > 0 ? { x, y, width, height } : null))
-  }), [])
 
   // Total time spans the real workout — workoutStartTime lives in the hook, so
   // it's the original start even after a resume (not the resume moment).
@@ -529,7 +522,6 @@ export function WorkOutState({
       <WorkoutHeader
         topInset={insets.top}
         left={headerLeft.left}
-        menuRef={menuAnchorRef}
         clock={running && running.total > 0
           ? { total: running.total, startedAt: running.at, paused: clockPaused, now: clockNow, toggle: clockToggle }
           : null}
@@ -575,7 +567,6 @@ export function WorkOutState({
           <BlockProgressContext.Provider value={setInBlock}>
           <HeaderBackContext.Provider value={setBack}>
           <HeaderLeftContext.Provider value={registerLeft}>
-          <HeaderMenuAnchorContext.Provider value={measureMenu}>
           <BlockMenuContext.Provider value={setMenuItems}>
           <LastBlockContext.Provider value={isLastBlock}>
             <BlockRenderer
@@ -596,7 +587,6 @@ export function WorkOutState({
             />
           </LastBlockContext.Provider>
           </BlockMenuContext.Provider>
-          </HeaderMenuAnchorContext.Provider>
           </HeaderLeftContext.Provider>
           </HeaderBackContext.Provider>
           </BlockProgressContext.Provider>
