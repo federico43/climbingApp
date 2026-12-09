@@ -343,21 +343,23 @@ const library: any[] = [
 ]
 const types = (w: any) => w.blocks.map((b: any) => b.type)
 
-// workout 1 is a test day: normal warm-up, the Density test and the Benchmark (new sequence) come back as homework
+// workout 1 is a test day: normal warm-up, then the Benchmark (new sequence) in the workout before the
+// main block (Federico 2026-12-07); the Density test comes back as homework
 let w = buildPlanWorkout(plan, spec(1), library, exercises, [], null)
 assert.deepEqual(w.warnings, [])
 assert.deepEqual(types(w), [
   "strength_conditioning", "strength_conditioning", "strength_conditioning",
-  "constraint_warmup", "constraint_warmup", "constraint_warmup", "project_bouldering", "project_bouldering",
+  "constraint_warmup", "constraint_warmup", "constraint_warmup", "sequence", "project_bouldering", "project_bouldering",
 ])
-assert.deepEqual(w.homework.map((b: any) => b.blockName), ["Density test", "Benchmark"])
+assert.deepEqual(w.homework.map((b: any) => b.blockName), ["Density test"])
 assert.equal((w.homework[0] as any).libraryBlockId, "dt")
-const bench = w.homework[1] as any
+const bench = w.blocks[6] as any
+assert.equal(bench.blockName, "Benchmark")
 assert.equal(bench.type, "sequence")
 assert.equal(bench.routeId, "")
 assert.equal(bench.lockRoute, false)
-assert.equal((w.blocks[6] as any).libraryBlockId, "pb")
-assert.equal((w.blocks[7] as any).libraryBlockId, "pb")                         // main block twice
+assert.equal((w.blocks[7] as any).libraryBlockId, "pb")
+assert.equal((w.blocks[8] as any).libraryBlockId, "pb")                         // main block twice
 
 // workout 3, no flash level: S&C → 3 constraints on orange → main
 w = buildPlanWorkout(plan, spec(3), library, exercises, [], null)
@@ -369,12 +371,14 @@ const warm = w.blocks.filter((b: any) => b.type === "constraint_warmup") as any[
 assert.deepEqual(warm.map((b) => b.libraryBlockId).sort(), ["fm", "of", "sf"])    // technique focus
 assert.ok(warm.every((b) => b.level === "orange"))
 
-// first workout of week 6 (here workout 11, a constraints day): warm-up kept, test as homework
+// first workout of week 6 (here workout 11, a constraints day): warm-up kept, Benchmark before the main
+// block, the Density test as homework
 w = buildPlanWorkout(plan, spec(11, "2026-11-10", [{ planIndex: 10, createdAt: "2026-11-04T10:00:00Z" }]), library, exercises, [], "green")
-assert.deepEqual(types(w).slice(3), ["constraint_warmup", "constraint_warmup", "constraint_warmup", "sequence", "sequence"])
-assert.deepEqual(w.homework.map((b: any) => b.type), ["exploration_session", "sequence"])
+assert.deepEqual(types(w).slice(3), ["constraint_warmup", "constraint_warmup", "constraint_warmup", "sequence", "sequence", "sequence"])
+assert.equal((w.blocks[6] as any).blockName, "Benchmark")
+assert.deepEqual(w.homework.map((b: any) => b.type), ["exploration_session"])
 // no Benchmark logged in this plan yet → a new pick, with a warning
-assert.equal((w.homework[1] as any).lockRoute, false)
+assert.equal((w.blocks[6] as any).lockRoute, false)
 assert.ok(w.warnings.some((x) => x.includes("No Benchmark logged")))
 // the first Benchmark logged in the plan → the last-week one repeats it, locked
 const benchSession = (createdAt: string, routeId: string) => ({
@@ -384,9 +388,18 @@ const benchSession = (createdAt: string, routeId: string) => ({
 })
 const withFirst = [benchSession("2026-10-06T15:00:00Z", "r1"), benchSession("2026-09-20T15:00:00Z", "old")] as any
 w = buildPlanWorkout(plan, spec(11, "2026-11-10", [{ planIndex: 10, createdAt: "2026-11-04T10:00:00Z" }]), library, exercises, withFirst, "green")
-assert.equal((w.homework[1] as any).routeId, "r1")                              // not the one from before the plan
-assert.equal((w.homework[1] as any).lockRoute, true)
+assert.equal((w.blocks[6] as any).routeId, "r1")                                // not the one from before the plan
+assert.equal((w.blocks[6] as any).lockRoute, true)
 assert.ok(!w.warnings.some((x) => x.includes("Benchmark")))
+// a first Benchmark done inside the workout (since 2026-12-07) is found the same way
+const inWorkout = [{
+  $id: "", $createdAt: "2026-10-06T15:00:00Z", userId: "a",
+  protocol: JSON.stringify([{ type: "constraint_warmup", blockName: "Silent Feet" }, { type: "sequence", blockName: "Benchmark" }, { type: "project_bouldering", blockName: "Project Bouldering" }]),
+  attempts: JSON.stringify([{ blockIndex: 0, success: true }, { blockIndex: 1, routeId: "r2", success: true }]),
+}] as any
+w = buildPlanWorkout(plan, spec(11, "2026-11-10", [{ planIndex: 10, createdAt: "2026-11-04T10:00:00Z" }]), library, exercises, inWorkout, "green")
+assert.equal((w.blocks[6] as any).routeId, "r2")
+assert.equal((w.blocks[6] as any).lockRoute, true)
 
 // workout 2: 1 on 1 off as a warm-up (warm-up kind and rounds, no PE tag)
 w = buildPlanWorkout(plan, spec(2), library, exercises, [], "green")

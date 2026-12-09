@@ -3,7 +3,8 @@ import type { BlockRow, ExerciseRow, SessionRow } from "@/services/BoulderGraphS
 import { suggestWarmup, warmupCandidates, warmupPillarFor, warmupUsage, type WarmupPick } from "@/utils/progression/constraintWarmup"
 import { INTERVALS_RULES } from "@/utils/progression/profiles"
 import { EXPLORATION_BREATHING_MIN, EXPLORATION_DEFAULT_DESCRIPTION, EXPLORATION_PART_MIN, EXPLORATION_WARMUP_MIN, explorationStartColour } from "@/utils/routeExploration"
-import { EXPLORATION_BLOCK, MAIN_BLOCK_COPIES, MAIN_COMPANION_BLOCK, mainBlockRun, TEST_BLOCK, WARMUP_INTERVALS_BLOCK, type LibraryBlockRef, type PlanShape, type WorkoutSpec } from "@/utils/planRotation"
+import { EXPLORATION_BLOCK, MAIN_BLOCK_COPIES, MAIN_COMPANION_BLOCK, mainBlockRun, planTechniqueModule, TEST_BLOCK, WARMUP_INTERVALS_BLOCK, type LibraryBlockRef, type PlanShape, type WorkoutSpec } from "@/utils/planRotation"
+import { moduleBlockName, type TechniqueModule } from "@/utils/techniqueModules"
 import { buildScBlocks, type ScBlockDraft } from "@/utils/scPlanBuilder"
 import { benchmarkBlockDraft, benchmarkComparison } from "@/utils/benchmark"
 import type { SavedPullupTest } from "@/utils/pullupAssessment"
@@ -15,11 +16,13 @@ import type { SavedPullupTest } from "@/utils/pullupAssessment"
 // or, on a Fear management route exploration day:
 //   route exploration → S&C → main block × 2
 // or, on a conditioning plan (no climbing): S&C only.
-// On a test day (first workout, and the first one of the last week) the
-// tests come back separately in `homework` — the athlete does them on a day
-// of their own (coach 2026-10-07): the Density test, then the Benchmark
-// sequence (coach 2026-11-11, utils/benchmark.ts) — picked on workout 1,
-// the same one again on the last-week test day.
+// On a test day (first workout, and the first one of the last week):
+// - the Benchmark sequence (coach 2026-11-11, utils/benchmark.ts) goes in
+//   the workout, after the warm-up and before the main block, while they're
+//   fresh (Federico 2026-12-07: not as homework any more) — picked on
+//   workout 1, the same one again on the last-week test day;
+// - the Density test comes back separately in `homework` — the athlete does
+//   it on a day of their own (coach 2026-10-07).
 // Blocks come back without local ids — the caller adds them
 // (injectLocalIds) before opening the workout builder. Anything that can't
 // be built (a library block or exercise missing) is left out and reported
@@ -75,6 +78,19 @@ export function explorationDraft(library: BlockRow[], flash: string | null | und
   } as PlanBlockDraft
 }
 
+// The technique module block: just the module. The athlete's level and
+// colour are read when it starts (docs/technique-modules.md).
+export function techniqueModuleDraft(module: TechniqueModule): PlanBlockDraft {
+  return {
+    type: "technique_module",
+    blockName: moduleBlockName(module),
+    description: module.goal,
+    moduleId: module.id,
+    timeLimit: module.sessionMinutes,
+    adaptation: "technique",
+  }
+}
+
 function warmupDrafts(plan: PlanShape, spec: WorkoutSpec, library: BlockRow[], sessions: SessionRow[], flash: string | null | undefined, warnings: string[]): PlanBlockDraft[] {
   if (spec.warmup === "one_on_one_off") {
     const row = findLibraryBlock(WARMUP_INTERVALS_BLOCK, library)
@@ -88,6 +104,11 @@ function warmupDrafts(plan: PlanShape, spec: WorkoutSpec, library: BlockRow[], s
     return [{ ...base, kind: "warmup", series: INTERVALS_RULES.warmupSeries }]
   }
   if (spec.warmup === "none") return []
+  if (spec.warmup === "module") {
+    const module = planTechniqueModule(plan)
+    if (module) return [techniqueModuleDraft(module)]
+    warnings.push("This plan has no technique module any more — 3 constraints instead.")
+  }
   const pillar = plan.focus ? warmupPillarFor(plan.focus) : null
   const candidates = warmupCandidates(library)
   const picks = pillar ? suggestWarmup(candidates, pillar, warmupUsage(sessions, candidates), flash) : null
@@ -156,13 +177,13 @@ export function buildPlanWorkout(
 
   const homework: PlanBlockDraft[] = []
   if (!spec.mainBlock) return { blocks, homework, warnings } // conditioning: S&C only
+  if (spec.withTest) libraryBlock(TEST_BLOCK, 1, homework)
+  if (spec.warmup !== "exploration") blocks.push(...warmupDrafts(plan, spec, library, sessions, flash, warnings))
   if (spec.withTest) {
-    libraryBlock(TEST_BLOCK, 1, homework)
     const first = spec.index === 1 ? null : benchmarkComparison(sessions, plan.windowStart)
     if (spec.index !== 1 && !first) warnings.push("No Benchmark logged yet in this plan — the athlete will pick a new sequence, so there's nothing to compare it with.")
-    homework.push(benchmarkBlockDraft(first?.routeId ?? null) as PlanBlockDraft)
+    blocks.push(benchmarkBlockDraft(first?.routeId ?? null) as PlanBlockDraft)
   }
-  if (spec.warmup !== "exploration") blocks.push(...warmupDrafts(plan, spec, library, sessions, flash, warnings))
   const run = mainBlockRun(spec.mainBlock)
   libraryBlock(spec.mainBlock, run.copies, blocks, run.timeLimit)
   const companion = MAIN_COMPANION_BLOCK[spec.mainType]

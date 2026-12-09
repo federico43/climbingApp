@@ -28,6 +28,8 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context"
 import { isSprayBlock } from "@/utils/sprayBlocks"
 import { reviewLogLine, type ScReviewLog } from "@/utils/scReview"
 import { withoutRedoneRounds } from "@/utils/scRedo"
+import { FOOTWORK, getTechniqueModule } from "@/utils/techniqueModules"
+import { moduleSessionSummary } from "@/utils/techniqueSession"
 
 const WALL_IMAGE = require("@/assets/images/spraywall.jpg")
 
@@ -141,9 +143,9 @@ interface Props {
 // Grade / attempts / sent / fall-reason counts, then each attempt with its
 // reasons and clip (docs/project-bouldering-v2.md §9). v1 project blocks
 // (no pbv marker) keep the generic send/fall list.
-function ProjectBlockView({ attempts, canGiveFeedback }: { attempts: any[]; canGiveFeedback?: boolean }) {
-  const C = useC()
-  const styles = useSheet(stylesSheet)
+// Opens a clip filmed in the workout by its `videos` row id (coach: with
+// feedback recording). `player` is the full-screen player to render.
+function useClipPlayer(fallbackTitle: string, canGiveFeedback?: boolean) {
   const [video, setVideo] = useState<VideoRow | null>(null)
   const [loadingId, setLoadingId] = useState<string | null>(null)
 
@@ -154,6 +156,25 @@ function ProjectBlockView({ attempts, canGiveFeedback }: { attempts: any[]; canG
     if (row) setVideo(row)
     else Alert.alert("Clip not available", "This clip hasn't finished uploading, or it was deleted.")
   }
+
+  const player = video && (
+    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setVideo(null)} statusBarTranslucent>
+      <VideoPlayerModal
+        uri={video.url}
+        title={video.projectName || fallbackTitle}
+        onClose={() => setVideo(null)}
+        video={video}
+        canGiveFeedback={canGiveFeedback}
+      />
+    </Modal>
+  )
+  return { openClip, loadingId, player }
+}
+
+function ProjectBlockView({ attempts, canGiveFeedback }: { attempts: any[]; canGiveFeedback?: boolean }) {
+  const C = useC()
+  const styles = useSheet(stylesSheet)
+  const { openClip, loadingId, player } = useClipPlayer("Project bouldering", canGiveFeedback)
 
   return (
     <View style={{ gap: 10, marginTop: 8 }}>
@@ -176,17 +197,7 @@ function ProjectBlockView({ attempts, canGiveFeedback }: { attempts: any[]; canG
           </View>
         ))}
       </View>
-      {video && (
-        <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setVideo(null)} statusBarTranslucent>
-          <VideoPlayerModal
-            uri={video.url}
-            title={video.projectName || "Project bouldering"}
-            onClose={() => setVideo(null)}
-            video={video}
-            canGiveFeedback={canGiveFeedback}
-          />
-        </Modal>
-      )}
+      {player}
     </View>
   )
 }
@@ -534,6 +545,52 @@ function FreeSessionBlockView({ block, attempts }: { block: any; attempts: any[]
           <Text style={styles.attemptNotes}>{a.notes}</Text>
         </View>
       ))}
+    </View>
+  )
+}
+
+// ─── Technique module view ────────────────────────────────────────────────────
+
+// A technique module session (utils/techniqueSession.ts): the level, colour
+// and kind of session, each route's breaks and feel, the answer to its
+// question and what it led to (e.g. "Level 2 ready").
+// The route filmed with the rule opens here: the coach watches it to decide
+// the level up (Federico 2026-12-07).
+function TechniqueModuleBlockView({ block, attempts, canGiveFeedback }: { block: any; attempts: any[]; canGiveFeedback?: boolean }) {
+  const C = useC()
+  const styles = useSheet(stylesSheet)
+  const module = getTechniqueModule(block?.moduleId) ?? FOOTWORK
+  const { openClip, loadingId, player } = useClipPlayer(`${module.name} module`, canGiveFeedback)
+  const sum = moduleSessionSummary(module, attempts)
+  if (!sum) return <Text style={styles.blockStats}>Nothing logged</Text>
+  return (
+    <View style={{ gap: 6, marginTop: 8 }}>
+      <Text style={styles.blockStats}>{sum.head}</Text>
+      {sum.routes.length > 0 && (
+        <View style={styles.attemptList}>
+          {sum.routes.map((r, i) => (
+            <View key={i} style={[styles.attemptRow, i === sum.routes.length - 1 && { borderBottomWidth: 0 }]}>
+              <View style={[styles.attemptBody, { flexDirection: "row", alignItems: "center", gap: 8 }]}>
+                <Text style={[styles.attemptLabel, { flex: 1 }]}>{r.text}</Text>
+                {!!r.clip && (
+                  <Pressable
+                    onPress={() => openClip(r.clip!)}
+                    hitSlop={8}
+                    disabled={loadingId === r.clip}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Play route ${i + 1} video`}
+                  >
+                    <Ionicons name={loadingId === r.clip ? "hourglass-outline" : "play-circle"} size={22} color={C.green} />
+                  </Pressable>
+                )}
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
+      {!!sum.answer && <Text style={styles.attemptLabel}>{sum.answer}</Text>}
+      {!!sum.result && <Text style={styles.blockStats}>{sum.result}</Text>}
+      {player}
     </View>
   )
 }
@@ -990,6 +1047,8 @@ export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdat
                           <FreeSessionBlockView block={block.block} attempts={blockAttempts} />
                         ) : block.blockType === "route_exploration" ? (
                           <ExplorationBlockView attempts={blockAttempts} />
+                        ) : block.blockType === "technique_module" ? (
+                          <TechniqueModuleBlockView block={block.block} attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
                         ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => isCoachEvent(a.pe)) ? (
                           <CoachBlockView attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
                         ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => a.pbv === PROJECT_V2) ? (
@@ -1090,7 +1149,12 @@ export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdat
                           <Text style={styles.durationUnit}>min</Text>
                         </View>
 
-                        {eb.blockType !== "constraint_warmup" && (
+                        {/* A technique module's taps keep their own shape (and feed the
+                            athlete's level), so they're shown, not edited. */}
+                        {eb.blockType === "technique_module" && (
+                          <TechniqueModuleBlockView block={eb.block} attempts={blockAttempts} />
+                        )}
+                        {eb.blockType !== "constraint_warmup" && eb.blockType !== "technique_module" && (
                           <>
                             {eb.blockType !== "free_session" && (
                               <Text style={styles.blockStats}>

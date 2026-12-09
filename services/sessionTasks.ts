@@ -7,6 +7,7 @@
 
 import { tablesDB } from "@/components/AppWrite"
 import { DATABASE_ID, USERS_TABLE } from "@/services/BoulderGraphService"
+import { getOwnUserRow } from "@/services/ownUserRow"
 import { EMPTY_TASKS, newerList, parseSessionTasks, rebaseTasks, serializeSessionTasks, type SessionTaskList } from "@/utils/sessionTasks"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 
@@ -47,7 +48,8 @@ function queue<T>(job: () => Promise<T>): Promise<T> {
   return run
 }
 
-// The list on a user's row; null when it can't be read (no connection).
+// The list on a user's row, read fresh (a save rebases on it); null when it
+// can't be read (no connection).
 async function readServer(userId: string): Promise<SessionTaskList | null> {
   try {
     const row: any = await tablesDB.getRow({ databaseId: DATABASE_ID, tableId: USERS_TABLE, rowId: userId })
@@ -63,12 +65,13 @@ export function saveLocalSessionTasks(userId: string, list: SessionTaskList): Pr
 
 type Change = (l: SessionTaskList) => SessionTaskList
 
-// The phone copy and the server's (one row read), the newer one winning.
+// The phone copy and the server's (one row read, shared with technique
+// progress — services/ownUserRow.ts), the newer one winning.
 export async function loadSessionTasks(userId: string): Promise<SessionTaskList> {
   const local = await loadLocalSessionTasks(userId)
   let server: SessionTaskList = EMPTY_TASKS
   try {
-    const row: any = await tablesDB.getRow({ databaseId: DATABASE_ID, tableId: USERS_TABLE, rowId: userId })
+    const row: any = await getOwnUserRow(userId)
     server = parseSessionTasks(row?.nextTasks)
   } catch {
     return local

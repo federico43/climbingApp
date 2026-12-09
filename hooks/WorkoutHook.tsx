@@ -2,6 +2,7 @@ import { useRestNotification } from "@/hooks/useRestNotification"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { ScReviewLog } from "@/utils/scReview"
 import type { CoachEvent } from "@/utils/projectCoach"
+import type { ModuleAttemptData } from "@/utils/techniqueSession"
 import { withoutRedoneRounds } from "@/utils/scRedo"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -57,6 +58,9 @@ export interface Attempt {
   // S&C end-of-block review (utils/scReview.ts): one per exercise — how it
   // compared to last time and, when it didn't improve, the athlete's answers.
   scReview?: ScReviewLog
+  // Technique module (utils/techniqueSession.ts): a route's two taps, the
+  // session's result, or the answer to its question.
+  technique?: ModuleAttemptData
 }
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
@@ -285,7 +289,7 @@ export function useWorkout(protocolInput: Block[]) {
   }, [currentBlockIndex])
 
   const logAttempt = useCallback(
-    ({ success, video, notes, level, scData, highPoint, projectId, rpe, routeId, variation, fallReasons, videoId, reviewClip, reviewPrompted, pbv, pe, part, wall, tries, scReview }: Omit<Attempt, "blockIndex" | "type" | "timestamp">) => {
+    ({ success, video, notes, level, scData, highPoint, projectId, rpe, routeId, variation, fallReasons, videoId, reviewClip, reviewPrompted, pbv, pe, part, wall, tries, scReview, technique }: Omit<Attempt, "blockIndex" | "type" | "timestamp">) => {
       if (status !== "running" || !currentBlock) return
 
       const newAttempt: Attempt = {
@@ -310,6 +314,7 @@ export function useWorkout(protocolInput: Block[]) {
         ...(wall ? { wall } : {}),
         ...(tries != null ? { tries } : {}),
         ...(scReview ? { scReview } : {}),
+        ...(technique ? { technique } : {}),
         blockIndex: currentBlockIndex,
         type: currentBlock.type,
         timestamp: Date.now(),
