@@ -10,8 +10,8 @@ import { useWorkout } from "@/hooks/WorkoutHook"
 import { useSessionSyncState } from "@/services/sessionSyncQueue"
 import { BlockRenderer } from "@/utils/blockRenderer"
 import {
-  BlockMenuContext, BlockProgressContext, BlockTimerContext, HeaderBackContext, RestPauseContext,
-  type BlockMenuItem, type BlockStart, type BlockTimerApi, type HeaderBack,
+  BlockMenuContext, BlockProgressContext, BlockTimerContext, HeaderBackContext, HeaderLeftContext, RestPauseContext,
+  headerLeftSignature, type BlockMenuItem, type BlockStart, type BlockTimerApi, type HeaderBack, type HeaderLeft,
 } from "@/utils/blockTimer"
 import { LastBlockContext } from "@/utils/blockNav"
 import { WorkoutHeader } from "@/components/WorkoutHeader"
@@ -214,6 +214,24 @@ export function WorkOutState({
   }, [])
   // How far through the block the athlete is, when the block says (S&C).
   const [inBlock, setInBlock] = useState<number | null>(null)
+
+  // The header's left when no block clock runs (useHeaderLeft): the
+  // highest-priority registration wins; the header only re-renders when
+  // what it shows changes.
+  const leftsRef = useRef(new Map<string, { left: HeaderLeft; priority: number; order: number }>())
+  const leftOrder = useRef(0)
+  const [headerLeft, setHeaderLeft] = useState<{ sig: string; left: HeaderLeft | null }>({ sig: "", left: null })
+  const registerLeft = useCallback((id: string, left: HeaderLeft | null, priority: number) => {
+    const map = leftsRef.current
+    if (left) map.set(id, { left, priority, order: map.get(id)?.order ?? ++leftOrder.current })
+    else map.delete(id)
+    let best: { left: HeaderLeft; priority: number; order: number } | null = null
+    for (const e of map.values()) if (!best || e.priority > best.priority || (e.priority === best.priority && e.order > best.order)) best = e
+    const next = best?.left ?? null
+    const sig = headerLeftSignature(next)
+    setHeaderLeft((prev) => (prev.sig === sig && prev.left?.kind === next?.kind && (next?.kind !== "clock") ? prev : { sig, left: next }))
+  }, [])
+
 
   // Total time spans the real workout — workoutStartTime lives in the hook, so
   // it's the original start even after a resume (not the resume moment).
@@ -503,6 +521,7 @@ export function WorkOutState({
     <SafeAreaView style={styles.container} edges={["bottom"]}>
       <WorkoutHeader
         topInset={insets.top}
+        left={headerLeft.left}
         clock={running && running.total > 0
           ? { total: running.total, startedAt: running.at, paused: clockPaused, now: clockNow, toggle: clockToggle }
           : null}
@@ -547,6 +566,7 @@ export function WorkOutState({
           <RestPauseContext.Provider value={restPause}>
           <BlockProgressContext.Provider value={setInBlock}>
           <HeaderBackContext.Provider value={setBack}>
+          <HeaderLeftContext.Provider value={registerLeft}>
           <BlockMenuContext.Provider value={setMenuItems}>
           <LastBlockContext.Provider value={isLastBlock}>
             <BlockRenderer
@@ -567,6 +587,7 @@ export function WorkOutState({
             />
           </LastBlockContext.Provider>
           </BlockMenuContext.Provider>
+          </HeaderLeftContext.Provider>
           </HeaderBackContext.Provider>
           </BlockProgressContext.Provider>
           </RestPauseContext.Provider>

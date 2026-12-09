@@ -299,6 +299,58 @@ and a hold typed as "30s" on a reps exercise got no timer. Now:
   the target when the timer wasn't used.
 - Block editor: mobility exercises get **Done as: Reps | Hold (timer)**.
 
+### Phase 8 — Active workout redesign (2026-12-07) → replaced by Phase 9
+
+Federico tested the first build (one strip, Brief, Set & log with rep
+chips, dial holds, rest ±15 s) on 2026-12-08 and did not like it. New
+process: design step by step on the canvas
+(https://claude.ai/artifact/5U68wvuR32YQnFG2mWtS2S), then build. Kept from
+it: the sounds and taps (`services/scCues.ts`: last 3 s = tick + light tap,
+hold start / rest end = go + strong tap, hold end = stop + success, logged =
+light tap) and the hold steps (`utils/scFlow.ts holdSteps`).
+
+### Phase 9 — Rebuilt from the canvas (2026-12-08, draft PR #141)
+
+Simplicity is the main rule: one word per bottom bar, no small print nobody
+reads, no red / yellow (mint for actions).
+
+- **Header** (the #142 workout header): the left shows a rounds ring
+  (3 rounds × 3 exercises) with "Round 1/3 · Exercise 2/3"
+  (`useHeaderLeft` in utils/blockTimer.ts), the label on the intro, and
+  the rest time as the timer pill (tap to pause). Back steps back inside
+  the block (rest → the round's last set → previous exercise / round →
+  intro). ⋯ has "Change exercise".
+- **Intro** (`ScIntro`): green melt, poster title, one white photo card per
+  exercise (name, amount + unit), the coach's note, Start.
+- **Set screen** (`ScSet`): photo with ⓘ (details sheet: photo, chips,
+  coach notes; swipe down closes), paper card with the name and two columns
+  REPS | LOAD (+ Change → load sheet: weight −/+ and kg / lb, level, band
+  or setting). One line notes (easier round + Undo, swap + Undo, no max).
+  Bar: Done (reps) or Start (timed).
+- **Logging moved to the rest:** Done logs right away with the target's
+  middle (8–12 → 10) or the seconds held; the rest's cards change it
+  (`utils/scDeck.ts`, re-logged per round; scRedo keeps the last).
+  Next-round drops and raises are worked out when the rest ends.
+- **Rest** (`ScRestDeck`): "How did round 1 go?", one card per exercise
+  (photo that fills the free height, name and load, number wheel, optional
+  Easy / Solid / Max), swiped, neighbours peeking. Bar: Skip rest / Next
+  round / Done. Mobility and max tests don't get a card; 7/3s do (series).
+- **Holds** (`HoldColumns`): LEFT | RIGHT columns. The active side is ink
+  filling green with huge seconds; the other is faded ("next 20" /
+  "10 held"). Pause + Start now (get ready) / End early. Mobility the same,
+  7/3s one column with a series strip.
+- **Edge Lifts** (`EdgeScreens`): round 1 asks Weights or Scale (when the
+  scale is offered), the scale setup (3 steps, Scale found + Zero), the
+  confirm ("Last time you did 48 kg", Use 48 kg / Change it), the warm-up
+  as rising stairs, warm-up holds with a strip of the 4 holds on top, the
+  warm-up rest with the next hold's card (`TimedRest`). On the scale the
+  columns show the live kg against a target line.
+- **Tests** in the same style: pull-up test, band test (wheel per try,
+  150 s rest), Edge Lifts max test (+2 kg / +5 lb after a held try, save
+  wheel, 180 s rest; scale: best so far line), Max Hangs test.
+- **First time:** the "New look" card + spotlights were built and then taken out (Federico, 2026-12-08: bugs, he checks them later).
+- Not changed: the block-done review slides and the Change exercise list.
+
 ## 4. Open questions
 
 - **Q1** ✅ Effort = Easy / Solid / Max, mapped to RPE in the focus band.
@@ -316,7 +368,9 @@ and a hold typed as "30s" on a reps exercise got no timer. Now:
 
 | File | Change |
 | --- | --- |
-| `components/StrengthConditioningBlock.tsx` | Phases 1–6 (likely split: `sc/ExerciseScreen.tsx`, `sc/SevenThrees.tsx`, `sc/HoldTimer.tsx`) |
+| `components/StrengthConditioningBlock.tsx` | Phases 1–9 |
+| `components/sc/` | Phase 9: `ScIntro`, `ScSet` (set screen, details and load sheets), `ScRestDeck`, `HoldColumns`, `EdgeScreens`, `TimedRest`, `ui` (bar, wheel, sheet) |
+| `utils/scDeck.ts`, `utils/scFlow.ts`, `services/scCues.ts` | Phase 9: rest-card values; progress and hold steps; sounds and taps |
 | `components/ZoomableImage.tsx` | New, Phase 1 |
 | `utils/weightUnit.ts` | New, Phase 1 — saved kg / lb |
 | `utils/scProgression.ts` | `adjustNextRound`, effort → RPE mapping (Phases 3–4) |

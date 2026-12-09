@@ -1,8 +1,10 @@
 import { usePaper } from "@/components/paper"
 import { font } from "@/theme/paper/tokens"
+import type { HeaderLeft } from "@/utils/blockTimer"
 import { Ionicons } from "@expo/vector-icons"
 import React, { useEffect, useState } from "react"
 import { Pressable, Text, View } from "react-native"
+import Svg, { Path } from "react-native-svg"
 
 type IconName = React.ComponentProps<typeof Ionicons>["name"]
 
@@ -22,9 +24,12 @@ export interface HeaderClock {
 }
 
 export function WorkoutHeader({
-  clock, onBack, onMenu, onMinimize, onClose, blocks, current, fraction, started, topInset,
+  clock, left, onBack, onMenu, onMinimize, onClose, blocks, current, fraction, started, topInset,
 }: {
   clock: HeaderClock | null
+  /** What the block shows on the left when no block clock runs (rounds ring, a label, a phase clock). */
+  left?: HeaderLeft | null
+  /** The ⋯ button's wrapper, for the S&C tour's spotlight. */
   onBack?: () => void
   onMenu: () => void
   onMinimize?: () => void
@@ -40,7 +45,7 @@ export function WorkoutHeader({
   return (
     <View style={{ paddingTop: topInset + 8, paddingHorizontal: 16, paddingBottom: 12 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 56 }}>
-        {clock ? <TimerPill clock={clock} /> : <View style={{ flex: 1 }} />}
+        {clock ? <TimerPill clock={clock} /> : left ? <HeaderLeftView left={left} /> : <View style={{ flex: 1 }} />}
         <View style={{ flexDirection: "row", gap: 6 }}>
           {onBack && <HeaderButton icon="chevron-back" label="Back" onPress={onBack} />}
           <HeaderButton icon="ellipsis-horizontal" label="Block options" onPress={onMenu} />
@@ -78,7 +83,7 @@ const clockText = (secs: number) => {
 
 // The block's time left, big, with a bar behind it that fills as time goes
 // by. Tap to pause / resume (every timer in the app can be paused).
-function TimerPill({ clock }: { clock: HeaderClock }) {
+function TimerPill({ clock, tag, what = "in this block" }: { clock: HeaderClock; tag?: string; what?: string }) {
   const t = usePaper()
   const dark = t.mode === "dark"
   const { total, startedAt, now, paused, toggle } = clock
@@ -96,7 +101,7 @@ function TimerPill({ clock }: { clock: HeaderClock }) {
     <Pressable
       onPress={toggle}
       accessibilityRole="button"
-      accessibilityLabel={`${text} left in this block${paused ? ", paused" : ""}`}
+      accessibilityLabel={`${tag ? `${tag}, ` : ""}${text} left ${what}${paused ? ", paused" : ""}`}
       accessibilityHint={paused ? "Resumes the timer" : "Pauses the timer"}
       style={{ flex: 1, minWidth: 0 }}
     >
@@ -123,11 +128,13 @@ function TimerPill({ clock }: { clock: HeaderClock }) {
           >
             {text}
           </Text>
-          {paused && (
+          {paused ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
               <Ionicons name="pause" size={14} color={t.ink} />
               <Text style={{ fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, color: t.ink, textTransform: "uppercase" }}>Paused</Text>
             </View>
+          ) : !!tag && (
+            <Text style={{ fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, color: t.ink, textTransform: "uppercase" }}>{tag}</Text>
           )}
         </View>
       </View>
@@ -179,5 +186,85 @@ function CurrentSegment({ started, fraction, clock, faint }: { started: boolean;
     <View style={{ flex: 1, borderRadius: 3, overflow: "hidden", backgroundColor: started ? faint : tint }}>
       {f > 0 && <View style={{ width: `${f * 100}%`, height: "100%", backgroundColor: t.mintDeep }} />}
     </View>
+  )
+}
+
+// The header's left from a block (utils/blockTimer.ts useHeaderLeft).
+export function HeaderLeftView({ left }: { left: HeaderLeft }) {
+  const t = usePaper()
+  if (left.kind === "clock") {
+    return <TimerPill clock={left} tag={left.tag} what={left.tag ? "" : "in this block"} />
+  }
+  if (left.kind === "label") {
+    return (
+      <Text
+        numberOfLines={2}
+        style={{ flex: 1, minWidth: 0, fontFamily: font.mono, fontSize: 12, lineHeight: 17, letterSpacing: 1.4, color: t.label, textTransform: "uppercase" }}
+      >
+        {left.text}
+      </Text>
+    )
+  }
+  const { round, rounds, exercise, exercises, done } = left
+  const doneSegs = done ? round * exercises : (round - 1) * exercises + (exercise - 1)
+  return (
+    <View
+      accessible
+      accessibilityLabel={`Round ${round} of ${rounds}${done ? " done" : `, exercise ${exercise} of ${exercises}`}`}
+      style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 }}
+    >
+      <View style={{ width: 56, height: 56 }}>
+        <RoundsRing rounds={rounds} exercises={exercises} done={doneSegs} current={done ? -1 : doneSegs} />
+        <View style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center" }}>
+          <Text style={{ fontFamily: font.title, fontSize: 22, color: t.ink, includeFontPadding: false }}>{round}</Text>
+        </View>
+      </View>
+      <View style={{ flexShrink: 1 }}>
+        <Text numberOfLines={1} style={{ fontFamily: font.title, fontSize: 19, lineHeight: 21, color: t.ink, textTransform: "uppercase" }}>
+          Round {round}/{rounds}
+        </Text>
+        <Text numberOfLines={1} style={{ fontFamily: font.body, fontSize: 14, lineHeight: 18, color: t.textMuted }}>
+          {done ? "Done" : `Exercise ${exercise}/${exercises}`}
+        </Text>
+      </View>
+    </View>
+  )
+}
+
+// One arc segment per set (rounds × exercises), grouped by round: done in
+// green, the current one in ink, the rest faint. Never says "sets".
+export function RoundsRing({ rounds, exercises, done, current, size = 56 }: {
+  rounds: number; exercises: number; done: number; current: number; size?: number
+}) {
+  const t = usePaper()
+  const faint = t.mode === "dark" ? "rgba(241,236,228,0.16)" : "rgba(18,16,20,0.14)"
+  const R = 24
+  const n = Math.max(1, rounds) * Math.max(1, exercises)
+  const groupGap = rounds > 1 ? (n > 18 ? 10 : 16) : 0
+  const innerGap = n > 18 ? 2 : 4
+  const span = (360 - Math.max(1, rounds) * groupGap) / Math.max(1, rounds)
+  const seg = Math.max(1, (span - (Math.max(1, exercises) - 1) * innerGap) / Math.max(1, exercises))
+  const pt = (a: number) => {
+    const r = ((a - 90) * Math.PI) / 180
+    return [24 + R * Math.cos(r), 24 + R * Math.sin(r)]
+  }
+  const paths: React.ReactNode[] = []
+  for (let g = 0; g < Math.max(1, rounds); g++) {
+    const start = g * (span + groupGap) + groupGap / 2
+    for (let e = 0; e < Math.max(1, exercises); e++) {
+      const k = g * Math.max(1, exercises) + e
+      const a0 = start + e * (seg + innerGap)
+      const [x0, y0] = pt(a0)
+      const [x1, y1] = pt(a0 + seg)
+      const color = k < done ? t.mintDeep : k === current ? t.ink : faint
+      paths.push(
+        <Path key={k} d={`M${x0.toFixed(2)} ${y0.toFixed(2)} A${R} ${R} 0 ${seg > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`} stroke={color} strokeWidth={6} fill="none" />,
+      )
+    }
+  }
+  return (
+    <Svg width={size} height={size} viewBox="-4 -4 56 56">
+      {paths}
+    </Svg>
   )
 }

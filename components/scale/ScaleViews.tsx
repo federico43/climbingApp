@@ -1,13 +1,13 @@
-// The portable scale on the Edge Lifts screens (services/scale.ts):
-// - ScaleCard: on the brief — turn the scale on/off for Edge Lifts, and see
-//   whether it's found, with what to do when it isn't. Its first-time intro
-//   shows in the workout preview (components/FeatureIntros.tsx).
-// - ScaleHold: a hold on the scale — target and live force, and a clock the
-//   pull runs by itself (utils/scale/hold.ts), so the hands stay on the edge.
-// Laid out like the rest of the S&C screens (same type scale and cards).
+// The portable scale's shared pieces (services/scale.ts), used by the S&C
+// screens (components/sc/EdgeScreens.tsx, components/sc/HoldColumns.tsx):
+// - ScaleStatusLine: where the scale is at, and what to do when it isn't found.
+// - useScaleHold: a hold on the scale — target (or max) and live force, and a
+//   clock the pull runs by itself (utils/scale/hold.ts), so the hands stay on
+//   the edge. Its first-time intro shows in the workout preview
+//   (components/FeatureIntros.tsx).
 
 import {
-  addScaleListener, openBluetoothSettings, retryScale, scaleLive, setDemoPull, setDemoTarget, setScaleEnabled, useScale, zeroScale,
+  addScaleListener, openBluetoothSettings, retryScale, scaleLive, setDemoPull, setDemoTarget, useScale, zeroScale,
   type ScaleSnapshot,
 } from "@/services/scale"
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
@@ -19,7 +19,7 @@ import { Ionicons } from "@expo/vector-icons"
 import { Audio } from "expo-av"
 import * as Haptics from "expo-haptics"
 import React, { useEffect, useRef, useState } from "react"
-import { ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from "react-native"
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native"
 
 // ─── First-time intro ───────────────────────────────────────────────────────
 // Shown in the workout preview, before the workout opens (Federico
@@ -28,7 +28,7 @@ import { ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, T
 
 // ─── A clock for the screen (the scale's last reading goes stale) ──────────
 
-function useNow(ms: number): number {
+export function useNow(ms: number): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), ms)
@@ -37,7 +37,7 @@ function useNow(ms: number): number {
   return now
 }
 
-function fmtKg(kg: number, unit: WeightUnit): string {
+export function fmtKg(kg: number, unit: WeightUnit): string {
   const v = convertWeight(kg, "kg", unit)
   return (Math.round(v * 10) / 10).toFixed(1)
 }
@@ -47,44 +47,11 @@ export function forceLabel(kg: number, unit: WeightUnit): string {
   return `${fmtKg(kg, unit)} ${unit}`
 }
 
-// ─── Scale card (the brief) ─────────────────────────────────────────────────
-
 // How long the search runs before the tips get louder.
 const SEARCH_HINT_MS = 15000
 
-export function ScaleCard({ unit }: { unit: WeightUnit }) {
-  const C = useC()
-  const styles = useSheet(sheet)
-  const s = useScale()
-  const now = useNow(1000)
-
-  if (!s.enabled) {
-    return (
-      <View style={styles.card}>
-        <View style={styles.cardHead}>
-          <Ionicons name="bluetooth" size={18} color={C.textSecondary} />
-          <Text style={styles.cardTitle}>Portable scale</Text>
-        </View>
-        <Text style={styles.cardText}>Have a WH-C06 scale? Pull on it instead of lifting weights.</Text>
-        <Pressable style={({ pressed }) => [styles.smallBtn, pressed && { opacity: 0.8 }]} onPress={() => setScaleEnabled(true)}>
-          <Text style={styles.smallBtnText}>Use my scale</Text>
-        </Pressable>
-      </View>
-    )
-  }
-
-  return (
-    <View style={styles.card}>
-      <ScaleStatusLine s={s} now={now} unit={unit} />
-      <Pressable onPress={() => setScaleEnabled(false)} hitSlop={6}>
-        <Text style={styles.mutedLink}>Use weights instead</Text>
-      </Pressable>
-    </View>
-  )
-}
-
 // Where the scale is at, and what to do about it.
-function ScaleStatusLine({ s, now, unit }: { s: ScaleSnapshot; now: number; unit: WeightUnit }) {
+export function ScaleStatusLine({ s, now, unit }: { s: ScaleSnapshot; now: number; unit: WeightUnit }) {
   const C = useC()
   const styles = useSheet(sheet)
   const live = scaleLive(s, now)
@@ -208,17 +175,10 @@ function play(which: "go" | "tick") {
 // The hold. Target mode: pull to the target and keep it there; max mode:
 // pull as hard as you can. `onDone` once, when the clock is done or the
 // athlete lets go / stops.
-export function ScaleHold({ mode, unit, label, onDone, wayOut = true }: {
-  mode: HoldMode
-  unit: WeightUnit
-  label: string
-  onDone: (r: ScaleHoldResult) => void
-  // "Use weights instead", and what to do when the scale is lost (off where
-  // a ScaleCard on the same screen already has both).
-  wayOut?: boolean
-}) {
-  const C = useC()
-  const styles = useSheet(sheet)
+// The scale hold's logic (shared by ScaleHold and the S&C hold columns,
+// components/sc/HoldColumns.tsx): the hold state from the scale's readings,
+// pause / stop, the last-3-s ticks and the words for where it's at.
+export function useScaleHold(mode: HoldMode, unit: WeightUnit, onDone: (r: ScaleHoldResult) => void) {
   const s = useScale()
   const now = useNow(100)
   // The hold as rendered; the refs are the same for the Bluetooth listener
@@ -296,7 +256,6 @@ export function ScaleHold({ mode, unit, label, onDone, wayOut = true }: {
 
   const target = mode.kind === "target" ? mode.targetKg : null
   const zone = target ? pullZone(kg, target, holding) : kg > 0 ? "on" : "low"
-  const kgColor = zone === "on" ? C.green : C.textPrimary
   // Gauge: 0 → a bit over the target (max pull: over the best so far).
   const top = target ? target * 1.25 : Math.max(20, h.peak * 1.15, kg * 1.15)
   const fill = Math.max(0, Math.min(1, kg / top))
@@ -311,107 +270,13 @@ export function ScaleHold({ mode, unit, label, onDone, wayOut = true }: {
       : holding
         ? zone === "on" ? "Hold it there" : "Pull harder: the clock waits"
         : `Pull to ${fmtKg(target!, unit)} ${unit} to start the clock`
-
-  return (
-    <View style={{ gap: 14 }}>
-      <Text style={styles.label}>{label}</Text>
-      <View style={styles.forceRow}>
-        <Text style={[styles.forceBig, { color: kgColor }]}>
-          {live ? fmtKg(kg, unit) : "–"}<Text style={styles.forceUnit}> {unit}</Text>
-        </Text>
-        {target != null && <Text style={styles.forceTarget}>target {fmtKg(target, unit)}</Text>}
-        {mode.kind === "max" && h.peak > 0 && <Text style={styles.forceTarget}>peak {fmtKg(h.peak, unit)}</Text>}
-      </View>
-      <Gauge fill={fill} color={zone === "on" ? C.green : C.textSecondary} targetAt={targetAt} />
-      {/* No scale: what to do and "Search again", right where the athlete looks. */}
-      {!live && wayOut
-        ? <View style={styles.card}><ScaleStatusLine s={s} now={now} unit={unit} /></View>
-        : <Text style={styles.words}>{words}</Text>}
-
-      <View style={styles.clockRow}>
-        <Text style={styles.clockBig}>{left}<Text style={styles.forceUnit}> s</Text></Text>
-        <View style={styles.clockTrack}>
-          <View style={[styles.clockFill, { width: `${Math.min(1, shownMs / goalMs) * 100}%` }]} />
-        </View>
-      </View>
-
-      <View style={styles.row}>
-        <Pressable style={({ pressed }) => [styles.smallBtn, styles.smallBtnSecondary, pressed && { opacity: 0.8 }]} onPress={togglePause}>
-          <Ionicons name={paused ? "play" : "pause"} size={16} color={C.textPrimary} />
-          <Text style={[styles.smallBtnText, { color: C.textPrimary }]}>{paused ? "Resume" : "Pause"}</Text>
-        </Pressable>
-        {holding && (
-          <Pressable style={({ pressed }) => [styles.smallBtn, styles.smallBtnSecondary, pressed && { opacity: 0.8 }]} onPress={stop}>
-            <Ionicons name="stop" size={16} color={C.textPrimary} />
-            <Text style={[styles.smallBtnText, { color: C.textPrimary }]}>Stop</Text>
-          </Pressable>
-        )}
-      </View>
-
-      {s.demo && (
-        <Pressable
-          style={({ pressed }) => [styles.demoBtn, pressed && { backgroundColor: C.surfaceHigh }]}
-          onPressIn={() => setDemoPull(true)}
-          onPressOut={() => setDemoPull(false)}
-        >
-          <Text style={styles.cardText}>Demo scale: press and hold here to pull</Text>
-        </Pressable>
-      )}
-
-      {/* The way out when the scale isn't there: back to the plain timer. */}
-      {wayOut && (
-        <Pressable onPress={() => setScaleEnabled(false)} hitSlop={6}>
-          <Text style={styles.mutedLink}>Use weights instead</Text>
-        </Pressable>
-      )}
-    </View>
-  )
+  return {
+    s, now, live, kg, h, paused, holding, left, shownMs, goalMs, target, zone, words, top, fill, targetAt,
+    togglePause, stop,
+  }
 }
 
-// The force bar. The scale sends a few readings a second; the bar glides
-// from one to the next (native driver) instead of jumping.
-const GLIDE_MS = 200
-
-function Gauge({ fill, color, targetAt }: { fill: number; color: string; targetAt: number | null }) {
-  const styles = useSheet(sheet)
-  const [width, setWidth] = useState(0)
-  const [anim] = useState(() => new Animated.Value(0))
-  useEffect(() => {
-    Animated.timing(anim, { toValue: fill, duration: GLIDE_MS, easing: Easing.out(Easing.quad), useNativeDriver: true }).start()
-  }, [anim, fill])
-  return (
-    <View style={styles.gauge} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-      {targetAt != null && <View style={[styles.gaugeZone, { left: `${targetAt * 95}%` }]} />}
-      {width > 0 && (
-        <Animated.View
-          style={[styles.gaugeFill, {
-            width, backgroundColor: color,
-            transform: [{ translateX: anim.interpolate({ inputRange: [0, 1], outputRange: [-width, 0] }) }],
-          }]}
-        />
-      )}
-      {targetAt != null && <View style={[styles.gaugeMark, { left: `${targetAt * 100}%` }]} />}
-    </View>
-  )
-}
-
-// A finished hold on the scale: how long and how hard, and a redo.
-export function ScaleHoldDone({ result, unit, onRedo }: { result: ScaleHoldResult; unit: WeightUnit; onRedo: () => void }) {
-  const C = useC()
-  const styles = useSheet(sheet)
-  return (
-    <View style={{ gap: 10 }}>
-      <Text style={styles.label}>Held</Text>
-      <Text style={[styles.forceBig, { color: C.textPrimary }]}>{result.secs}<Text style={styles.forceUnit}> s</Text></Text>
-      <Text style={styles.cardText}>
-        {result.avgKg != null ? `Average ${forceLabel(result.avgKg, unit)}` : "Never on target"} · peak {forceLabel(result.peakKg, unit)}
-      </Text>
-      <Pressable onPress={onRedo} hitSlop={6}>
-        <Text style={styles.link}>Redo hold</Text>
-      </Pressable>
-    </View>
-  )
-}
+export type ScaleHoldApi = ReturnType<typeof useScaleHold>
 
 // ─── Styles ────────────────────────────────────────────────────────────────
 

@@ -10,6 +10,8 @@ import Svg, { Defs, Ellipse, RadialGradient, Rect, Stop } from "react-native-svg
 
 const GRAIN = require("@/assets/images/paper/grain.png")
 const MELT = require("@/assets/images/paper/melt.png")
+// The same melt with the violet turned green (S&C intro, Federico 2026-12-08: no purple there).
+const MELT_GREEN = require("@/assets/images/paper/melt-green.png")
 
 /** Film grain over everything (cards included). Never takes touches. */
 const TILE = 220
@@ -37,11 +39,11 @@ export function Grain() {
  * screen, top area only. Place it as the first child of the scroll content,
  * `top` = where the headline starts; it renders behind what follows.
  */
-export function Melt({ top = 0, height = 460 }: { top?: number; height?: number }) {
+export function Melt({ top = 0, height = 460, green }: { top?: number; height?: number; green?: boolean }) {
   const t = usePaper()
   return (
     <View pointerEvents="none" style={{ position: "absolute", left: -16, right: -16, top, height, opacity: t.meltOpacity }}>
-      <Image source={MELT} resizeMode="stretch" style={StyleSheet.absoluteFill} />
+      <Image source={green ? MELT_GREEN : MELT} resizeMode="stretch" style={StyleSheet.absoluteFill} />
     </View>
   )
 }
