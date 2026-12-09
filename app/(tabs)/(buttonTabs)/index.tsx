@@ -5,6 +5,7 @@ import { introAlreadyPlayed, LaunchExtras } from "@/components/LaunchExtras"
 import { LatestWorkoutCard, pickLatestWorkout, startWorkout } from "@/components/LatestWorkoutCard"
 import { NewSequenceButton } from "@/components/NewSequenceButton"
 import { HomeworkSection } from "@/components/HomeworkSection"
+import { RoutineSection } from "@/components/routines/RoutineSection"
 import { SettingsButton } from "@/components/SettingsButton"
 import { useActivePlan } from "@/contexts/ActivePlanContext"
 import { Body, Card, CardTitle, GhostButton, Melt, Mono, PaperScreen, PosterHeadline, posterSize, PrimaryCTA, StickyFooter, usePaper } from "@/components/paper"
@@ -153,6 +154,8 @@ function HomeContent() {
                 <HomeworkSection homework={homework} onStart={(hw) => startWorkout(workoutCtx, hw)} onChanged={load} />
               </View>
             )}
+            {/* Home routines from the coach (docs/routines.md) */}
+            <RoutineSection style={{ marginBottom: 12 }} />
             {workout ? (
               <>
                 <LatestWorkoutCard workout={workout} scPart={scPart} />

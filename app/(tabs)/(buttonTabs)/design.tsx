@@ -29,6 +29,8 @@ type Tool = { key: string; label: string; icon: keyof typeof Ionicons.glyphMap; 
 const TOOLS: Tool[] = [
   { key: "exercises", label: "Exercises", icon: "barbell-outline", route: "/(tabs)/(buttonTabs)/exercises" },
   { key: "spraywall", label: "Spray Wall", icon: "grid-outline", route: "/(tabs)/(buttonTabs)/sprayWall" },
+  // Home routines: who did their mobility / conditioning (docs/routines.md).
+  { key: "routines", label: "Routines", icon: "repeat-outline", route: "/(tabs)/(buttonTabs)/routines" },
 ]
 
 export default function DesignScreen() {

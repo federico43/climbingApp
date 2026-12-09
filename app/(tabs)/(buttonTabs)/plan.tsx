@@ -19,6 +19,7 @@ import { font, type PaperTheme } from "@/theme/paper/tokens"
 import { pickLatestWorkout } from "@/components/LatestWorkoutCard"
 import { LaunchExtras } from "@/components/LaunchExtras"
 import { HomeworkSection } from "@/components/HomeworkSection"
+import { RoutineSection } from "@/components/routines/RoutineSection"
 import { ConditioningBasics, ConditioningBasicsCard } from "@/components/ConditioningBasics"
 import { trainingDays } from "@/utils/extraSession"
 import { PlanTimelineCard } from "@/components/PlanTimelineCard"
@@ -298,6 +299,8 @@ function PlanBody({
       {homework.length > 0 && (
         <HomeworkSection compact homework={homework} sessions={sessions} onStart={onStart} onChanged={onChanged} />
       )}
+      {/* Home routines from the coach (docs/routines.md): mobility every other day… */}
+      <RoutineSection />
       {pause && (pausedNow || pauseSoon) ? (
         <PauseCard pause={pause} now={pausedNow} />
       ) : latest && (

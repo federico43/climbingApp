@@ -6,6 +6,7 @@ import { handleClassAction, runClassCron } from "./classes.js"
 import { gymNow } from "./classRules.js"
 import { PUSH_LOG_KEEP_DAYS, PUSH_LOG_TABLE, pushLogRows, toPushLogEntry } from "./pushLog.js"
 import { videoPushMessage } from "./videoPush.js"
+import { routineAssignedMessage, routineNudgeMessage } from "./routinePush.js"
 
 // Model. Haiku is cheap and plenty for turning a sentence into a structured
 // protocol. Bump to "claude-sonnet-4-6" or "claude-opus-4-8" for higher quality.
@@ -20,6 +21,8 @@ const PROTOCOLS_TABLE = process.env.PROTOCOLS_TABLE || "protocol"
 const TRAINING_PLANS_TABLE = process.env.TRAINING_PLANS_TABLE || "training_plans"
 const EXERCISES_TABLE = process.env.EXERCISES_TABLE || "exercises"
 const VIDEOS_TABLE = process.env.VIDEOS_TABLE || "videos"
+// Home routines (docs/routines.md, scripts/routines/create-table.mjs).
+const ROUTINES_TABLE = process.env.ROUTINES_TABLE || "routines"
 // The gym's time zone: class times are its wall clock.
 const GYM_TZ = process.env.GYM_TZ || "UTC"
 
@@ -674,6 +677,34 @@ export default async ({ req, res, log, error }) => {
       data: { type: "plan_swap", athleteId: userId, planId },
     }), log, error, { source: body.action })
     return res.json({ ok: true, scPatterns: nextPatterns, workoutsUpdated }, 200)
+  }
+
+  // ── Action: coach gave an athlete a home routine → push the athlete ─────────
+  // body: { routineId }. Only a coach; the row must exist. The tap opens the
+  // deal on the athlete's Home (docs/routines.md).
+  if (body.action === "routineAssigned") {
+    if (!(await isCoach(userId, log))) return res.json({ error: "Coaches only." }, 403)
+    const routine = typeof body.routineId === "string" ? await getRow(ROUTINES_TABLE, body.routineId, log) : null
+    if (!routine?.athleteId) return res.json({ error: "No such routine." }, 404)
+    const athlete = await getUserRow(routine.athleteId, log)
+    // Called with async: true, so there's time to check delivery receipts.
+    const sent = await pushToUsers(athlete ? [athlete] : [], () => routineAssignedMessage(routine), log, error,
+      { receiptWaitMs: RECEIPT_WAIT_MS, source: body.action })
+    return res.json({ ok: true, notified: sent }, 200)
+  }
+
+  // ── Action: the coach's nudge about a routine → push the athlete ────────────
+  // body: { routineId, message }. Only a coach. Called synchronously (the
+  // coach sees whether it reached a phone), so no wait for receipts.
+  if (body.action === "routineNudge") {
+    if (!(await isCoach(userId, log))) return res.json({ error: "Coaches only." }, 403)
+    const routine = typeof body.routineId === "string" ? await getRow(ROUTINES_TABLE, body.routineId, log) : null
+    if (!routine?.athleteId) return res.json({ error: "No such routine." }, 404)
+    const push = routineNudgeMessage(routine, body.message)
+    if (!push.body) return res.json({ error: "Write a message." }, 400)
+    const athlete = await getUserRow(routine.athleteId, log)
+    const sent = await pushToUsers(athlete ? [athlete] : [], () => push, log, error, { source: body.action })
+    return res.json({ ok: true, notified: sent }, 200)
   }
 
   const apiKey = process.env.ANTHROPIC_API_KEY
