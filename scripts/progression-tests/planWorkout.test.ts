@@ -536,3 +536,75 @@ console.log("all plan-workout tests passed")
   const mob: any = { ...pu, movementType: "mobility" }
   assert.equal(inheritFocus(mob, [{ focus: "max_force" }]), mob)
 }
+
+// ── the coach changing one workout's focus, and swaps in the builder (2026-12-06) ──
+{
+  const { mainBlockForType, specWithType, MAIN_BLOCKS: MB } = await import("@/utils/planRotation")
+  const { planPartOf, replacePlanParts } = await import("@/utils/planWorkout")
+  const row = (planIndex: number, blocks: { blockName: string; type: string }[]) =>
+    ({ planIndex, createdAt: `2026-10-${String(planIndex).padStart(2, "0")}T10:00:00Z`, blocks: JSON.stringify(blocks) })
+  // Nothing built: the first block of the type.
+  assert.deepEqual(mainBlockForType("strength", []), MB.strength[0])
+  // Project used once: Max next; both once, the one not used last.
+  const projectOnce = [row(1, [{ blockName: "Project Bouldering", type: "project_bouldering" }])]
+  assert.deepEqual(mainBlockForType("strength", projectOnce), MB.strength[1])
+  const both = [...projectOnce, row(4, [{ blockName: "Max bouldering", type: "sequence" }])]
+  assert.deepEqual(mainBlockForType("strength", both), MB.strength[0])
+  assert.deepEqual(mainBlockForType("power", both), MB.power[0])
+
+  // specWithType: back to the rotation's own type gives its own spec; another
+  // type gets that type's block and S&C focus.
+  const rot = workoutSpec({ ...plan, focus: "strength" }, 1, [], start)
+  assert.equal(rot.mainType, "strength")
+  const toPower = specWithType(rot, "power", plan, [])
+  assert.equal(toPower.mainType, "power")
+  assert.deepEqual(toPower.mainBlock, MB.power[0])
+  assert.equal(toPower.scFocus, "explosiveness")
+  assert.deepEqual(specWithType(rot, "strength", plan, []), { mainType: "strength", mainBlock: rot.mainBlock, scFocus: rot.scFocus })
+  // Only the focuses the plan has on.
+  assert.equal(specWithType(rot, "power", { scFocuses: ["max_force", "hypertrophy"] }, []).scFocus, "max_force")
+
+  // A slot built with another type's block doesn't count for its own type's rotation.
+  const strengthPlan: PlanShape = { ...plan, focus: "strength" }
+  const swapped = [
+    row(1, [{ blockName: "Project Bouldering", type: "project_bouldering" }]),
+    row(4, [{ blockName: "Power boulders", type: "free_session" }]), // coach made workout 4 a power day
+  ]
+  assert.deepEqual(workoutSpec(strengthPlan, 7, swapped, start).mainBlock, MB.strength[1])
+
+  // Parts of a plan workout's blocks.
+  assert.equal(planPartOf({ type: "strength_conditioning" }), "sc")
+  assert.equal(planPartOf({ type: "constraint_warmup", blockName: "Ghost Holds" }), "warmup")
+  assert.equal(planPartOf({ type: "intervals", blockName: "1 on 1 off" }), "warmup")
+  assert.equal(planPartOf({ type: "route_exploration" }), "warmup")
+  assert.equal(planPartOf({ type: "sequence", blockName: "Max bouldering" }), "main")
+  assert.equal(planPartOf({ type: "free_session", blockName: "Coordination boulders" }), "main")
+  assert.equal(planPartOf({ type: "free_session", blockName: "Stretching" }), null)
+
+  // Only the changed part is replaced, where it was; the coach's own block stays.
+  type B = { type: string; blockName?: string; kind?: string; id: string }
+  const cur: B[] = [
+    { id: "s1", type: "strength_conditioning" },
+    { id: "w1", type: "constraint_warmup", blockName: "A" },
+    { id: "w2", type: "constraint_warmup", blockName: "B" },
+    { id: "mine", type: "free_session", blockName: "Stretching" },
+    { id: "m1", type: "sequence", blockName: "Max bouldering" },
+    { id: "m2", type: "sequence", blockName: "Max bouldering" },
+  ]
+  const gen: B[] = [
+    { id: "S1", type: "strength_conditioning" },
+    { id: "I1", type: "intervals", blockName: "1 on 1 off", kind: "warmup" },
+    { id: "P1", type: "free_session", blockName: "Power boulders" },
+    { id: "C1", type: "free_session", blockName: "Coordination boulders" },
+  ]
+  const ids = (bs: B[]) => bs.map((b) => b.id).join(",")
+  assert.equal(ids(replacePlanParts(cur, gen, ["warmup"])), "s1,I1,mine,m1,m2")
+  assert.equal(ids(replacePlanParts(cur, gen, ["main", "sc"])), "S1,w1,w2,mine,P1,C1")
+  // Route exploration goes first; back from it, the warm-up goes before the main block.
+  const explo: B[] = [{ id: "E1", type: "route_exploration" }]
+  const withExplo = replacePlanParts(cur, explo, ["warmup"])
+  assert.equal(ids(withExplo), "E1,s1,mine,m1,m2")
+  assert.equal(ids(replacePlanParts(withExplo, gen, ["warmup"])), "s1,mine,I1,m1,m2")
+}
+
+console.log("planWorkout tests: focus change + builder swaps OK")
