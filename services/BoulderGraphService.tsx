@@ -206,6 +206,12 @@ export interface ProtocolRow {
   scheduledFor?: string | null   // homework: ISO date-time the athlete picked
   homeworkStatus?: "cant_attend" | null
   homeworkNote?: string | null   // homework: the athlete's "can't attend" message
+  // The day it's for (utils/dayPlan.ts, docs/day-plan.md): "YYYY-MM-DD", the
+  // class start in hours when it's for one of their classes (8, 18.5), else
+  // the place they do it on their own ("gym" | "home").
+  plannedDate?: string | null
+  plannedClassStart?: number | null
+  place?: string | null
 }
 
 export interface BlockRow {

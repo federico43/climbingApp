@@ -121,7 +121,7 @@ export function PaperSwitch({ value, onValueChange, label, disabled }: { value: 
           value && t.glow ? { shadowColor: t.glow, shadowOpacity: 0.5, shadowRadius: 8, shadowOffset: { width: 0, height: 0 } } : null,
         ]}
       >
-        <Animated.View style={[{ width: 25, height: 25, borderRadius: 13, backgroundColor: "#FFFFFF", borderWidth: 1.5, borderColor: "#121014" }, knob]} />
+        <Animated.View style={[{ width: 25, height: 25, borderRadius: 13, backgroundColor: "#FFFFFF", borderWidth: 1.5, borderColor: "#1D1430" }, knob]} />
       </View>
     </Pressable>
   )

@@ -11,6 +11,7 @@ import { useRouter } from "expo-router"
 import { useEffect, useState } from "react"
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
+import { NewSequenceButton } from "@/components/NewSequenceButton"
 
 // Paper Mint screens: follow the phone, or always light / dark.
 const APPEARANCE: { value: PaperPreference; label: string }[] = [
@@ -106,6 +107,15 @@ export default function SettingsScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>Training</Text>
           <View style={styles.card}>
+            {/* Home has no "+ Sequence" any more (2026-12-10): build one from here. */}
+            <NewSequenceButton>
+              {(open) => (
+                <Pressable style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]} onPress={open} accessibilityRole="button">
+                  <Text style={styles.rowLabel}>New sequence</Text>
+                  <Text style={styles.rowValue}>+</Text>
+                </Pressable>
+              )}
+            </NewSequenceButton>
             {TRAINING_ROWS.map((r, i) => (
               <Pressable
                 key={r.route}

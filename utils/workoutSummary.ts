@@ -216,16 +216,30 @@ function summarizeGroup(key: PhaseKey, blocks: any[], minutes: number): PhaseSum
 
 // A built workout's blocks, consecutive blocks of the same phase grouped.
 export function summarizeBlocks(blocks: any[], history: DurationHistory): WorkoutSummary {
+  return summarizeBy(blocks, history, phaseOf)
+}
+
+// The Home's time column (canvas Home1/Home2): like summarizeBlocks, but
+// each main block is a part of its own (the same block twice in a row stays
+// one part, "×2").
+export function summarizeColumn(blocks: any[], history: DurationHistory): WorkoutSummary {
+  return summarizeBy(blocks, history, (b) => {
+    const key = phaseOf(b)
+    return key === "main" ? `main|${(b.blockName || "Block").trim().toLowerCase()}` : key
+  })
+}
+
+function summarizeBy(blocks: any[], history: DurationHistory, keyOf: (b: any) => string): WorkoutSummary {
   const phases: PhaseSummary[] = []
   let group: any[] = []
-  let groupKey: PhaseKey | null = null
+  let groupKey: string | null = null
   const flush = () => {
     if (!groupKey || group.length === 0) return
     const secs = group.reduce((t, b) => t + estimateBlockSeconds(b, history), 0)
-    phases.push(summarizeGroup(groupKey, group, toMinutes(secs)))
+    phases.push(summarizeGroup(phaseOf(group[0]), group, toMinutes(secs)))
   }
   for (const b of blocks) {
-    const key = phaseOf(b)
+    const key = keyOf(b)
     if (key !== groupKey) {
       flush()
       group = []
