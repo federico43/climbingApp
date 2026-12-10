@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk"
 import { UNIFIED_PACK, PLAN_TOOL } from "./knowledgePack.js"
 import { sendExpoPush } from "./expoPush.js"
 import { handleClassAction, runClassCron } from "./classes.js"
+import { runMissedWorkouts } from "./missedWorkouts.js"
 import { gymNow } from "./classRules.js"
 import { PUSH_LOG_KEEP_DAYS, PUSH_LOG_TABLE, pushLogRows, toPushLogEntry } from "./pushLog.js"
 import { videoPushMessage } from "./videoPush.js"
@@ -377,6 +378,22 @@ async function classCronRun(log, error, via) {
     return { ok: true, skipped: true }
   }
   const report = await runClassCron(classContext(log, error, "classCron"))
+  // Yesterday's planned workouts with no session: the coach hears (missedWorkouts.js).
+  try {
+    report.missed = await runMissedWorkouts({
+      list: (table, queries) => listRowsOrNull(table, queries, log),
+      q: { equal: (attribute, value) => ({ method: "equal", attribute, values: Array.isArray(value) ? value : [value] }) },
+      getUserRow: (id) => getUserRow(id, log),
+      pushCoaches: async (title, body, data) => {
+        const coaches = await listCoachRows(log)
+        return pushToUsers(coaches, () => ({ sound: "default", title, body, data }), log, error, { source: "missedWorkout" })
+      },
+      claim: (key) => claimCronKey(key, log),
+      unclaim: (key) => releaseCronKey(key, log),
+    }, now)
+  } catch (e) {
+    error(`Missed workouts: ${e?.message ?? e}`)
+  }
   // Old push-log rows and cron marks: cleaned up once a day.
   if (report.daily) {
     report.pushLogPruned = await prunePushLog(log)
