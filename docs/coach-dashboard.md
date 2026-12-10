@@ -175,23 +175,25 @@ a workout matters more to a coach than logging a past class. No ⋮ menu.
 
 ### 4.5 Plan card (from `AthleteAnalytics`'s "Training plan" section)
 
-Kept as-is functionally: plan name, dates, focus, S&C pattern chips,
-"n of 12 built", **Next: workout n · week w** with its S&C / warm-up / main
-lines (S&C exercises as chips per block), **⇄ Swap** on each line,
+Kept as-is functionally: plan name, dates, the plan's summary line (it had
+the focus; since 2026-12-10 the session preset and switches, see
+docs/training-plan.md §8), S&C pattern chips,
+"n of 12 built", **Next: workout n · week w** with its lines in workout
+order (S&C exercises as chips per block), **⇄ Swap** on each line,
 **Edit details** (opens `AthleteWorkoutBuilder` with the draft; was Build),
 **Create** (saves the draft as is — the athlete sees it right away),
-Edit / Start a plan / Start a new plan (`TrainingPlanModal`), the
-"made before v2" notice. Adds "n of 12 done · this week n of 2"
+Edit / Start a plan / Start a new plan (`TrainingPlanModal`). Adds "n of 12 done · this week n of 2"
 (`donePlanWorkouts`, `doneThisWeek` from `utils/planProgress.ts` — the same
 numbers the athlete sees).
 
-Focus and swaps (2026-12-06): a **Focus** row on the next workout picks its
-main type (Strength / Power endurance / Power) for that workout only; the
-main block and S&C focus follow it (`specWithType` in
-`utils/planRotation.ts`), the rest of the rotation doesn't change. The same
-Focus row and ⇄ Swaps show in **Edit details** ("From the plan" panel);
-there a change rebuilds only that part of the workout
-(`replacePlanParts` in `utils/planWorkout.ts`), so other edits stay.
+Session and swaps (2026-12-06, renamed from Focus 2026-12-10): a
+**Session** row on the next workout picks its session type (Strength / Power
+endurance / Power) for that workout only; its blocks, S&C focus and
+constraint list follow it (`specWithType` in `utils/planRotation.ts`), the
+rest of the rotation doesn't change. The same Session row and ⇄ Swaps show
+in **Edit details** ("From the plan" panel); there a change rebuilds only
+that part of the workout (`replacePlanParts` in `utils/planWorkout.ts`), so
+other edits stay.
 
 Data: `getActiveTrainingPlan(athleteId)`, `listPlanWorkouts(planId)`,
 `getSessionsByUserId(athleteId)` (full history: needed by Edit details / Create and by
