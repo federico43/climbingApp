@@ -47,8 +47,8 @@ export function AssignPanel({
   const today = localDateStr(new Date())
   const [pages, setPages] = useState(1)
   const [loading, setLoading] = useState(true)
-  const [slots, setSlots] = useState<{ date: string; start: number }[]>([])
-  const [rosters, setRosters] = useState<Record<string, string[]>>({})   // "date@start" → everyone on the class
+  const [slots, setSlots] = useState<{ id: string; date: string; start: number }[]>([])
+  const [rosters, setRosters] = useState<Record<string, string[]>>({})   // class id → everyone on the class
   const [dated, setDated] = useState<DatedWorkout[]>([])
   const [pick, setPick] = useState<Planned | null>(current ?? null)
   const [place, setPlace] = useState<Place>(current?.plannedClassStart == null && current?.place === "gym" ? "gym" : "home")
@@ -73,19 +73,15 @@ export function AssignPanel({
       listDatedWorkouts(athlete.$id, today),
     ]).then(([ws, rows]) => {
       if (!alive) return
-      const mine: { date: string; start: number }[] = []
+      const mine: { id: string; date: string; start: number }[] = []
       const rost: Record<string, string[]> = {}
       ws.forEach((w) => {
         mine.push(...slotsOfWeek(w.weekStart, w.classes, athlete.$id))
-        w.classes.forEach((c) => {
-          const [y, m, d] = w.weekStart.split("-").map(Number)
-          const date = new Date(Date.UTC(y, m - 1, d + c.day)).toISOString().slice(0, 10)
-          rost[`${date}@${c.start}`] = c.roster
-        })
+        w.classes.forEach((c) => { rost[c.id] = c.roster })
       })
       setSlots(mine)
       setRosters(rost)
-      setDated(rows.map((r: ProtocolRow) => ({ $id: r.$id, name: r.name, plannedDate: r.plannedDate, plannedClassStart: r.plannedClassStart, place: r.place })))
+      setDated(rows.map((r: ProtocolRow) => ({ $id: r.$id, name: r.name, plannedDate: r.plannedDate, plannedClassStart: r.plannedClassStart, place: r.place, classId: r.classId })))
     }).catch((e) => alive && setError(e?.message ?? "Couldn't load their classes."))
       .finally(() => alive && setLoading(false))
     return () => { alive = false }
@@ -96,7 +92,7 @@ export function AssignPanel({
   const chosen: Planned | null = pick ? (pick.plannedClassStart == null ? plannedOf(pick.plannedDate, null, place) : pick) : null
   const conflict = chosen ? conflictOf(chosen, dated, movingId) : null
   const others = chosen?.plannedClassStart != null
-    ? othersOnClass(rosters[`${chosen.plannedDate}@${chosen.plannedClassStart}`] ?? [], athlete.$id)
+    ? othersOnClass(chosen.classId ? rosters[chosen.classId] ?? [] : [], athlete.$id)
     : []
   const first = athlete.username?.trim().split(/\s+/)[0] ?? "the athlete"
 
@@ -106,8 +102,11 @@ export function AssignPanel({
     : chosen.plannedClassStart != null ? `Add to ${weekdayShort(chosen.plannedDate)} ${Number(chosen.plannedDate.slice(8))} class`
     : `Add to ${weekdayShort(chosen.plannedDate)} ${Number(chosen.plannedDate.slice(8))}`
 
-  const isPicked = (date: string, start: number | null) =>
-    !!pick && pick.plannedDate === date && (pick.plannedClassStart ?? null) === start
+  // A class by its id (an older pick without one: by its time); own time by date.
+  const isPicked = (date: string, cls: { id: string; start: number } | null) =>
+    !!pick && pick.plannedDate === date && (cls
+      ? (pick.classId ? pick.classId === cls.id : pick.plannedClassStart === cls.start)
+      : pick.plannedClassStart == null)
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -126,16 +125,16 @@ export function AssignPanel({
                   {d.classes.map((c) => (
                     <Pressable
                       key={c.start}
-                      style={[s.pill, isPicked(d.date, c.start) && s.pillSel]}
-                      onPress={() => setPick(plannedOf(d.date, c.start))}
+                      style={[s.pill, isPicked(d.date, c) && s.pillSel]}
+                      onPress={() => setPick(plannedOf(d.date, c))}
                       accessibilityRole="button"
                       accessibilityLabel={`${clockLabel(c.start)} class on ${d.date}`}
                     >
-                      <Text style={[s.pillText, isPicked(d.date, c.start) && s.pillTextSel]}>
+                      <Text style={[s.pillText, isPicked(d.date, c) && s.pillTextSel]}>
                         {clockLabel(c.start)} · Class at {GYM_NAME}
                       </Text>
                       {!!c.workout && c.workout.$id !== movingId && (
-                        <Text style={[s.pillSub, isPicked(d.date, c.start) && s.pillTextSel]}>+ {c.workout.name}</Text>
+                        <Text style={[s.pillSub, isPicked(d.date, c) && s.pillTextSel]}>+ {c.workout.name}</Text>
                       )}
                     </Pressable>
                   ))}

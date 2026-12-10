@@ -12,10 +12,13 @@ export interface Planned {
   plannedDate: string
   plannedClassStart: number | null
   place: Place
+  // The class row (weekly calendar) it's for; null = on their own. The
+  // workout follows the class when the coach or the athlete moves it.
+  classId: string | null
 }
 
 // A class of the athlete's, on its date (the coach's weekly calendar).
-export interface ClassSlot { date: string; start: number }
+export interface ClassSlot { id: string; date: string; start: number }
 
 // A workout already on a day, for "Replace Workout 3?" and the day's tags.
 export interface DatedWorkout {
@@ -24,11 +27,16 @@ export interface DatedWorkout {
   plannedDate?: string | null
   plannedClassStart?: number | null
   place?: string | null
+  classId?: string | null
 }
+
+// On this class: by its id when the workout has one, else by date + start.
+const onClass = (w: DatedWorkout, c: ClassSlot) =>
+  w.classId ? w.classId === c.id : w.plannedDate === c.date && w.plannedClassStart === c.start
 
 export interface DayOption {
   date: string
-  classes: { start: number; workout: DatedWorkout | null }[]
+  classes: { id: string; start: number; workout: DatedWorkout | null }[]
   own: DatedWorkout[]     // workouts on their own that day
 }
 
@@ -39,25 +47,26 @@ export function dayOptions(from: string, days: number, classes: ClassSlot[], dat
     const cls = classes
       .filter((c) => c.date === date)
       .sort((a, b) => a.start - b.start)
-      .map((c) => ({
-        start: c.start,
-        workout: dated.find((w) => w.plannedDate === date && w.plannedClassStart === c.start) ?? null,
-      }))
-    const own = dated.filter((w) => w.plannedDate === date && w.plannedClassStart == null)
+      .map((c) => ({ id: c.id, start: c.start, workout: dated.find((w) => onClass(w, c)) ?? null }))
+    const own = dated.filter((w) => w.plannedDate === date && w.plannedClassStart == null && !w.classId)
     return { date, classes: cls, own }
   })
 }
 
 // A class workout, or one on their own (default place: Home).
-export function plannedOf(date: string, classStart: number | null, place: Place = "home"): Planned {
-  return classStart == null
-    ? { plannedDate: date, plannedClassStart: null, place }
-    : { plannedDate: date, plannedClassStart: classStart, place: "gym" }
+// A class workout (with its class row) or one on their own (default place: Home).
+export function plannedOf(date: string, cls: { id: string; start: number } | null, place: Place = "home"): Planned {
+  return cls == null
+    ? { plannedDate: date, plannedClassStart: null, place, classId: null }
+    : { plannedDate: date, plannedClassStart: cls.start, place: "gym", classId: cls.id }
 }
 
 export function plannedFromRow(w: DatedWorkout): Planned | null {
   if (!w.plannedDate) return null
-  return plannedOf(w.plannedDate, w.plannedClassStart ?? null, w.place === "gym" ? "gym" : "home")
+  if (w.plannedClassStart != null) {
+    return { plannedDate: w.plannedDate, plannedClassStart: w.plannedClassStart, place: "gym", classId: w.classId ?? null }
+  }
+  return plannedOf(w.plannedDate, null, w.place === "gym" ? "gym" : "home")
 }
 
 // The workout a pick would push off its day: same class, or on their own the
@@ -65,7 +74,9 @@ export function plannedFromRow(w: DatedWorkout): Planned | null {
 export function conflictOf(p: Planned, dated: DatedWorkout[], exceptId?: string): DatedWorkout | null {
   return dated.find((w) => {
     if (w.$id === exceptId || w.plannedDate !== p.plannedDate) return false
-    if (p.plannedClassStart != null) return w.plannedClassStart === p.plannedClassStart
+    if (p.plannedClassStart != null) {
+      return p.classId && w.classId ? w.classId === p.classId : w.plannedClassStart === p.plannedClassStart
+    }
     return w.plannedClassStart == null && (w.place === "gym" ? "gym" : "home") === p.place
   }) ?? null
 }
@@ -98,10 +109,10 @@ export function weekStartsFor(from: string, days: number): string[] {
 }
 
 // A class of a week row (day 0 = Monday) as a dated slot.
-export function slotsOfWeek(weekStart: string, classes: { day: number; start: number; roster: string[] }[], athleteId: string): ClassSlot[] {
+export function slotsOfWeek(weekStart: string, classes: { id: string; day: number; start: number; roster: string[] }[], athleteId: string): ClassSlot[] {
   return classes
     .filter((c) => c.roster.includes(athleteId))
-    .map((c) => ({ date: addDays(weekStart, c.day), start: c.start }))
+    .map((c) => ({ id: c.id, date: addDays(weekStart, c.day), start: c.start }))
 }
 
 // The others signed up to the class (not the athlete), for "Also for the others".

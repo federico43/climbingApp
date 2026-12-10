@@ -50,7 +50,7 @@ assert.equal(relativeDay("2026-12-21", THU), "Mon 21 Dec")
     ["mon", "2026-12-07", 7.5, false],
     ["sat", "2026-12-12", 9, true],
   ])
-  assert.deepEqual(cls[1].from, { date: "2026-12-11", start: 18.5 })
+  assert.deepEqual(cls[1].from, { id: "fri", date: "2026-12-11", start: 18.5 })
 }
 
 // No dated workout yet: Home keeps the old rule.
@@ -117,6 +117,24 @@ const classes: AthleteClass[] = [
   assert.equal(all[0].date, "2026-12-12")
   assert.equal(all[0].workout?.$id, "w12")
   assert.equal(todayView(all, THU).state, "rest")
+}
+
+// Linked to the class row (classId): it follows the class wherever it is,
+// even when the coach moved it to another day and time.
+{
+  const w = row("w14", { plannedDate: THU, plannedClassStart: 8, classId: "c1" })
+  const coachMoved: AthleteClass[] = [{ id: "c1", date: "2026-12-11", start: 18, pending: false }]
+  const all = items([w], coachMoved)
+  assert.equal(all.length, 1)
+  assert.deepEqual([all[0].date, all[0].start, all[0].workout?.$id], ["2026-12-11", 18, "w14"])
+  // Another class at the old date and time doesn't take it.
+  const other: AthleteClass[] = [{ id: "c2", date: THU, start: 8, pending: false }, ...coachMoved]
+  const both = items([w], other)
+  assert.equal(both.find((i) => i.date === THU)?.workout, null)
+  assert.equal(both.find((i) => i.date === "2026-12-11")?.workout?.$id, "w14")
+  // The athlete moved that class: it follows by the old class's id.
+  const athleteMoved: AthleteClass[] = [{ id: "c3", date: "2026-12-12", start: 9, pending: false, from: { id: "c1", date: THU, start: 8 } }]
+  assert.equal(items([w], athleteMoved)[0].date, "2026-12-12")
 }
 
 // Planned for a class that isn't on their week: still on its day and time.

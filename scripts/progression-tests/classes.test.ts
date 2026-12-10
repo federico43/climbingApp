@@ -601,4 +601,17 @@ assert.ok(pushes.some((p) => p.to === "ana" && p.title === "Pause changed"))
   assert.equal(j.status, 200, j.json.error)
 }
 
+// ── A moved class carries the workouts put on it (protocol.classId) ─────────
+{
+  const far = addDays(week, 70)
+  assert.equal((await call("classPublish", "coach", { weekStart: far, classes: [{ day: 1, start: 8 }] })).status, 200)
+  const cls = [...t("classes").values()].find((c) => c.weekStart === far)!
+  const w = await ctx.db.create("protocol", { name: "Workout 4", athleteId: "ana", plannedDate: addDays(far, 1), plannedClassStart: 8, place: "gym", classId: cls.$id })
+  const other = await ctx.db.create("protocol", { name: "Jump rope", athleteId: "ana", plannedDate: addDays(far, 1), place: "home" })
+  assert.equal((await call("classPublish", "coach", { weekStart: far, classes: [{ id: cls.$id, day: 3, start: 18 }] })).status, 200)
+  assert.equal(t("protocol").get(w.$id)!.plannedDate, addDays(far, 3))
+  assert.equal(t("protocol").get(w.$id)!.plannedClassStart, 18)
+  assert.equal(t("protocol").get(other.$id)!.plannedDate, addDays(far, 1))
+}
+
 console.log("classes: all tests passed")

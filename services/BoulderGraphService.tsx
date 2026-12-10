@@ -212,6 +212,7 @@ export interface ProtocolRow {
   plannedDate?: string | null
   plannedClassStart?: number | null
   place?: string | null
+  classId?: string | null        // the class row it's for (follows the class when it moves)
 }
 
 export interface BlockRow {
@@ -883,7 +884,7 @@ export async function createProtocol(
     name: string; blocks: any[]; athleteId?: string; source?: "coach" | "library"
     planId?: string; planIndex?: number; planPart?: "sc" | "homework"; dueBy?: string
     // The day it's for (utils/assignWorkout.ts); needs scripts/day-plan/create-columns.mjs.
-    planned?: { plannedDate: string; plannedClassStart: number | null; place: string }
+    planned?: { plannedDate: string; plannedClassStart: number | null; place: string; classId: string | null }
   },
   rowId?: string,
 ): Promise<ProtocolRow> {
@@ -1004,9 +1005,9 @@ export async function updateProtocol(
 // it off (null). The columns come from scripts/day-plan/create-columns.mjs.
 export async function setProtocolPlanned(
   id: string,
-  planned: { plannedDate: string; plannedClassStart: number | null; place: string } | null,
+  planned: { plannedDate: string; plannedClassStart: number | null; place: string; classId: string | null } | null,
 ): Promise<ProtocolRow> {
-  const data = planned ?? { plannedDate: null, plannedClassStart: null, place: null }
+  const data = planned ?? { plannedDate: null, plannedClassStart: null, place: null, classId: null }
   const response = await tablesDB.updateRow({ databaseId: DATABASE_ID, tableId: PROTOCOLS_TABLE, rowId: id, data })
   return response as unknown as ProtocolRow
 }

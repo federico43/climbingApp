@@ -10,20 +10,23 @@ import {
 const THU = "2026-12-10"
 
 // A class pick vs an own-time pick.
-assert.deepEqual(plannedOf("2026-12-11", 8), { plannedDate: "2026-12-11", plannedClassStart: 8, place: "gym" })
-assert.deepEqual(plannedOf("2026-12-12", null), { plannedDate: "2026-12-12", plannedClassStart: null, place: "home" })
-assert.deepEqual(plannedOf("2026-12-12", null, "gym"), { plannedDate: "2026-12-12", plannedClassStart: null, place: "gym" })
+const FRI8 = { id: "c-fri8", start: 8 }
+assert.deepEqual(plannedOf("2026-12-11", FRI8), { plannedDate: "2026-12-11", plannedClassStart: 8, place: "gym", classId: "c-fri8" })
+assert.deepEqual(plannedOf("2026-12-12", null), { plannedDate: "2026-12-12", plannedClassStart: null, place: "home", classId: null })
+assert.deepEqual(plannedOf("2026-12-12", null, "gym"), { plannedDate: "2026-12-12", plannedClassStart: null, place: "gym", classId: null })
 
 // Labels.
-assert.equal(plannedLabel(plannedOf("2026-12-11", 8)), "Fri 11 Dec · 8:00 AM class at Trepa")
+assert.equal(plannedLabel(plannedOf("2026-12-11", FRI8)), "Fri 11 Dec · 8:00 AM class at Trepa")
 assert.equal(plannedLabel(plannedOf("2026-12-12", null)), "Sat 12 Dec · Home")
-assert.equal(shortPlannedLabel(plannedOf("2026-12-15", 18)), "Tue 15 · 6:00 PM class")
+assert.equal(shortPlannedLabel(plannedOf("2026-12-15", { id: "c-tue", start: 18 })), "Tue 15 · 6:00 PM class")
 assert.equal(shortPlannedLabel(plannedOf("2026-12-12", null, "gym")), "Sat 12 · Trepa")
 
 // A row back to what it was planned as.
 assert.equal(plannedFromRow({ $id: "a", name: "A" }), null)
 assert.deepEqual(plannedFromRow({ $id: "a", name: "A", plannedDate: "2026-12-12", place: "gym" }), plannedOf("2026-12-12", null, "gym"))
-assert.deepEqual(plannedFromRow({ $id: "a", name: "A", plannedDate: "2026-12-11", plannedClassStart: 8, place: "gym" }), plannedOf("2026-12-11", 8))
+assert.deepEqual(plannedFromRow({ $id: "a", name: "A", plannedDate: "2026-12-11", plannedClassStart: 8, place: "gym", classId: "c-fri8" }), plannedOf("2026-12-11", FRI8))
+// Older rows (date + start only) keep a null class id.
+assert.equal(plannedFromRow({ $id: "a", name: "A", plannedDate: "2026-12-11", plannedClassStart: 8 })?.classId, null)
 
 // Weeks a window touches: Thu 10 Dec + 7 days = this week and next.
 assert.deepEqual(weekStartsFor(THU, 7), ["2026-12-07", "2026-12-14"])
@@ -31,22 +34,22 @@ assert.deepEqual(weekStartsFor("2026-12-07", 7), ["2026-12-07"])
 
 // The athlete's classes of a week, with dates (Fri = day 4).
 const classes = [
-  { day: 4, start: 8, roster: ["p1", "p2"] },
-  { day: 1, start: 18, roster: ["p1"] },
-  { day: 2, start: 9.5, roster: ["p3"] },
+  { id: "c-fri8", day: 4, start: 8, roster: ["p1", "p2"] },
+  { id: "c-tue", day: 1, start: 18, roster: ["p1"] },
+  { id: "c-wed", day: 2, start: 9.5, roster: ["p3"] },
 ]
 assert.deepEqual(slotsOfWeek("2026-12-07", classes, "p1"), [
-  { date: "2026-12-11", start: 8 },
-  { date: "2026-12-08", start: 18 },
+  { id: "c-fri8", date: "2026-12-11", start: 8 },
+  { id: "c-tue", date: "2026-12-08", start: 18 },
 ])
 assert.deepEqual(othersOnClass(["p1", "p2"], "p1"), ["p2"])
 
 // Days of the panel with classes and what's already on them.
 const dated: DatedWorkout[] = [
-  { $id: "w3", name: "Workout 3", plannedDate: "2026-12-11", plannedClassStart: 8, place: "gym" },
+  { $id: "w3", name: "Workout 3", plannedDate: "2026-12-11", plannedClassStart: 8, place: "gym", classId: "c-fri8" },
   { $id: "h1", name: "Jump rope", plannedDate: "2026-12-12", place: "home" },
 ]
-const days = dayOptions(THU, 7, [{ date: "2026-12-11", start: 8 }, { date: "2026-12-15", start: 18 }], dated)
+const days = dayOptions(THU, 7, [{ id: "c-fri8", date: "2026-12-11", start: 8 }, { id: "c-tue15", date: "2026-12-15", start: 18 }], dated)
 assert.equal(days.length, 7)
 assert.equal(days[0].date, THU)
 assert.deepEqual(days[1].classes.map((c) => [c.start, c.workout?.$id]), [[8, "w3"]])
@@ -55,9 +58,15 @@ assert.deepEqual(days[5].classes.map((c) => [c.start, c.workout]), [[18, null]])
 assert.equal(days[0].classes.length, 0)
 
 // Conflicts: same class; own time = same date and place; moving itself is fine.
-assert.equal(conflictOf(plannedOf("2026-12-11", 8), dated)?.$id, "w3")
-assert.equal(conflictOf(plannedOf("2026-12-11", 8), dated, "w3"), null)
-assert.equal(conflictOf(plannedOf("2026-12-11", 9.5), dated), null)
+assert.equal(conflictOf(plannedOf("2026-12-11", FRI8), dated)?.$id, "w3")
+assert.equal(conflictOf(plannedOf("2026-12-11", FRI8), dated, "w3"), null)
+assert.equal(conflictOf(plannedOf("2026-12-11", { id: "c-fri930", start: 9.5 }), dated), null)
+// Two classes at the same time that day: told apart by id.
+assert.equal(conflictOf(plannedOf("2026-12-11", { id: "c-other8", start: 8 }), dated), null)
+// A class workout saved before ids (date + start only) still conflicts by time.
+assert.equal(conflictOf(plannedOf("2026-12-11", FRI8), [{ $id: "old", name: "Old", plannedDate: "2026-12-11", plannedClassStart: 8 }])?.$id, "old")
+// A workout linked by id stays on its class in the panel.
+assert.deepEqual(dayOptions("2026-12-11", 1, [{ id: "c-fri8", date: "2026-12-11", start: 9 }], dated)[0].classes.map((c) => c.workout?.$id), ["w3"])
 assert.equal(conflictOf(plannedOf("2026-12-12", null), dated)?.$id, "h1")
 assert.equal(conflictOf(plannedOf("2026-12-12", null, "gym"), dated), null)
 // An own-time pick never collides with a class on that date.

@@ -443,6 +443,16 @@ async function fillFromDefaults(ctx, classes, users, onlyUser, paused, stepsOut)
   return added
 }
 
+// Workouts the coach put on a class (protocol.classId, the app's
+// utils/dayPlan.ts) move with it: their day and start follow the class, so
+// Home and the missed-workout check (missedWorkouts.js) see the new time.
+// Before scripts/day-plan/create-columns.mjs adds classId there are none.
+async function moveClassWorkouts(ctx, classId, date, start) {
+  let rows = []
+  try { rows = await ctx.db.list(PROTOCOLS, [ctx.q.equal("classId", classId)]) } catch { return }
+  for (const w of rows) await ctx.db.update(PROTOCOLS, w.$id, { plannedDate: date, plannedClassStart: start })
+}
+
 // ── Coach: publish a week (the classes and blocked times drafted on the phone)
 // body: { weekStart, classes: [{ id?, day, start }], blocks: [{ day, start, end, all? }] }
 async function publish(ctx, userId, body) {
@@ -486,6 +496,7 @@ async function publish(ctx, userId, body) {
     if (old) {
       if (old.day !== c.day || old.start !== c.start) {
         const moved = await ctx.db.update(CLASSES, old.$id, { day: c.day, start: c.start })
+        await moveClassWorkouts(ctx, old.$id, addDays(weekStart, c.day), c.start)
         // Fixing the time of a class that already happened: nobody is told.
         if (classMs(old) > now.ms) for (const a of old.roster ?? []) changedFor.set(a, `${classLabel(old)} moved to ${classLabel(c)}.`)
         kept.push(moved ?? { ...old, day: c.day, start: c.start })
