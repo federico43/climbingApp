@@ -298,7 +298,8 @@ function PlanBody({
       {pause && (pausedNow || pauseSoon) ? (
         <PauseCard pause={pause} now={pausedNow} />
       ) : latest && (
-        <View>
+        // No card box around the workout: a little more air before what follows.
+        <View style={{ marginBottom: 12 }}>
           <Mono color={t.ink} size={12} style={{ marginBottom: 12 }}>Active workout</Mono>
           <HomeWorkoutCard
             workout={latest}
