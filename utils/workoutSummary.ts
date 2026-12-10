@@ -6,16 +6,15 @@ import { EXPLORATION_PART_MIN } from "@/utils/routeExploration"
 import { isBenchmarkBlock } from "@/utils/benchmark"
 import type { BlockRow } from "@/services/BoulderGraphService"
 import { type Adaptation, resolveAdaptation } from "@/utils/adaptations"
-import { findLibraryBlock } from "@/utils/planWorkout"
+import { findLibraryBlock, planBlockDraft } from "@/utils/planWorkout"
 import {
-  MAIN_COMPANION_BLOCK,
-  mainBlockRun,
-  PLAN_FOCUS_LABEL,
-  type PlanFocus,
   TEST_BLOCK,
   WARMUP_INTERVALS_BLOCK,
+  workoutParts,
   type WorkoutSpec,
 } from "@/utils/planRotation"
+import { WARMUP_PILLAR_LABEL } from "@/utils/progression/constraintWarmup"
+import { planBlockKeyOf } from "@/utils/planDrills"
 import { normalizeProjectBlock } from "@/utils/progression/projectBouldering"
 import { colourLabel } from "@/utils/boulderColours"
 import { SC_PLAN_RULES } from "@/utils/scPlanBuilder"
@@ -131,7 +130,9 @@ const toMinutes = (secs: number) => Math.max(5, Math.round(secs / 60 / 5) * 5)
 
 function phaseOf(b: any): PhaseKey {
   if (b.type === "strength_conditioning") return "sc"
-  if (b.type === "constraint_warmup" || b.type === "route_exploration" || (b.type === "intervals" && b.kind === "warmup")) return "warmup"
+  // The plan's Technique drill and Fall practice come before the main
+  // climbing too (each its own group, see summarizeBlocks).
+  if (b.type === "constraint_warmup" || b.type === "route_exploration" || (b.type === "intervals" && b.kind === "warmup") || planBlockKeyOf(b)) return "warmup"
   if (b.adaptation === "test" || isBenchmarkBlock(b) || (b.type === TEST_BLOCK.type && (b.blockName ?? "").trim().toLowerCase() === TEST_BLOCK.name.toLowerCase())) return "test"
   return "main"
 }
@@ -188,6 +189,7 @@ function summarizeGroup(key: PhaseKey, blocks: any[], minutes: number): PhaseSum
   }
   if (key === "warmup") {
     if (first.type === "route_exploration") return { ...base, title: first.blockName || "Route exploration", detail: explorationDetail(first) }
+    if (planBlockKeyOf(first)) return { ...base, title: first.blockName, detail: first.timeLimit ? `${first.timeLimit} min` : "" }
     if (first.type === "intervals") {
       // 1 on 1 off goes in untagged (§6.2) — a general warm-up, not power endurance.
       const adaptation: Adaptation = first.adaptation ? resolveAdaptation(first) : "general"
@@ -224,13 +226,16 @@ export function summarizeBlocks(blocks: any[], history: DurationHistory): Workou
     const secs = group.reduce((t, b) => t + estimateBlockSeconds(b, history), 0)
     phases.push(summarizeGroup(groupKey, group, toMinutes(secs)))
   }
+  let solo = false // the group is a drill or Fall practice: one block alone
   for (const b of blocks) {
     const key = phaseOf(b)
-    if (key !== groupKey) {
+    const own = !!planBlockKeyOf(b)
+    if (key !== groupKey || own || solo) {
       flush()
       group = []
       groupKey = key
     }
+    solo = own
     group.push(b)
   }
   flush()
@@ -238,12 +243,13 @@ export function summarizeBlocks(blocks: any[], history: DurationHistory): Workou
 }
 
 // An upcoming workout from the rotation (docs/training-plan.md §5, §7.2):
-// the same phases Build will produce, timed from the library blocks and
-// the athlete's history. Specific constraints / exercises are picked at
-// build time, so they're counted, not named.
+// the same phases, in the same order, Build will produce (workoutParts),
+// timed from the library blocks and the athlete's history. Specific
+// constraints / exercises are picked at build time, so they're counted,
+// not named.
 export function summarizeSpec(
   spec: WorkoutSpec,
-  plan: { focus: PlanFocus | null; hasMobility: boolean; scPatterns: unknown[] },
+  plan: { hasMobility: boolean; scPatterns: unknown[] },
   library: BlockRow[],
   history: DurationHistory,
 ): WorkoutSummary {
@@ -255,13 +261,7 @@ export function summarizeSpec(
   }
   const phases: PhaseSummary[] = []
 
-  // Route exploration goes first, before S&C (Fear management plans).
-  if (spec.warmup === "exploration") {
-    const ex = { type: "route_exploration", blockName: "Route exploration", timeLimit: EXPLORATION_PART_MIN, projectTime: EXPLORATION_PART_MIN, adaptation: "fear_management" }
-    phases.push(summarizeGroup("warmup", [ex], toMinutes(estimateBlockSeconds(ex, history))))
-  }
-
-  if (spec.scFocus) {
+  const scPhase = (scFocus: Focus): PhaseSummary => {
     // Same layout as utils/scPlanBuilder.ts buildScBlocks: one pattern → its
     // 1–2 exercises by sets; 2–4 → pairs; none → mobility only. (A plan with
     // S&C, no patterns and no mobility predates patterns: counted as 4.)
@@ -271,7 +271,7 @@ export function summarizeSpec(
       ? Array.from({ length: Math.min(2, Math.max(1, picks ?? 2)) }, () => 1)
       : Array.from({ length: Math.ceil(n / 2) }, (_, i) => Math.min(2, n - i * 2))
     const exercises = mainSizes.reduce((t, k) => t + k, 0)
-    const restNoMobility = spec.scFocus === "hypertrophy" ? SC_PLAN_RULES.restHypertrophy : SC_PLAN_RULES.restOther
+    const restNoMobility = scFocus === "hypertrophy" ? SC_PLAN_RULES.restHypertrophy : SC_PLAN_RULES.restOther
     const sc = (count: number, rest: number) => ({
       type: "strength_conditioning",
       rounds: SC_PLAN_RULES.rounds,
@@ -285,52 +285,70 @@ export function summarizeSpec(
         ]
       : mainSizes.map((k) => sc(k, restNoMobility))
     const secs = blocks.reduce((t, b) => t + estimateBlockSeconds(b, history), 0)
-    phases.push({
+    return {
       key: "sc",
       label: PHASE_LABEL.sc,
       adaptation: "conditioning",
-      title: exercises === 0 ? "Mobility" : FOCUS_LABEL[spec.scFocus],
+      title: exercises === 0 ? "Mobility" : FOCUS_LABEL[scFocus],
       detail: exercises === 0
         ? `4 mobility exercises · ${plural(SC_PLAN_RULES.rounds, "round")}`
         : `${plural(exercises, "exercise")}${n === 1 && exercises > 1 ? " by sets" : ""}${plan.hasMobility ? " + mobility" : ""} · ${plural(SC_PLAN_RULES.rounds, "round")}`,
       minutes: toMinutes(secs),
-    })
-  }
-
-  // The Density test isn't in the workout — it's homework (§8).
-  if (spec.warmup === "constraints" && plan.focus) {
-    const one = { type: "constraint_warmup", blockName: "", targetAttempts: 3 }
-    phases.push({
-      key: "warmup",
-      label: PHASE_LABEL.warmup,
-      adaptation: plan.focus, // the focus picks the constraints (§6.1)
-      title: "3 constraints",
-      detail: `${PLAN_FOCUS_LABEL[plan.focus]} focus`,
-      minutes: toMinutes(3 * estimateBlockSeconds(one, history)),
-    })
-  } else if (spec.warmup === "one_on_one_off") {
-    const warm = { ...fromLibrary(WARMUP_INTERVALS_BLOCK), kind: "warmup", series: 4 }
-    phases.push(summarizeGroup("warmup", [warm], toMinutes(estimateBlockSeconds(warm, history))))
-  }
-
-  // Conditioning plans: S&C only.
-  if (!spec.mainBlock) return { phases, minutes: phases.reduce((t, p) => t + p.minutes, 0) }
-  const main = fromLibrary(spec.mainBlock)
-  const run = mainBlockRun(spec.mainBlock)
-  const mainBlocks = Array.from({ length: run.copies }, () => ({
-    ...main, adaptation: spec.mainType, ...(run.timeLimit ? { timeLimit: run.timeLimit } : {}),
-  }))
-  // Power days: Coordination boulders × 2 after Power boulders × 2.
-  const companionRef = MAIN_COMPANION_BLOCK[spec.mainType]
-  if (companionRef) {
-    const companion = fromLibrary(companionRef)
-    const crun = mainBlockRun(companionRef)
-    for (let i = 0; i < crun.copies; i++) {
-      mainBlocks.push({ ...companion, adaptation: spec.mainType, ...(crun.timeLimit ? { timeLimit: crun.timeLimit } : {}) })
     }
   }
-  const mainSecs = mainBlocks.reduce((t, b) => t + estimateBlockSeconds(b, history), 0)
-  phases.push(summarizeGroup("main", mainBlocks, toMinutes(mainSecs)))
+
+  const warmupPhase = (): PhaseSummary | null => {
+    if (spec.warmup === "constraints" && spec.constraints) {
+      const one = { type: "constraint_warmup", blockName: "", targetAttempts: 3 }
+      return {
+        key: "warmup",
+        label: PHASE_LABEL.warmup,
+        adaptation: "technique",
+        title: "3 constraints",
+        detail: `${WARMUP_PILLAR_LABEL[spec.constraints]} list`,
+        minutes: toMinutes(3 * estimateBlockSeconds(one, history)),
+      }
+    }
+    if (spec.warmup === "one_on_one_off") {
+      const warm = { ...fromLibrary(WARMUP_INTERVALS_BLOCK), kind: "warmup", series: 4 }
+      return summarizeGroup("warmup", [warm], toMinutes(estimateBlockSeconds(warm, history)))
+    }
+    if (spec.warmup === "drill" && spec.drill) {
+      const drill = planBlockDraft(spec.drill, library)
+      return summarizeGroup("warmup", [drill], toMinutes(estimateBlockSeconds(drill, history)))
+    }
+    return null
+  }
+
+  // The climbing blocks between two other parts make one Main phase.
+  let main: any[] = []
+  const flushMain = () => {
+    if (main.length === 0) return
+    phases.push(summarizeGroup("main", main, toMinutes(main.reduce((t, b) => t + estimateBlockSeconds(b, history), 0))))
+    main = []
+  }
+  for (const part of workoutParts(spec)) {
+    if (part.part === "block") {
+      const b = fromLibrary(part.ref)
+      for (let i = 0; i < part.copies; i++) main.push({ ...b, adaptation: spec.mainType, ...(part.timeLimit ? { timeLimit: part.timeLimit } : {}) })
+      continue
+    }
+    flushMain()
+    if (part.part === "exploration") {
+      // Route exploration goes first, as the whole warm-up.
+      const ex = { type: "route_exploration", blockName: "Route exploration", timeLimit: EXPLORATION_PART_MIN, projectTime: EXPLORATION_PART_MIN, adaptation: "fear_management" }
+      phases.push(summarizeGroup("warmup", [ex], toMinutes(estimateBlockSeconds(ex, history))))
+    } else if (part.part === "sc" && spec.scFocus) {
+      phases.push(scPhase(spec.scFocus))
+    } else if (part.part === "warmup") {
+      const w = warmupPhase()
+      if (w) phases.push(w)
+    } else if (part.part === "fall_practice") {
+      const fall = planBlockDraft("fall_practice", library)
+      phases.push(summarizeGroup("warmup", [fall], toMinutes(estimateBlockSeconds(fall, history))))
+    }
+  }
+  flushMain()
 
   return { phases, minutes: phases.reduce((t, p) => t + p.minutes, 0) }
 }

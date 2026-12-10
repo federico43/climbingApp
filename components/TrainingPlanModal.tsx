@@ -1,5 +1,6 @@
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { MOVEMENT_TYPES, MOVEMENT_TYPE_COLOR, MOVEMENT_TYPE_LABEL, MovementType, isJointPattern } from "@/utils/movementTypes"
+import { legacyCycle } from "@/utils/planTraits"
 import {
   DEFAULT_START_TYPE, EXERCISES_PER_PATTERN, MAIN_CYCLE, PLAN_FOCUSES, PLAN_FOCUS_LABEL, SC_PATTERN_MAX, SC_PATTERN_MIN, scPatternMax,
   localDateStr, mainTypeFor, mainTypeLabel, planEndFor, type MainType, type PlanFocus, type PlanKind, type ScPattern,
@@ -318,7 +319,7 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
               <>
                 <Text style={s.label}>First workout</Text>
                 <Text style={s.sub2}>
-                  {MAIN_CYCLE.map((_, i) => mainTypeLabel(mainTypeFor(i + 1, startType), kind)).join(" → ")} → …
+                  {MAIN_CYCLE.map((_, i) => mainTypeLabel(mainTypeFor(i + 1, legacyCycle(startType)), kind)).join(" → ")} → …
                 </Text>
                 <View style={s.chipWrap}>
                   {MAIN_CYCLE.map((t) => {

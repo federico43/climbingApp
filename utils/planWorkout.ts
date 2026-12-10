@@ -1,19 +1,26 @@
 import type { Block } from "@/components/workoutBlocks"
 import type { BlockRow, ExerciseRow, SessionRow } from "@/services/BoulderGraphService"
-import { suggestWarmup, warmupCandidates, warmupPillarFor, warmupUsage, type WarmupPick } from "@/utils/progression/constraintWarmup"
+import { suggestWarmup, warmupCandidates, warmupUsage, type WarmupPick } from "@/utils/progression/constraintWarmup"
 import { INTERVALS_RULES } from "@/utils/progression/profiles"
 import { EXPLORATION_BREATHING_MIN, EXPLORATION_DEFAULT_DESCRIPTION, EXPLORATION_PART_MIN, EXPLORATION_WARMUP_MIN, explorationStartColour } from "@/utils/routeExploration"
-import { EXPLORATION_BLOCK, MAIN_BLOCK_COPIES, MAIN_BLOCKS, MAIN_COMPANION_BLOCK, mainBlockRun, TEST_BLOCK, WARMUP_INTERVALS_BLOCK, type LibraryBlockRef, type PlanShape, type WorkoutSpec } from "@/utils/planRotation"
+import { EXPLORATION_BLOCK, MAIN_BLOCKS, MAIN_COMPANION_BLOCK, TEST_BLOCK, WARMUP_INTERVALS_BLOCK, workoutParts, type LibraryBlockRef, type PlanShape, type WorkoutSpec } from "@/utils/planRotation"
+import { PLAN_BLOCK_MINUTES, PLAN_BLOCK_TEXT, planBlockKeyOf, type PlanBlockKey } from "@/utils/planDrills"
 import { buildScBlocks, type ScBlockDraft } from "@/utils/scPlanBuilder"
 import { benchmarkBlockDraft, benchmarkComparison } from "@/utils/benchmark"
 import type { SavedPullupTest } from "@/utils/pullupAssessment"
 
-// A training-plan workout as blocks (docs/training-plan.md §5):
-//   S&C → warm-up → main block × 2 (the same library block twice; Max
-//   bouldering × 3 of 15 min, see mainBlockRun)
-//   (Power days: + Coordination boulders × 2 after it)
-// or, on a Fear management route exploration day:
-//   route exploration → S&C → main block × 2
+// A training-plan workout as blocks (docs/training-plan.md §5), in the
+// order workoutParts gives (utils/planRotation.ts, plan redesign
+// 2026-12-10):
+//   warm-up → Fall practice (Mental) → block 1 → S&C → blocks 2 and 3
+//   (Fixed order: Strength = Project bouldering → Max bouldering → Project
+//   bouldering; Power endurance = Project bouldering → 4x4 → Base 1; Power
+//   = Power boulders → Coordination boulders → Project bouldering)
+// or, with S&C at the start (as before): S&C → warm-up → …
+// or, on Alternate plans (as before): the main block × 2 (Max bouldering
+//   × 3 of 15 min, see mainBlockRun; Power days + Coordination boulders × 2)
+// or, on the week's route exploration day: the exploration first, as the
+//   whole warm-up, in place of the first Project bouldering;
 // or, on a conditioning plan (no climbing): S&C only.
 // On a test day (first workout, and the first one of the last week) the
 // tests come back separately in `homework` — the athlete does them on a day
@@ -75,7 +82,26 @@ export function explorationDraft(library: BlockRow[], flash: string | null | und
   } as PlanBlockDraft
 }
 
-function warmupDrafts(plan: PlanShape, spec: WorkoutSpec, library: BlockRow[], sessions: SessionRow[], flash: string | null | undefined, warnings: string[]): PlanBlockDraft[] {
+// The Technique drills and Fall practice (utils/planDrills.ts): the coach's
+// library copy of the same name if there is one (its text wins), else the
+// built-in text; 15 minutes on the header timer either way. Fall practice
+// can be skipped from its first screen.
+export function planBlockDraft(key: PlanBlockKey, library: BlockRow[]): PlanBlockDraft {
+  const text = PLAN_BLOCK_TEXT[key]
+  const row = findLibraryBlock({ name: text.name, type: "free_session" }, library)
+  const base: any = row
+    ? cloneLibraryBlock(row)
+    : { type: "free_session", blockName: text.name, description: text.description, notePrompt: text.notePrompt, noteExample: text.noteExample }
+  return {
+    ...base,
+    adaptation: base.adaptation || text.adaptation,
+    timeLimit: base.timeLimit || PLAN_BLOCK_MINUTES,
+    planBlock: key,
+    ...(key === "fall_practice" ? { skippable: true } : {}),
+  } as PlanBlockDraft
+}
+
+function warmupDrafts(spec: WorkoutSpec, library: BlockRow[], sessions: SessionRow[], flash: string | null | undefined, warnings: string[]): PlanBlockDraft[] {
   if (spec.warmup === "one_on_one_off") {
     const row = findLibraryBlock(WARMUP_INTERVALS_BLOCK, library)
     if (!row) {
@@ -87,15 +113,15 @@ function warmupDrafts(plan: PlanShape, spec: WorkoutSpec, library: BlockRow[], s
     const { adaptation: _adaptation, ...base } = cloneLibraryBlock(row) as any
     return [{ ...base, kind: "warmup", series: INTERVALS_RULES.warmupSeries }]
   }
-  if (spec.warmup === "none") return []
-  const pillar = plan.focus ? warmupPillarFor(plan.focus) : null
+  if (spec.warmup === "drill") return spec.drill ? [planBlockDraft(spec.drill, library)] : []
+  if (spec.warmup !== "constraints") return []
   const candidates = warmupCandidates(library)
-  const picks = pillar ? suggestWarmup(candidates, pillar, warmupUsage(sessions, candidates), flash) : null
+  const picks = spec.constraints ? suggestWarmup(candidates, spec.constraints, warmupUsage(sessions, candidates), flash) : null
   if (!picks) {
-    warnings.push("No constraint warm-ups in the rotation for this plan's focus — warm-up left out.")
+    warnings.push("No constraint warm-ups in the rotation for this list — warm-up left out.")
     return []
   }
-  if (picks.length < 3) warnings.push(`Only ${picks.length} constraint warm-up(s) for this plan's focus.`)
+  if (picks.length < 3) warnings.push(`Only ${picks.length} constraint warm-up(s) for this list.`)
   return constraintWarmupDrafts(picks, library)
 }
 
@@ -135,12 +161,7 @@ export function buildPlanWorkout(
 ): PlanWorkout {
   const warnings: string[] = []
   const blocks: PlanBlockDraft[] = []
-  // Exploration goes before everything, S&C included (coach 2026-11-05).
-  if (spec.warmup === "exploration") blocks.push(explorationDraft(library, flash))
-
-  const sc = buildScBlocks(plan, spec, exercises, sessions, pullupTest)
-  blocks.push(...sc.blocks)
-  warnings.push(...sc.warnings)
+  const homework: PlanBlockDraft[] = []
 
   const libraryBlock = (ref: LibraryBlockRef, copies = 1, into = blocks, timeLimit?: number) => {
     const row = findLibraryBlock(ref, library)
@@ -154,31 +175,34 @@ export function buildPlanWorkout(
     }
   }
 
-  const homework: PlanBlockDraft[] = []
-  if (!spec.mainBlock) return { blocks, homework, warnings } // conditioning: S&C only
-  if (spec.withTest) {
+  const sc = buildScBlocks(plan, spec, exercises, sessions, pullupTest)
+  warnings.push(...sc.warnings)
+  if (spec.mainBlock && spec.withTest) {
     libraryBlock(TEST_BLOCK, 1, homework)
     const first = spec.index === 1 ? null : benchmarkComparison(sessions, plan.windowStart)
     if (spec.index !== 1 && !first) warnings.push("No Benchmark logged yet in this plan — the athlete will pick a new sequence, so there's nothing to compare it with.")
     homework.push(benchmarkBlockDraft(first?.routeId ?? null) as PlanBlockDraft)
   }
-  if (spec.warmup !== "exploration") blocks.push(...warmupDrafts(plan, spec, library, sessions, flash, warnings))
-  const run = mainBlockRun(spec.mainBlock)
-  libraryBlock(spec.mainBlock, run.copies, blocks, run.timeLimit)
-  const companion = MAIN_COMPANION_BLOCK[spec.mainType]
-  if (companion) libraryBlock(companion, mainBlockRun(companion).copies, blocks, mainBlockRun(companion).timeLimit)
+
+  for (const part of workoutParts(spec)) {
+    if (part.part === "exploration") blocks.push(explorationDraft(library, flash))
+    else if (part.part === "sc") blocks.push(...sc.blocks)
+    else if (part.part === "warmup") blocks.push(...warmupDrafts(spec, library, sessions, flash, warnings))
+    else if (part.part === "fall_practice") blocks.push(planBlockDraft("fall_practice", library))
+    else libraryBlock(part.ref, part.copies, blocks, part.timeLimit)
+  }
 
   return { blocks, homework, warnings }
 }
 
 // ─── Swaps in the builder (Edit details) ────────────────────────────────────
-// The plan card's focus and ⇄ Swaps also work once the workout is open in
-// the builder (coach 2026-12-06): only the changed part's blocks are
-// replaced, so the coach's edits to the rest stay. A plan workout's parts,
-// from its blocks:
+// The plan card's session pills and ⇄ Swaps also work once the workout is
+// open in the builder (coach 2026-12-06): only the changed parts' blocks
+// are replaced, so the coach's edits to the rest stay. A plan workout's
+// parts, from its blocks (the drill and Fall practice go with the warm-up):
 export type PlanPart = "sc" | "warmup" | "main"
 
-type PartBlock = { type: string; blockName?: string; kind?: string }
+type PartBlock = { type: string; blockName?: string; kind?: string; planBlock?: string }
 
 const isLibraryRef = (b: PartBlock, ref: LibraryBlockRef) => b.type === ref.type && !!b.blockName && sameName(b.blockName, ref.name)
 const MAIN_PART_REFS: LibraryBlockRef[] = [
@@ -188,38 +212,117 @@ const MAIN_PART_REFS: LibraryBlockRef[] = [
 
 export function planPartOf(b: PartBlock): PlanPart | null {
   if (b.type === "strength_conditioning") return "sc"
-  if (b.type === "constraint_warmup" || b.type === "route_exploration") return "warmup"
+  if (b.type === "constraint_warmup" || b.type === "route_exploration" || planBlockKeyOf(b)) return "warmup"
   if (b.type === "intervals" && (b.kind === "warmup" || isLibraryRef(b, WARMUP_INTERVALS_BLOCK))) return "warmup"
   if (MAIN_PART_REFS.some((ref) => isLibraryRef(b, ref))) return "main"
   return null
 }
 
+// The parts in order, one entry per run of blocks (blocks of no part —
+// the coach's own, the tests — left out).
+function partRuns<T extends PartBlock>(blocks: T[]): { part: PlanPart; blocks: T[] }[] {
+  const runs: { part: PlanPart; blocks: T[] }[] = []
+  for (const b of blocks) {
+    const part = planPartOf(b)
+    if (!part) continue
+    const last = runs[runs.length - 1]
+    if (last?.part === part) last.blocks.push(b)
+    else runs.push({ part, blocks: [b] })
+  }
+  return runs
+}
+
 // `current` with each of `parts` replaced by that part's blocks in
-// `generated` (the workout rebuilt with the changed spec), where the old ones
-// were. Where there were none: route exploration first, other warm-ups before
-// the main block, S&C at the start (after the exploration), main at the end.
+// `generated` (the whole workout rebuilt with the changed spec).
+// Same layout (the same parts in the same order, e.g. an S&C focus, a
+// 1 on 1 off for the constraints, or Strength ↔ Power endurance): each run
+// of a changed part is replaced where it is, and the coach's order stays.
+// New layout (the route exploration day comes or goes, or a session with
+// S&C elsewhere): the workout takes the generated order, with the coach's
+// blocks of the unchanged parts in their slots. Either way the coach's own
+// blocks (no part) stay after the same run of blocks they followed.
 export function replacePlanParts<T extends PartBlock>(current: T[], generated: T[], parts: PlanPart[]): T[] {
-  let out = [...current]
-  for (const part of parts) {
-    const fresh = generated.filter((b) => planPartOf(b) === part)
-    const first = out.findIndex((b) => planPartOf(b) === part)
-    const wasExploration = out.some((b) => b.type === "route_exploration")
-    out = out.filter((b) => planPartOf(b) !== part)
-    const isExploration = fresh.some((b) => b.type === "route_exploration")
-    let at: number
-    if (part === "warmup" && (isExploration || wasExploration || first < 0)) {
-      // Exploration goes before everything; the other warm-ups after S&C.
-      const main = out.findIndex((b) => planPartOf(b) === "main")
-      at = isExploration ? 0 : main >= 0 ? main : out.length
-    } else if (first >= 0) {
-      at = first
-    } else if (part === "sc") {
-      at = out.findIndex((b) => b.type !== "route_exploration")
-      if (at < 0) at = out.length
-    } else {
-      at = out.length
-    }
-    out.splice(at, 0, ...fresh)
+  const curRuns = partRuns(current)
+  const genRuns = partRuns(generated)
+  const sameLayout = curRuns.length === genRuns.length && curRuns.every((r, i) => r.part === genRuns[i].part)
+  if (sameLayout) {
+    const fresh = new Map<T, T[]>() // first block of a replaced run → its new blocks
+    const drop = new Set<T>()
+    curRuns.forEach((r, i) => {
+      if (!parts.includes(r.part)) return
+      fresh.set(r.blocks[0], genRuns[i].blocks)
+      r.blocks.forEach((b) => drop.add(b))
+    })
+    return current.flatMap((b) => fresh.get(b) ?? (drop.has(b) ? [] : [b]))
+  }
+  // The coach's blocks of each unchanged part, in order, into its slots.
+  const kept = new Map<PlanPart, T[]>()
+  for (const b of current) {
+    const part = planPartOf(b)
+    if (part && !parts.includes(part)) kept.set(part, [...(kept.get(part) ?? []), b])
+  }
+  const out: T[] = []
+  const lastAt = new Map<PlanPart, number>()
+  for (const g of generated) {
+    const part = planPartOf(g)
+    if (!part) continue
+    if (parts.includes(part)) { out.push(g); continue }
+    const mine = kept.get(part)?.shift()
+    if (!mine) continue // the coach took it out
+    out.push(mine)
+    lastAt.set(part, out.length)
+  }
+  // More of a part than the new layout has room for: after its last one.
+  for (const [part, rest] of kept) {
+    if (rest.length === 0) continue
+    const at = lastAt.get(part) ?? out.length
+    out.splice(at, 0, ...rest)
+    for (const [p, i] of lastAt) if (i >= at) lastAt.set(p, i + rest.length)
+  }
+  // The coach's own blocks: after the k-th run of the part they followed
+  // (that part's last run when there are fewer now), or first.
+  const runEnds = new Map<PlanPart, number[]>()
+  partRunsAt(out).forEach((r) => runEnds.set(r.part, [...(runEnds.get(r.part) ?? []), r.end]))
+  const inserts = new Map<number, T[]>()
+  for (const { block, after } of ownBlocks(current)) {
+    const ends = after ? runEnds.get(after.part) : undefined
+    const at = !after ? 0 : ends?.length ? ends[Math.min(after.run, ends.length - 1)] : out.length
+    inserts.set(at, [...(inserts.get(at) ?? []), block])
+  }
+  const result: T[] = []
+  for (let i = 0; i <= out.length; i++) {
+    result.push(...(inserts.get(i) ?? []))
+    if (i < out.length) result.push(out[i])
+  }
+  return result
+}
+
+// Each run of part blocks with where it ends (the index after its last block).
+function partRunsAt<T extends PartBlock>(blocks: T[]): { part: PlanPart; end: number }[] {
+  const runs: { part: PlanPart; end: number }[] = []
+  blocks.forEach((b, i) => {
+    const part = planPartOf(b)
+    if (!part) return
+    const last = runs[runs.length - 1]
+    if (last?.part === part) last.end = i + 1
+    else runs.push({ part, end: i + 1 })
+  })
+  return runs
+}
+
+// The blocks of no part, each with the run it followed: the k-th run of a
+// part (counting that part's runs only), or null before every part.
+function ownBlocks<T extends PartBlock>(blocks: T[]): { block: T; after: { part: PlanPart; run: number } | null }[] {
+  const out: { block: T; after: { part: PlanPart; run: number } | null }[] = []
+  const runs = new Map<PlanPart, number>()
+  let prev: PlanPart | null = null
+  let after: { part: PlanPart; run: number } | null = null
+  for (const b of blocks) {
+    const part = planPartOf(b)
+    if (!part) { out.push({ block: b, after }); continue }
+    if (part !== prev) runs.set(part, (runs.get(part) ?? 0) + 1)
+    prev = part
+    after = { part, run: runs.get(part)! - 1 }
   }
   return out
 }

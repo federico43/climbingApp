@@ -90,6 +90,24 @@ assert.equal(taskInsertIndex([sc, warm, warm, proj, proj]), 3)
 assert.equal(taskInsertIndex([sc, proj, warm]), 1)
 assert.equal(taskInsertIndex([sc, warm]), 2)
 assert.equal(taskInsertIndex([sc]), 1)
+
+// plan redesign 2026-12-10: none on route exploration days (plan or not)…
+const explo = { type: "route_exploration", blockName: "Route exploration" }
+assert.equal(tasksAllowedFor(rows([explo, sc, proj])), false)
+assert.equal(tasksAllowedFor(rows([explo])), false)
+// …right before block 1, after the warm-up, the Technique drill and Fall practice…
+const drill = { type: "free_session", blockName: "Feet use", planBlock: "feet_use" }
+const fall = { type: "free_session", blockName: "Fall practice", planBlock: "fall_practice", skippable: true }
+const oneOnOne = { type: "intervals", blockName: "1 on 1 off", kind: "warmup" }
+const power = { type: "free_session", blockName: "Power boulders" }
+const coord = { type: "free_session", blockName: "Coordination boulders" }
+assert.equal(taskInsertIndex([warm, warm, warm, fall, proj, sc, proj]), 4)
+assert.equal(taskInsertIndex([drill, fall, proj, sc]), 2)
+assert.equal(taskInsertIndex([sc, warm, fall, proj]), 3)                          // S&C at the start
+assert.equal(taskInsertIndex([oneOnOne, fall, power, sc, coord, proj]), 2)         // a Power day: before Power boulders
+// …and the spray-wall blocks count as climbing (a Power day with 1 on 1 off gets them too)
+assert.equal(tasksAllowedFor(rows([sc, oneOnOne, power, power, coord, coord])), true)
+assert.equal(tasksAllowedFor(rows([drill, sc])), false)                            // a drill alone isn't a climbing block
 const run = withTaskBlocks([sc, warm, proj], two)
 assert.deepEqual(run.map((b) => b.blockName), ["S&C", "Warm", "Blue crux", "Drop knee", "Project"])
 // never twice, nothing with no tasks

@@ -12,7 +12,7 @@ import { MOVEMENT_TYPE_LABEL } from "@/utils/movementTypes"
 import { donePlanWorkouts, doneThisWeek } from "@/utils/planProgress"
 import { pauseOn } from "@/utils/planPauses"
 import {
-  alternateMainBlock, canRotate, isConditioningOnly, localDateStr, MAIN_BLOCK_COPIES, MAIN_COMPANION_BLOCK, MAIN_CYCLE, mainBlockRun, mainTypeLabel, nextPlanIndex, planIsOver, planWeek, specWithType, workoutSpec,
+  alternateMainBlock, isConditioningOnly, localDateStr, MAIN_BLOCK_COPIES, MAIN_COMPANION_BLOCK, MAIN_CYCLE, mainBlockRun, mainTypeLabel, nextPlanIndex, planIsOver, planWeek, specWithType, workoutSpec,
   PLAN_FOCUS_LABEL, PLAN_WEEKS, PLAN_WORKOUTS, WORKOUTS_PER_WEEK,
   type BuiltPlanWorkout, type MainType, type PlanShape, type WorkoutSpec,
 } from "@/utils/planRotation"
@@ -131,8 +131,9 @@ export function PlanCard({
     .map((w) => ({ planIndex: w.planIndex!, createdAt: w.$createdAt, blocks: w.blocks }))
   const nextIndex = nextPlanIndex(builtWorkouts)
   const planEnded = !!plan && planIsOver(plan, builtWorkouts, today)
-  // Plans made before v2 have no focus and can't be rotated.
-  const planShape: PlanShape | null = plan && canRotate(plan) ? plan : null
+  // Every plan rotates: plans made before traits (even before v2) are read
+  // from their focus (utils/planTraits.ts).
+  const planShape: PlanShape | null = plan
   const conditioning = !!plan && isConditioningOnly(plan)
   const rotationSpec: WorkoutSpec | null = planShape && !planEnded
     ? workoutSpec(planShape, nextIndex, builtWorkouts, today)
@@ -378,11 +379,6 @@ export function PlanCard({
       <Pressable style={t.card.primaryBtn} onPress={() => setPlanModal("new")}>
         <Text style={t.card.primaryBtnText}>Start a new plan</Text>
       </Pressable>
-    </View>
-  ) : !planShape ? (
-    // Plans made before v2 have no focus — the rotation needs one.
-    <View style={t.styles.box}>
-      <Text style={t.styles.boxText}>This plan was made before the new plan structure. Edit it to set a focus.</Text>
     </View>
   ) : null
 

@@ -79,6 +79,7 @@ import ReAnimated, { LinearTransition, runOnJS, useAnimatedStyle, useSharedValue
 import { SafeAreaView } from "react-native-safe-area-context"
 import { LinearGradient } from "expo-linear-gradient"
 import { isSprayBlock, SPRAY_DEFAULT_REST_S } from "@/utils/sprayBlocks"
+import type { PlanBlockKey } from "@/utils/planDrills"
 
 const WALL_IMAGE = require("@/assets/images/spraywall.jpg")
 
@@ -217,6 +218,12 @@ interface FreeSessionBlock extends BaseBlock {
   // Example text shown as the notes field's placeholder, e.g. "e.g. Tried
   // the blue overhang, fell on the last move".
   noteExample?: string
+  // A plan's Technique drill or Fall practice (utils/planDrills.ts), so the
+  // rotation can tell them apart whatever their text says.
+  planBlock?: PlanBlockKey
+  // The athlete can skip it from its first screen ("Not today", Fall
+  // practice). A skip logs nothing.
+  skippable?: boolean
   // Optional attached sequence — shown to the athlete during the session for
   // reference, with no attempt tracking (that's what the "sequence" block
   // type is for).

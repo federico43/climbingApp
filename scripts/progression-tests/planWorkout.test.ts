@@ -5,11 +5,12 @@
 
 import assert from "node:assert/strict"
 import {
-  alternateMainBlock, builtMainBlock, canRotate, hasBuiltMainBlock, mainTypeLabel, scPatternMax, builtMainType, coreFocusFor, localDateStr, mainTypeFor, MAIN_BLOCKS, nextPlanIndex, planEndFor, planIsOver, planWeek, workoutSpec, type BuiltPlanWorkout, type PlanShape,
-  mainBlockRun, effectiveFocus, noPowerFocusFor,
+  alternateMainBlock, builtMainBlock, hasBuiltMainBlock, mainTypeLabel, scPatternMax, builtMainType, coreFocusFor, localDateStr, mainTypeFor, MAIN_BLOCKS, nextPlanIndex, planEndFor, planIsOver, planWeek, workoutSpec, type BuiltPlanWorkout, type PlanShape,
+  mainBlockRun, effectiveFocus, noPowerFocusFor, type MainType,
 } from "@/utils/planRotation"
 import { buildScBlocks, inheritFocus, mobilityByRecency, orderPatterns } from "@/utils/scPlanBuilder"
 import { buildPlanWorkout, withUpcomingWorkouts } from "@/utils/planWorkout"
+import { DEFAULT_TRAITS, legacyCycle } from "@/utils/planTraits"
 import { focusesFor } from "@/utils/scProgression"
 import { planFromHistory } from "@/utils/scPrefill"
 
@@ -22,10 +23,14 @@ assert.equal(planWeek(start, "2026-10-12"), 2)
 assert.equal(planWeek(start, "2026-11-15"), 6)
 assert.equal(localDateStr(new Date(2026, 0, 9, 23, 30)), "2026-01-09") // local day, not UTC
 
+// Today's way, kept as options (Federico 2026-12-10): main blocks that
+// alternate, S&C at the start, one constraint list for the plan
+// (Technique), no route exploration. The new defaults are tested further
+// down ("plans without a focus").
 const plan: PlanShape = {
   windowStart: start,
   windowEnd: planEndFor(start),
-  focus: "technique",
+  traits: { ...DEFAULT_TRAITS, mainBlocks: "alternate", scPosition: "start", constraints: "technique", exploration: false },
   hasSc: true,
   hasMobility: true,
   scPatterns: [
@@ -51,11 +56,11 @@ assert.deepEqual([1, 2, 3].map((i) => spec(i).scFocus), ["max_force", "hypertrop
 assert.deepEqual([1, 2, 3, 4].map((i) => spec(i).exerciseSlot), [0, 1, 0, 1])
 assert.equal(workoutSpec({ ...plan, hasSc: false }, 1, [], start).scFocus, null)
 
-// ── start type: the cycle starts with the coach's pick; none / null = strength ──
+// ── the cycle: the plan's own; none / null = the default; an old plan's start type rotates it ──
 assert.deepEqual([1, 2, 3, 4].map((i) => mainTypeFor(i)), ["strength", "power_endurance", "power", "strength"])
 assert.deepEqual([1, 2, 3, 4].map((i) => mainTypeFor(i, null)), ["strength", "power_endurance", "power", "strength"])
-assert.deepEqual([1, 2, 3, 4].map((i) => mainTypeFor(i, "power")), ["power", "strength", "power_endurance", "power"])
-const pePlan: PlanShape = { ...plan, startType: "power_endurance" }
+assert.deepEqual([1, 2, 3, 4].map((i) => mainTypeFor(i, legacyCycle("power"))), ["power", "strength", "power_endurance", "power"])
+const pePlan: PlanShape = { ...plan, traits: { ...plan.traits!, cycle: legacyCycle("power_endurance") } }
 const peMains = Array.from({ length: 12 }, (_, i) => workoutSpec(pePlan, i + 1, [], start).mainBlock?.name)
 assert.deepEqual(peMains, [
   "Power endurance - 4x4", "Power boulders", "Project Bouldering",
@@ -414,8 +419,8 @@ assert.deepEqual(types(w), ["constraint_warmup", "constraint_warmup", "constrain
 assert.equal(w.warnings.length, 1)
 
 // ── conditioning only: no climbing, S&C on the same focus cycle ──
-const condPlan: PlanShape = { ...plan, kind: "conditioning", focus: null, startType: "power_endurance" }
-assert.ok(canRotate(condPlan)); assert.ok(!canRotate({ ...plan, focus: null }))
+// (an old conditioning plan: no traits, its start type sets the cycle)
+const condPlan: PlanShape = { ...plan, kind: "conditioning", traits: null, focus: null, startType: "power_endurance" }
 const condSpecs = [1, 2, 3, 4, 11].map((i) => workoutSpec(condPlan, i, [], i === 11 ? "2026-11-10" : start))
 assert.deepEqual(condSpecs.map((x) => x.scFocus), ["hypertrophy", "explosiveness", "max_force", "hypertrophy", "explosiveness"])
 assert.ok(condSpecs.every((x) => x.mainBlock === null && x.warmup === "none" && !x.withTest)) // no Density test either
@@ -560,7 +565,7 @@ console.log("all plan-workout tests passed")
   assert.equal(toPower.mainType, "power")
   assert.deepEqual(toPower.mainBlock, MB.power[0])
   assert.equal(toPower.scFocus, "explosiveness")
-  assert.deepEqual(specWithType(rot, "strength", plan, []), { mainType: "strength", mainBlock: rot.mainBlock, scFocus: rot.scFocus })
+  assert.deepEqual(specWithType(rot, "strength", plan, []), { mainType: "strength", mainBlock: rot.mainBlock, scFocus: rot.scFocus, constraints: rot.constraints })
   // Only the focuses the plan has on.
   assert.equal(specWithType(rot, "power", { scFocuses: ["max_force", "hypertrophy"] }, []).scFocus, "max_force")
 
@@ -581,8 +586,13 @@ console.log("all plan-workout tests passed")
   assert.equal(planPartOf({ type: "free_session", blockName: "Coordination boulders" }), "main")
   assert.equal(planPartOf({ type: "free_session", blockName: "Stretching" }), null)
 
-  // Only the changed part is replaced, where it was; the coach's own block stays.
-  type B = { type: string; blockName?: string; kind?: string; id: string }
+  assert.equal(planPartOf({ type: "free_session", blockName: "Feet use", planBlock: "feet_use" }), "warmup")
+  assert.equal(planPartOf({ type: "free_session", blockName: "Fall practice", planBlock: "fall_practice" }), "warmup")
+
+  // Same layout (Alternate, S&C at the start): only the changed part is
+  // replaced, where it was; the coach's own block stays.
+  type B = { type: string; blockName?: string; kind?: string; planBlock?: string; id: string }
+  const ids = (bs: B[]) => bs.map((b) => b.id).join(",")
   const cur: B[] = [
     { id: "s1", type: "strength_conditioning" },
     { id: "w1", type: "constraint_warmup", blockName: "A" },
@@ -597,14 +607,271 @@ console.log("all plan-workout tests passed")
     { id: "P1", type: "free_session", blockName: "Power boulders" },
     { id: "C1", type: "free_session", blockName: "Coordination boulders" },
   ]
-  const ids = (bs: B[]) => bs.map((b) => b.id).join(",")
   assert.equal(ids(replacePlanParts(cur, gen, ["warmup"])), "s1,I1,mine,m1,m2")
   assert.equal(ids(replacePlanParts(cur, gen, ["main", "sc"])), "S1,w1,w2,mine,P1,C1")
-  // Route exploration goes first; back from it, the warm-up goes before the main block.
-  const explo: B[] = [{ id: "E1", type: "route_exploration" }]
-  const withExplo = replacePlanParts(cur, explo, ["warmup"])
-  assert.equal(ids(withExplo), "E1,s1,mine,m1,m2")
-  assert.equal(ids(replacePlanParts(withExplo, gen, ["warmup"])), "s1,mine,I1,m1,m2")
+  assert.equal(ids(replacePlanParts(cur, gen, ["sc"])), "S1,w1,w2,mine,m1,m2")
+
+  // Fixed order: block 1, S&C, then the rest. Strength → Power endurance
+  // keeps the layout, each run of blocks replaced where it is.
+  const fixedCur: B[] = [
+    { id: "w1", type: "constraint_warmup", blockName: "A" },
+    { id: "f", type: "free_session", blockName: "Fall practice", planBlock: "fall_practice" },
+    { id: "mine", type: "free_session", blockName: "Stretching" },
+    { id: "pb1", type: "project_bouldering", blockName: "Project Bouldering" },
+    { id: "s1", type: "strength_conditioning" },
+    { id: "mb", type: "sequence", blockName: "Max bouldering" },
+    { id: "pb2", type: "project_bouldering", blockName: "Project Bouldering" },
+  ]
+  const peGen: B[] = [
+    { id: "W1", type: "constraint_warmup", blockName: "A" },
+    { id: "F", type: "free_session", blockName: "Fall practice", planBlock: "fall_practice" },
+    { id: "PB", type: "project_bouldering", blockName: "Project Bouldering" },
+    { id: "S1", type: "strength_conditioning" },
+    { id: "44", type: "four_by_four", blockName: "Power endurance - 4x4" },
+    { id: "B1", type: "sequence", blockName: "Base 1" },
+  ]
+  assert.equal(ids(replacePlanParts(fixedCur, peGen, ["main", "sc"])), "w1,f,mine,PB,S1,44,B1")
+  assert.equal(ids(replacePlanParts(fixedCur, peGen, ["sc"])), "w1,f,mine,pb1,S1,mb,pb2")
+  // The route exploration day is a new layout (exploration first, a Project
+  // bouldering less, S&C right after it): the generated order, with the
+  // coach's S&C in its slot and their own block still after the warm-up.
+  const exploGen: B[] = [
+    { id: "E", type: "route_exploration" },
+    { id: "S1", type: "strength_conditioning" },
+    { id: "MB", type: "sequence", blockName: "Max bouldering" },
+    { id: "PB", type: "project_bouldering", blockName: "Project Bouldering" },
+  ]
+  const withExplo = replacePlanParts(fixedCur, exploGen, ["warmup", "main"])
+  assert.equal(ids(withExplo), "E,mine,s1,MB,PB")
+  // …and back: the warm-up, Fall practice and block 1 come back in front of S&C.
+  const backGen: B[] = [
+    { id: "W1", type: "constraint_warmup", blockName: "A" },
+    { id: "F", type: "free_session", blockName: "Fall practice", planBlock: "fall_practice" },
+    { id: "PB1", type: "project_bouldering", blockName: "Project Bouldering" },
+    { id: "S1", type: "strength_conditioning" },
+    { id: "MB", type: "sequence", blockName: "Max bouldering" },
+    { id: "PB2", type: "project_bouldering", blockName: "Project Bouldering" },
+  ]
+  assert.equal(ids(replacePlanParts(withExplo, backGen, ["warmup", "main"])), "W1,F,mine,PB1,s1,MB,PB2")
+  // A kept part the coach changed: fewer blocks leave slots empty, more go after its last one.
+  const twoSc: B[] = [...fixedCur.slice(0, 5), { id: "s2", type: "strength_conditioning" }, ...fixedCur.slice(5)]
+  assert.equal(ids(replacePlanParts(twoSc, exploGen, ["warmup", "main"])), "E,mine,s1,s2,MB,PB")
+  const noSc = fixedCur.filter((b) => b.id !== "s1")
+  assert.equal(ids(replacePlanParts(noSc, exploGen, ["warmup", "main"])), "E,mine,MB,PB")
+  // The tests (no part) ride first in the builder and stay first.
+  const withTests: B[] = [{ id: "dt", type: "exploration_session", blockName: "Density test" }, ...fixedCur]
+  assert.equal(ids(replacePlanParts(withTests, exploGen, ["warmup", "main"])), "dt,E,mine,s1,MB,PB")
 }
 
 console.log("planWorkout tests: focus change + builder swaps OK")
+
+// ── plans without a focus: a session cycle plus switches (plan redesign, Federico 2026-12-10) ──
+{
+  const R = await import("@/utils/planRotation")
+  const T = await import("@/utils/planTraits")
+  const { planBlockDraft } = await import("@/utils/planWorkout")
+  const { PLAN_BLOCK_TEXT } = await import("@/utils/planDrills")
+  const D = T.DEFAULT_TRAITS
+
+  // traits: stored as JSON, anything odd falls back to the defaults
+  assert.equal(T.parseTraits(null), null)
+  assert.equal(T.parseTraits(""), null)
+  assert.equal(T.parseTraits("{bad"), null)
+  assert.equal(T.parseTraits("[]"), null)
+  assert.deepEqual(T.parseTraits(T.serializeTraits(D)), D)
+  assert.deepEqual(T.parseTraits("{}"), D)
+  assert.deepEqual(T.parseTraits('{"cycle":["power","bogus","power_endurance","strength","power","strength"]}')!.cycle,
+    ["power", "power_endurance", "strength", "power"])                                  // 1 to 4 known types
+  assert.deepEqual(T.parseTraits('{"cycle":[]}')!.cycle, D.cycle)
+  assert.deepEqual(T.parseTraits('{"mainBlocks":"x","scPosition":"y","constraints":"z","technique":"w","exploration":"yes","mental":"yes"}'), D)
+  // the doc's example, key for key
+  const endurance = { ...D, cycle: ["power_endurance", "power_endurance", "power"] as MainType[], technique: "feet_use" as const }
+  assert.equal(T.serializeTraits(endurance),
+    '{"cycle":["power_endurance","power_endurance","power"],"mainBlocks":"fixed","scPosition":"after_first","constraints":"session","technique":"feet_use","exploration":true,"mental":false}')
+
+  // presets: not stored, found from the cycle
+  assert.deepEqual(T.CYCLE_PRESETS.map((p) => p.label), ["Balanced", "Endurance", "Strength", "Power"])
+  assert.equal(T.presetFor(endurance.cycle)?.label, "Endurance")
+  assert.equal(T.presetFor(D.cycle)?.key, "balanced")
+  assert.equal(T.presetFor(["strength", "power"]), null)                                 // Custom
+  assert.equal(T.traitsSummary({ ...endurance, mental: true }), "Endurance · Feet use · Mental · Exploration")
+  assert.equal(T.traitsSummary({ ...D, cycle: ["strength", "power"] }), "Strength → Power · Exploration")
+  assert.equal(T.traitsSummary({ ...D, mainBlocks: "alternate", scPosition: "start", constraints: "technique", exploration: false }),
+    "Balanced · Alternate · S&C first · Technique constraints")
+  assert.equal(T.traitsSummary({ ...D, scPosition: "start" }, false), "Balanced · Exploration") // no S&C, no "S&C first"
+
+  // old plans, read without rewriting them
+  assert.deepEqual(T.traitsFromLegacy("technique", null), { ...D, constraints: "technique" })
+  assert.deepEqual(T.traitsFromLegacy("fear_management", "power"), { ...D, cycle: ["power", "strength", "power_endurance"], mental: true })
+  assert.deepEqual(T.traitsFromLegacy("strength", "power_endurance"), { ...D, cycle: ["power_endurance", "power", "strength"] })
+  assert.deepEqual(T.traitsFromLegacy(null, null), D)                                    // made before v2: the default cycle
+  assert.deepEqual(T.planTraits({ traits: endurance, focus: "technique" }), endurance)   // its own traits win
+  assert.equal(T.constraintPillarFor(D, "power"), "power")
+  assert.equal(T.constraintPillarFor(D, "power_endurance"), "strength_power_endurance")
+  assert.equal(T.constraintPillarFor({ constraints: "technique" }, "power"), "technique")
+
+  const lib: any[] = [
+    ...library,
+    row("fa", "constraint_warmup", "Feet on air"), row("hh", "constraint_warmup", "Hover hands"), row("sl", "constraint_warmup", "Sloth"),
+    row("dh", "constraint_warmup", "Double hands"), row("oh", "constraint_warmup", "One hand only"),
+  ]
+  const label = (b: any) => b.type === "strength_conditioning" ? "S&C" : b.type === "constraint_warmup" ? "C" : (b.blockName ?? "").trim()
+  const order = (w: { blocks: any[] }) => w.blocks.map(label).filter((x, i, all) => !(x === "S&C" && all[i - 1] === "S&C"))
+  const make = (traits: Partial<PlanTraitsT>, more: Partial<PlanShape> = {}): PlanShape => ({ ...plan, traits: { ...D, ...traits }, ...more })
+  type PlanTraitsT = import("@/utils/planTraits").PlanTraits
+  const tuesday = "2026-10-06", thursday = "2026-10-08", monday = start
+  const build = (p: PlanShape, i: number, today: string, built: BuiltPlanWorkout[] = []) => {
+    const sp = workoutSpec(p, i, built, today)
+    return { spec: sp, w: buildPlanWorkout(p, sp, lib, exercises, [], "green") }
+  }
+
+  // ── Fixed order (the default): each block once, S&C right after the first ──
+  const fixedPlan = make({ exploration: false })
+  let r = build(fixedPlan, 1, monday)
+  assert.equal(r.spec.mainBlocks, "fixed")
+  assert.deepEqual(r.spec.mainBlock, R.MAX_BOULDERING)
+  assert.equal(r.spec.constraints, "strength_power_endurance")                           // follows the session
+  assert.deepEqual(r.w.warnings, [])
+  assert.deepEqual(order(r.w), ["C", "C", "C", "Project Bouldering", "S&C", "Max bouldering", "Project Bouldering"])
+  // Strength & PE's list (Feet on air never on orange, the first colour from green: another one takes its place)
+  const sPe = r.w.blocks.filter((b: any) => b.type === "constraint_warmup").map((b: any) => b.libraryBlockId)
+  assert.ok(sPe.includes("hh") && sPe.includes("sl") && !sPe.some((id: string) => ["fm", "of", "sf"].includes(id)), sPe.join())
+  assert.equal((r.w.blocks.find((b: any) => b.blockName === "Max bouldering") as any).timeLimit, 15) // 1 × 15 min
+  assert.deepEqual(r.w.homework.map((b: any) => b.blockName), ["Density test", "Benchmark"]) // tests stay homework
+  r = build(fixedPlan, 2, monday)
+  assert.deepEqual(order(r.w), ["1 on 1 off", "Project Bouldering", "S&C", "Power endurance - 4x4", "Base 1"])
+  r = build(fixedPlan, 3, monday)
+  assert.deepEqual(order(r.w), ["C", "C", "C", "Power boulders", "S&C", "Coordination boulders", "Project Bouldering"])
+  assert.deepEqual(r.w.blocks.filter((b: any) => b.type === "constraint_warmup").map((b: any) => b.libraryBlockId).sort(), ["dh", "gh", "oh"]) // Power's list
+  assert.deepEqual(r.w.blocks.filter((b: any) => b.type === "free_session").map((b: any) => b.timeLimit), [15, 15])
+  // as before: S&C at the start; one constraint list for the whole plan
+  assert.deepEqual(order(build(make({ exploration: false, scPosition: "start" }), 1, monday).w),
+    ["S&C", "C", "C", "C", "Project Bouldering", "Max bouldering", "Project Bouldering"])
+  r = build(make({ exploration: false, constraints: "technique" }), 3, monday)
+  assert.equal(r.spec.constraints, "technique")
+  assert.deepEqual(r.w.blocks.filter((b: any) => b.type === "constraint_warmup").map((b: any) => b.libraryBlockId).sort(), ["fm", "of", "sf"])
+  // no S&C: the blocks follow each other
+  assert.deepEqual(order(build(make({ exploration: false }, { hasSc: false }), 2, monday).w), ["1 on 1 off", "Project Bouldering", "Power endurance - 4x4", "Base 1"])
+
+  // ── the route exploration day (option A): first, the whole warm-up, in place of the first Project bouldering ──
+  const allOn = make({ technique: "feet_use", mental: true })
+  r = build(allOn, 1, tuesday)
+  assert.equal(r.spec.warmup, "exploration")
+  assert.equal(r.spec.fallPractice, false)
+  assert.deepEqual(order(r.w), ["Route exploration", "S&C", "Max bouldering", "Project Bouldering"])
+  assert.deepEqual(order(build(make({ cycle: ["power_endurance"] }), 1, tuesday).w), ["Route exploration", "S&C", "Power endurance - 4x4", "Base 1"])
+  assert.deepEqual(order(build(make({ cycle: ["power"] }), 1, tuesday).w), ["Route exploration", "Power boulders", "S&C", "Coordination boulders"])
+  // S&C at the start: right after the exploration (coach 2026-11-05)
+  assert.deepEqual(order(build(make({ cycle: ["power"], scPosition: "start" }), 1, tuesday).w), ["Route exploration", "S&C", "Power boulders", "Coordination boulders"])
+  // Alternate (as before): the exploration is the warm-up, the main block still runs twice
+  assert.deepEqual(order(build(make({ mainBlocks: "alternate", scPosition: "start" }), 1, tuesday).w),
+    ["Route exploration", "S&C", "Project Bouldering", "Project Bouldering"])
+  // never on a Monday (route setting)
+  assert.equal(build(allOn, 1, monday).spec.warmup, "drill")
+
+  // ── a week by week run: the Endurance preset, Feet use, Mental, exploration ──
+  const endPlan = make({ cycle: ["power_endurance", "power_endurance", "power"], technique: "feet_use", mental: true })
+  const days = ["2026-10-06", "2026-10-08", "2026-10-13", "2026-10-15"] // Tue, Thu, Tue, Thu
+  const done: BuiltPlanWorkout[] = []
+  const runs: string[][] = []
+  days.forEach((day, i) => {
+    const x = build(endPlan, i + 1, day, done)
+    runs.push(order(x.w))
+    done.push({ planIndex: i + 1, createdAt: `${day}T15:00:00Z`, blocks: JSON.stringify(x.w.blocks) })
+  })
+  assert.deepEqual(runs, [
+    ["Route exploration", "S&C", "Power endurance - 4x4", "Base 1"],
+    ["Feet use", "Fall practice", "Project Bouldering", "S&C", "Power endurance - 4x4", "Base 1"],
+    ["Route exploration", "Power boulders", "S&C", "Coordination boulders"],
+    ["Feet use", "Fall practice", "Project Bouldering", "S&C", "Power endurance - 4x4", "Base 1"],
+  ])
+  // the built workouts read as their sessions, Project bouldering or not
+  assert.deepEqual(done.map((w) => R.builtSessionType(w.blocks)), ["power_endurance", "power_endurance", "power", "power_endurance"])
+  assert.equal(R.builtMainType(3, done[2].blocks), "power")
+  assert.deepEqual(done.map((w) => R.builtWarmupKind(w.blocks)), ["exploration", "drill", "exploration", "drill"])
+  // the drill and Fall practice blocks
+  const fu = JSON.parse(done[1].blocks!)
+  assert.deepEqual([fu[0].type, fu[0].planBlock, fu[0].timeLimit, fu[0].adaptation], ["free_session", "feet_use", 15, "technique"])
+  assert.ok(fu[0].description.includes("**opposite foot**"))
+  assert.equal(fu[0].skippable, undefined)
+  assert.deepEqual([fu[1].planBlock, fu[1].skippable, fu[1].timeLimit, fu[1].adaptation], ["fall_practice", true, 15, "fear_management"])
+  assert.equal(fu[1].notePrompt, "What was your goal, and how did it go?")
+  // a library block of the same name rewords it; it stays the plan's drill
+  const own = planBlockDraft("feet_use", [row("own", "free_session", "Feet use", { description: "Coach words" })]) as any
+  assert.deepEqual([own.description, own.planBlock, own.timeLimit, own.libraryBlockId, own.adaptation], ["Coach words", "feet_use", 15, "own", "technique"])
+  assert.equal((planBlockDraft("fall_practice", []) as any).description, PLAN_BLOCK_TEXT.fall_practice.description)
+
+  // ── Dynos: day A and day B alternate ──
+  const dyn = make({ technique: "dynos", exploration: false })
+  const dynDone: BuiltPlanWorkout[] = []
+  const dynKeys: (string | null)[] = []
+  for (let i = 1; i <= 3; i++) {
+    const x = build(dyn, i, monday, dynDone)
+    dynKeys.push(x.spec.drill)
+    dynDone.push({ planIndex: i, createdAt: `2026-10-0${4 + i}T10:00:00Z`, blocks: JSON.stringify(x.w.blocks) })
+  }
+  assert.deepEqual(dynKeys, ["dynos_a", "dynos_b", "dynos_a"])
+  assert.ok((JSON.parse(dynDone[0].blocks!)[0].description as string).startsWith("Warm up: **10 easy moves**"))
+
+  // ── constraints and 1 on 1 off take turns around the exploration days ──
+  const turns = make({})
+  const turnDone: BuiltPlanWorkout[] = []
+  const kinds: string[] = []
+  ;["2026-10-06", "2026-10-08", "2026-10-13", "2026-10-15", "2026-10-20", "2026-10-22"].forEach((day, i) => {
+    const x = build(turns, i + 1, day, turnDone)
+    kinds.push(x.spec.warmup)
+    turnDone.push({ planIndex: i + 1, createdAt: `${day}T15:00:00Z`, blocks: JSON.stringify(x.w.blocks) })
+  })
+  assert.deepEqual(kinds, ["exploration", "one_on_one_off", "exploration", "constraints", "exploration", "one_on_one_off"])
+
+  // ── Alternate with a cycle of its own: each type's blocks still alternate ──
+  const altEnd = make({ mainBlocks: "alternate", cycle: ["power_endurance", "power_endurance", "power"], exploration: false })
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map((i) => workoutSpec(altEnd, i, [], monday).mainBlock?.name),
+    ["Power endurance - 4x4", "Base 1", "Power boulders", "Power endurance - 4x4", "Base 1", "Power boulders"])
+  // a Fixed workout built before a switch to Alternate counts as its session's
+  assert.equal(R.builtSessionType(JSON.stringify([{ type: "project_bouldering", blockName: "Project Bouldering" }])), "strength")
+  assert.equal(R.builtSessionType(JSON.stringify([{ type: "strength_conditioning" }])), null)
+
+  // ── the coach changing one workout ──
+  const rot = workoutSpec(fixedPlan, 1, [], monday)
+  const toPower = R.specWithType(rot, "power", fixedPlan, [])
+  assert.deepEqual(toPower, { mainType: "power", mainBlock: R.POWER_BOULDERS, scFocus: "explosiveness", constraints: "power" })
+  assert.deepEqual(order(buildPlanWorkout(fixedPlan, { ...rot, ...toPower }, lib, exercises, [], "green")),
+    ["C", "C", "C", "Power boulders", "S&C", "Coordination boulders", "Project Bouldering"])
+  assert.equal(R.specWithType(rot, "power", make({ constraints: "technique" }), []).constraints, "technique") // one list stays
+  // the warm-up ⇄: the plan's kinds; the drill and Fall practice follow
+  assert.deepEqual(R.warmupKindsFor(make({})), ["constraints", "one_on_one_off", "exploration"])
+  assert.deepEqual(R.warmupKindsFor(make({ technique: "foot_swaps" })), ["drill", "exploration"])
+  assert.deepEqual(R.warmupKindsFor(make({ technique: "foot_swaps", exploration: false })), ["drill"])
+  assert.deepEqual(R.warmupKindsFor({ ...plan, kind: "conditioning" }), [])
+  const mondaySpec = workoutSpec(allOn, 1, [], monday)
+  assert.deepEqual([mondaySpec.warmup, mondaySpec.drill, mondaySpec.fallPractice], ["drill", "feet_use", true])
+  const toExplo = { ...mondaySpec, ...R.specWithWarmup(mondaySpec, "exploration", allOn, []) }
+  assert.deepEqual([toExplo.drill, toExplo.fallPractice], [null, false])
+  assert.deepEqual(order(buildPlanWorkout(allOn, toExplo, lib, exercises, [], "green")), ["Route exploration", "S&C", "Max bouldering", "Project Bouldering"])
+  const backToDrill = R.specWithWarmup(toExplo, "drill", allOn, [])
+  assert.deepEqual([backToDrill.drill, backToDrill.fallPractice], ["feet_use", true])
+  assert.deepEqual(R.specWithWarmup(mondaySpec, "constraints", make({ mental: false }), []), { warmup: "constraints", drill: null, fallPractice: false })
+
+  // ── conditioning plans: S&C only, the cycle sets the focus ──
+  const cond = make({ cycle: ["power", "strength"], mental: true, technique: "dynos" }, { kind: "conditioning" })
+  const cs = [1, 2, 3].map((i) => workoutSpec(cond, i, [], tuesday))
+  assert.deepEqual(cs.map((x) => x.scFocus), ["explosiveness", "max_force", "explosiveness"])
+  assert.ok(cs.every((x) => x.warmup === "none" && !x.fallPractice && !x.drill && !x.mainBlock && !x.constraints))
+  assert.ok(buildPlanWorkout(cond, cs[0], lib, exercises, [], "green").blocks.every((b: any) => b.type === "strength_conditioning"))
+
+  // ── old plans now: new defaults, no rewrite ──
+  const oldTech: PlanShape = { ...plan, traits: null, focus: "technique" }
+  r = build(oldTech, 1, monday)
+  assert.deepEqual([r.spec.mainBlocks, r.spec.scPosition, r.spec.warmup, r.spec.constraints], ["fixed", "after_first", "constraints", "technique"])
+  assert.equal(build(oldTech, 1, tuesday).spec.warmup, "exploration")                   // exploration for every plan
+  const oldMental: PlanShape = { ...plan, traits: null, focus: "fear_management", startType: "power" }
+  r = build(oldMental, 1, monday)
+  assert.deepEqual([r.spec.mainType, r.spec.fallPractice, r.spec.constraints], ["power", true, "power"])
+  // made before v2 (no focus): builds again, on the default cycle
+  r = build({ ...plan, traits: null, focus: null }, 1, monday)
+  assert.equal(r.spec.mainType, "strength")
+  assert.ok(r.w.blocks.length > 0)
+}
+
+console.log("planWorkout tests: plans without a focus OK")
