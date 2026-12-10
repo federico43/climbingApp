@@ -151,7 +151,7 @@ export function ScrollRail({ scrollY, contentH, viewportH, anchors, seen, onJump
   // Only on screens taller than the viewport.
   if (!viewportH || contentH <= viewportH + 4 || seen === null) return null
 
-  const trackColor = t.mode === "dark" ? "rgba(255,255,255,0.25)" : "rgba(18,16,20,0.28)"
+  const trackColor = t.mode === "dark" ? "rgba(255,255,255,0.25)" : "rgba(29,20,48,0.28)"
   const thumbGlow = t.glow ? { shadowColor: t.glow, shadowOpacity: 0.6, shadowRadius: 5, shadowOffset: { width: 0, height: 0 } } : null
 
   return (

@@ -5,13 +5,14 @@ import { useWorkoutContext } from "@/contexts/WorkoutContext"
 import { SprayRouteRow } from "@/services/BoulderGraphService"
 import { MintButton } from "@/components/paper"
 import { Ionicons } from "@expo/vector-icons"
-import { useState } from "react"
+import React, { useState } from "react"
 import { Alert, Pressable, StyleSheet, Text } from "react-native"
 
 // "+ Sequence" in the home screen's header: build a sequence, then try it
 // now or find it later in Settings › My sequences.
 // `paper`: the Paper Mint small mint button (redesigned screens).
-export function NewSequenceButton({ paper }: { paper?: boolean } = {}) {
+// `children`: draw your own trigger (Settings' "New sequence" row) from `open`.
+export function NewSequenceButton({ paper, children }: { paper?: boolean; children?: (open: () => void) => React.ReactNode } = {}) {
   const C = useC()
   const styles = useSheet(stylesSheet)
   const { User } = useAuth()
@@ -38,7 +39,7 @@ export function NewSequenceButton({ paper }: { paper?: boolean } = {}) {
 
   return (
     <>
-      {paper ? (
+      {children ? children(() => setOpen(true)) : paper ? (
         <MintButton compact icon="add" label="Sequence" onPress={() => setOpen(true)} />
       ) : (
         <Pressable

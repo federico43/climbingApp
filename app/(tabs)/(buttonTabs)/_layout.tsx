@@ -48,10 +48,11 @@ function TabsWithPlan() {
   // Wait for the plan so Home doesn't flash before redirecting to Plan.
   if (loadingPlan) return null
 
-  // With a plan, Plan is home: no Home tab — and athletes, left with one
-  // tab, get no tab bar at all (docs/redesign.md §9).
+  // With a plan, Plan is home: no Home tab. Athletes get no tab bar at all:
+  // Home is the day-based Home, and the initial on it opens Settings
+  // (canvas "Athlete Plan Screen", 2026-12-10).
   const hasPlan = !!plan
-  const hideBar = hasPlan && role !== "coach"
+  const hideBar = role !== "coach"
 
   return (
     <SessionTasksProvider>
