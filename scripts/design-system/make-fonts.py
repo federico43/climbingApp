@@ -8,6 +8,9 @@ cuts = {
  "Archivo-SemiBold": (100, 600, "SemiBold"),
  "Archivo-Bold": (100, 700, "Bold"),
  "Archivo-ExtraBold": (100, 800, "ExtraBold"),
+ # Home redesign (2026-12-10): the level-1 name and level-2 thin caps.
+ "Archivo-Black": (100, 900, "Black"),
+ "Archivo-Light": (100, 300, "Light"),
 }
 for name, (wd, wg, style) in cuts.items():
     f = TTFont(src)

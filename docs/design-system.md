@@ -1,77 +1,117 @@
 # Paper Send · Mint — WorkoutTracker design system
 
-Visual rules for every screen of WorkoutTracker (Federico's climbing training app, React Native/Expo). Apply them to any new screen, mockup or component unless told otherwise. Reference screens: Home (light + dark) and New workout (light + dark).
+Visual rules for every screen of WorkoutTracker (Federico's climbing training app, React Native/Expo). Apply them to any new screen, mockup or component unless told otherwise.
 
-The look: a poster on paper, inspired by grainy, gradient-heavy illustration. Huge condensed type with a chromatic offset, a blurred liquid gradient "melting" out of the headline, frosted cards floating on top, and **mint as the only action colour**.
+**Source of truth since 2026-12-10:** the canvas "Athlete Plan Screen" (https://claude.ai/artifact/RwyQ5w9cPUZRnrCeeiEfrs), its Home boards (Home1–Home8) and its type scale board ("Sizes on one screen"), plus the melt recipe ("MELT · la receta"). The athlete Home is built from it (`components/home/day/`). Screens not redesigned yet keep the older look described further down (condensed posters, frosted cards); move them to these rules when they're redesigned.
+
+The look: a poster on paper. One big name per screen, in purplish black, with a liquid melt pouring into it from an edge; everything else small and quiet on the paper. Grain over everything.
 
 ---
 
 ## 1. Core principles (never break)
 
-1. **One poster headline per screen**: the most meaningful word on that screen (week focus, workout name, block name), huge, uppercase, condensed, with the chromatic shadow.
-2. **One melt per screen**: a blurred liquid gradient behind/below the headline, as if the letters are melting. Top area only.
-3. **Content lives in frosted cards** that float over the gradient.
-4. **Mint = action.** Only actions, trained/completed states and the active tab are mint. No other accent for buttons.
-5. **Pink = homework / coach-assigned**, nothing else.
-6. **Film grain covers the entire screen**, cards included.
-7. **Small labels are monospace, uppercase, widely tracked**, like credits on a poster.
+1. **Hierarchy first.** Each screen has ONE level-1 thing: the most important thing on it (the workout or class name on Today, the next thing on Coming up, the number or the project on Stats). Right under it, one level-2 line says when / where. Everything else is level 3 or 4.
+2. **The melt points at level 1** (Federico, 2026-12-10: "the melt directs attention to the most important thing"). One melt per screen, only on level 1, running into the letters from an edge.
+3. **Content sits straight on the paper** on the redesigned screens: no frosted cards on Home. Older screens keep their cards until redesigned.
+4. **Ink is the main colour** (`#1D1430`, a purplish black): text, the Start bar. **Mint** means progress and play (the play circle, a "better than last time" chip, a halo). **Violet** (`#3A1572`) marks now / next. **Blue only lives inside the melt.**
+5. **Links are ink mono capitals, underlined.** No blue links.
+6. **Pink = homework**, nothing else. **No red or yellow** anywhere.
+7. **Film grain covers the entire screen.**
+8. **Each step in the type scale is a real step:** at least 1.25× the size, or a change of weight or case (§3).
 
 ---
 
 ## 2. Colour tokens
 
+`theme/paper/tokens.ts` (`usePaper()`).
+
 | Token | Light | Dark | Use |
 |---|---|---|---|
 | `paper` | `#F2F1F0` | `#0E0C12` (+ radial glow `#1A1622` at top) | screen background |
-| `ink` | `#121014` | `#F1ECE4` | text, outlines |
-| `mint` | `#8AD6A2` | `#8AD6A2` | primary buttons, trained state, active tab, "+" chips |
-| `mintDeep` | `#2F9E63` (as text on paper: `#2A7A4E`) | `#8AD6A2` | focus rings, "today" ring, progress fill, status text |
-| `onMint` | `#121014` | `#121014` | text/icons ON mint, both modes |
+| `ink` | `#1D1430` | `#F1ECE4` | text, outlines, the Start bar |
+| `heroInk` | `#1C1430` | `#F1ECE4` | the level-1 name's letters |
+| `violet` | `#3A1572` | `#C3A8FF` | now / next: "In 2 days", the next day's dot and line |
+| `muted` | `#5E5866` | `#B9B0C6` | level 3 "rest", mono lines, later days |
+| `mint` | `#8AD6A2` | `#8AD6A2` | the play circle, progress, the next day's halo, "▲" chips |
+| `meltRim` | `#9CD9B2` | `#9CD9B2` | the melt's rim and the level-1 outline |
+| `rail` | `rgba(29,20,48,.14)` | `rgba(255,255,255,.14)` | the week rail, quiet bars |
+| `railDot` | `rgba(29,20,48,.25)` | `rgba(255,255,255,.28)` | a day with nothing planned |
+| `outline` | `rgba(29,20,48,.25)` | `rgba(255,255,255,.28)` | secondary outlined buttons |
+| `dim` | `rgba(29,20,48,.4)` | `rgba(0,0,0,.55)` | behind a sheet |
+| `mintDeep` | `#2F9E63` (as text on paper: `#2A7A4E`) | `#8AD6A2` | focus rings, older screens' status text |
+| `onMint` | `#1D1430` | `#1D1430` | text/icons on mint |
 | `pink` | `#C93D72` | `#FF7AA8` | homework only |
-| `blockBlue` | `#4B6BFF` | `#4B6BFF` | category dot for warm-up blocks |
-| `textMuted` | `#3D3644` | `#CFC7DA` | secondary body text |
-| `label` | `#4A3F55` | `#B9B0C6` | mono eyebrows / field labels |
-| `hairline` | `rgba(18,16,20,.12)` | `rgba(255,255,255,.10)` | dividers |
-| `card` | `rgba(250,250,252,.84)`, border `rgba(255,255,255,.75)` | `rgba(20,17,26,.72)`, border `rgba(255,255,255,.09)` | cards, backdrop blur 14 |
-| `iconCircle` | `#121014` | `#1D3527` | round icon backgrounds (icon itself mint) |
-| `tabBar` | `rgba(242,241,240,.94)` | `rgba(14,12,18,.92)` | frosted tab bar |
+| `textMuted` / `label` | `#3D3644` / `#4A3F55` | `#CFC7DA` / `#B9B0C6` | older screens' secondary text and labels |
+| `hairline` | `rgba(29,20,48,.12)` | `rgba(255,255,255,.10)` | dividers |
+| `card` | `rgba(250,250,252,.84)`, border `rgba(255,255,255,.75)` | `rgba(20,17,26,.72)`, border `rgba(255,255,255,.09)` | older screens' frosted cards |
 
-**Melt colours:** mint `#5FD08A` / `#6FDC98`, electric blue `#2B3CFF` / `#3A46FF`, violet `#7A2BD8`. No red or orange in this system.
+**Melt colours** (inside the melt only): violet `#7B35D5` → electric blue `#313BFB` → ink `#1C1530`; lilac halo `#8C72EA`; mint rim `#9CD9B2`; mint threads `#A9E2BE` → `#8ED4A8`.
+
+**Bar tones** (time column): the block type's colour (`utils/adaptations.ts`) toned to a tinted grey, HSL(its hue, S .22, L .38) for the part that comes now, HSL(hue, S .18, L .72) for the later ones (dark mode flips: now light, later dark). `utils/timeColumn.ts` `barTone`.
 
 ---
 
-## 3. Typography
+## 3. Typography: the type scale
 
-**Archivo** (variable, width 62–125, weight 300–900) for everything except labels.
+**Archivo** (static cuts in `assets/fonts`, `scripts/design-system/make-fonts.py`) and **JetBrains Mono** SemiBold.
 
-| Role | Spec |
-|---|---|
-| Poster headline (screen focus word) | 82px, weight 900, width 62%, uppercase, letter-spacing −0.02em, line-height 0.82 |
-| Headline input (workout name) | 58px, same style; placeholder "UNTITLED" |
-| Card title | 22–44px, weight 900, width 70–78%, uppercase |
-| Numbers (grades, counts, dates) | weight 900, width 75% |
-| Greeting / nav title | 15–26px, weight 800 |
-| Body / list items | 13–16px, weight 600–800 |
+| Level | Spec | What |
+|---|---|---|
+| **L1** | Archivo Black (900), capitals, as big as fits the width (max 345pt) in at most 2 lines; 56–96pt (when 2 lines can't reach 56, a name of 3+ words takes a third line, anything else shrinks just enough to fit); line height .9 | the one name on a screen; the only text with the melt; one per screen. Today up to 96, Coming up and Stats up to 66, the day card up to 76 (the canvas sizes) |
+| **L2** | Archivo Light (300), capitals, 16pt, +4 tracking | when / where, right under L1 ("8:00 AM · TREPA"); centred under a centred L1 |
+| **L3** | Archivo ExtraBold (800): 21pt ink for what comes now, 17pt muted for the rest | block names in the column, day names on the rail, project names |
+| **L4** | JetBrains Mono capitals, 10–11pt, +1.2–1.4 tracking, `muted` | minutes, descriptions, labels, dates, links (ink, underlined) |
+| **Action** | Archivo ExtraBold 18 on the ink Start bar, a mono line under it | Start workout / Start class |
+| **Secondary** | Archivo Bold 15, outlined pill (1.5px `outline`) | Start on an "Also today" row, "I can't today" |
 
-- Long focus phrases wrap one word per line ("POWER / ENDURANCE"). Size the headline for the longest word (~9 letters fit at 82px in a 390pt-wide screen).
-- **Chromatic shadow** on poster headlines:
-  - Light: `-3px 1px #2F9E63 @90%`, `3px -1px #2B3CFF @85%`
-  - Dark: `-3px 1px #8AD6A2 @85%`, `3px -1px #5060FF @90%`, plus `0 0 28px` mint glow @35%
+- **The step rule:** two levels next to each other differ by ≥ 1.25× in size, or in weight or case. No near-misses (17 next to 18).
+- L1 widths come from the font's advance widths (`utils/heroFit.ts` `fitHero`), so the size is known before layout and the melt is drawn to it.
+- **L1 letters** (`components/home/day/HeroName.tsx`): ink with a thin mint outline outside the letters (canvas: stroke ~2.6px `#9CD9B2`), a mint halo (0 0 3px mint @70%) and a blue glow under them (0 3px ~9px `rgba(70,56,240,.6)`).
 
-**JetBrains Mono** SemiBold (600), 10–11px, uppercase, letter-spacing 0.06–0.14em for eyebrows, spec rows, field labels, day letters and status text.
+**Older screens** (until redesigned): poster headline 82px Archivo ExtraCondensed Black with the chromatic shadow (light `-3px 1px #2F9E63 @90%`, `3px -1px #2B3CFF @85%`), headline input 58px, card titles 22–44 Condensed Black, mono eyebrows 10–11px.
 
 ---
 
-## 4. Texture & gradient
+## 4. Texture & the melt
 
-- **Grain:** greyscale fractal-noise tile (~220px). Light: multiply @ 4.5%. Dark: overlay @ 3% (halved 2026-11-11, halved again 2026-12-05). On Home it sits behind the cards. On top of everything, never intercepts touches.
-- **Melt:** two tall rounded pills (≈120×300, radius 60) in mint and blue, rotated ±8–12°, starting just under the headline, flowing into a wide pool (mint left, blue right, violet bottom). Blur 26–30px. Dark mode: opacity .85 so it glows.
-- Lower content sits on plain paper; don't repeat the melt further down.
-- **Home exception (2026-12-05):** the two Home slides use a full-height melt (`PaperScreen fullMelt`): mint on the left, blue and violet on the right, running to the bottom of the screen and fixed behind the scrolling content. Light paper is a neutral off-white (`#F2F1F0`), no longer khaki.
+- **Grain:** greyscale fractal-noise tile (~220px). Light: multiply @ 4.5%. Dark: overlay @ 3%. On top of everything, never intercepts touches.
+- **The melt** (canvas "MELT · la receta"): a soft fluid mass coming from an edge of the screen and running into the level-1 name, like wax off a candle.
+  - The mass: a vertical gradient violet `#7B35D5` → electric blue `#313BFB` → ink `#1C1530`, darkest where it touches the letters; edges softened (blur 1.6).
+  - A lilac haze `#8C72EA` around it (blur ~10).
+  - A soft mint rim `#9CD9B2` on its lower edges: a wide glow inside the mass (16px, blur 5, 80%) and the line itself (6px, blur 1.5).
+  - Mint threads falling like smoke into the letters (a wide glow 12px blur 6 @40% and a thin core 3.6px blur 2.4 @80%), fading to transparent blue where they meet the name.
+  - A dark blur (`#1C1430` @80%, blur 6) where it soaks into the letters.
+- **Shapes** (`utils/meltShape.ts`, fitted to the name's box):
+  - **Today:** a curtain from the top of the screen into the centred name, touching it twice with an arch between (`curtainMelt`).
+  - **Coming up / Stats:** a band along the top edge that sweeps right and falls into the end of the first line; when the second line is much longer, into the gap beside the first line (`sideMelt`).
+  - **The day card:** a shallow lip along the card's top edge dipping into the title (`lipMelt`).
+- **Drawing it** (`components/home/day/HeroMelt.tsx`): react-native-svg (its Gaussian blur works on iOS and Android), so it ships in an EAS update, no native module. Android draws it at half size (each blurred layer copies the whole drawing there; the melt is soft anyway). The mass runs far above the top so an iOS pull-to-refresh shows more of it. It scrolls with its page. The status bar text is light while the melt is under it.
+- Below level 1 the page is plain paper.
+- **Older screens** keep the blurred mint/blue pills melt behind the poster headline until redesigned.
 
 ---
 
 ## 5. Components
+
+### Home (2026-12-10, `components/home/day/`)
+
+**Start bar** (`StartBar`): 64pt pill filled in ink, the label (Action) with a mono line under it ("8:00 AM · TREPA", "3 BLOCKS · TREPA"), a 48pt mint circle with the play icon on the right. Pinned above the page dots. While a workout is minimised it reads "Back to your workout".
+
+**Time column** (`TimeColumn`, Federico's favourite): the session as one column split by time. One 14pt-wide bar per part (radius 7, 6pt apart), its height by minutes (a part never shorter than its name's line, `utils/timeColumn.ts`); the part's name at the FOOT of its bar (L3 now / rest); what's in it on the right edge (L4, right-aligned, max 150pt). The first part (now) gets its description, the rest their minutes. The column takes the room between L2 and Start (180–380pt).
+
+**Week rail** (Coming up): a 2pt `rail` line, one 58pt stop per day from today to Sunday. Today: 12pt ink dot, muted name, "TODAY · TREPA". The next thing: 16pt violet dot with a 4pt mint halo, ink name, violet mono line ("IN 2 DAYS · 8:00 AM"), chevron. Later: 12pt dot outlined 2pt in ink, muted name. A day with nothing: a 6pt `railDot`. Tap a day: its card.
+
+**Day card** (sheet): slides up over the dimmed page (`dim`), top corners 30, a handle, the day's name as L1 (up to 76) with the lip melt, L2 "IN 4 DAYS · HOME", the column, then that day's actions. Swipe down, tap above it or go back to close.
+
+**Next row** (Rest / Done): a mono "NEXT", a date block (32pt Black violet day number over the mono weekday), the name (20/800) and a 14/600 muted line ("Tomorrow · From your coach · Trepa"), then the link "SEE WHAT'S COMING UP".
+
+**Toggle** (Stats): a pill of two 36pt segments, 1.5px border at 15%, the picked one filled with ink.
+
+**The initial** (top right of every Home page): a 36pt paper circle with the athlete's initial in Archivo Black 16. Opens Settings. Athletes have **no tab bar**: Classes (My week), New sequence and the rest live in Settings.
+
+**Links:** L4 ink, underlined ("SEE COLOURS AND WALLS", "ADD A TASK").
+
+### Older screens (until redesigned)
 
 **Primary CTA** (Start workout): height 60, radius 30, mint fill, 2px ink border, onMint text 18/800, leading 30px ink circle with a mint play triangle.
 - Light shadow: hard offset `0 6px 0 ink`.
@@ -117,7 +157,7 @@ The look: a poster on paper, inspired by grainy, gradient-heavy illustration. Hu
 - Progress line: 6px track, mintDeep fill (dark: mint + glow).
 - "Week 1 of 6" pill: ink background + mint text (dark: `#1D3527` + mint).
 
-**Tab bar:** 88 tall, frosted, hairline top. Tabs: Home, Plan, Classes, Design. Active tab has an ink label and its icon sits on a mint rounded square (icon `#121014` in both modes).
+**Tab bar** (coaches only since 2026-12-10): 88 tall, frosted, hairline top. Tabs: Home, Plan, Classes, Design. Active tab has an ink label and its icon sits on a mint rounded square.
 
 **Scroll rail (scroll hint on long screens):** fixed to the right edge, inside the 16px gutter, from just below the headline to just above the tab bar.
 - Parts, top to bottom: the vertical mono label "SCROLL" (9px, tracked .32em), a 1.5px track (ink @28%, dark white @25%), and a small down chevron.
@@ -133,13 +173,16 @@ The look: a poster on paper, inspired by grainy, gradient-heavy illustration. Hu
 
 ## 6. Layout
 
-- Base frame 390×844 pt, side gutters 16–22, status bar 54. Screens scroll vertically.
-- Content above a fixed tab bar / add bar gets 110–130px bottom padding.
-- Screen order: status → top bar (greeting or nav + icon buttons) → mono eyebrow + poster headline → specs row → floating cards → section headers + more cards.
-- Leave 40–64px between the headline and the first card so the melt shows through.
+- Base frame 393×852 pt (the canvas phone), side margins 24 on Home (16 for cards), status bar 54. Every screen, modal and sheet respects the safe-area insets (project rule).
 
-### Reference: Home screen content order
-Greeting "Hi, {name}" + "+ Sequence" + settings → eyebrow "This week's focus" + headline (e.g. TECHNIQUE) → specs (week X of Y, dates, days left) → Homework card → Today's sequence card (blocks list) → Start workout CTA → "Your training plan" section → Timeline card (dates, progress, week pill, 6-week grid, legend) → tab bar.
+### The athlete Home (canvas Home1–Home8)
+
+Three pages swiped sideways, page dots at the bottom (Today · Coming up · Stats). The initial top right. No tab bar.
+
+- **Today** (Home1 class day, Home2 workout day): L1 the class's workout name or the workout's name, centred, the curtain melt on it; L2 "8:00 AM · TREPA" (a class) or "TODAY · TREPA" (their own time); the time column; "Also today" rows (the split-off S&C, other workouts that day) with an outlined Start; the "New in this workout" row; the day's actions ("I can't today" / "Short on time"); the Start bar.
+- **Today, nothing planned** (Home3): L1 REST, L2 "NOTHING PLANNED TODAY", the Next row, "SEE WHAT'S COMING UP". All done today: L1 DONE, L2 "{NAME} · DONE". A class without a workout yet: L1 CLASS, L2 the time, "Your coach will add the workout for this class." Plan paused: L1 PAUSED, L2 "BACK ON {DATE}".
+- **Coming up** (Home4b/Home5b/Home6): mono "THIS WEEK · 1 OF 3 DONE", "In 2 days" (28/800 violet), L1 the next thing's name with the side melt, L2 its time or place and minutes, mono "REST OF THE WEEK", the week rail; then the next-session tasks, homework, the training plan (week, days left, pause, S&C patterns, the day grid), cardio, Conditioning basics.
+- **Stats** (Home7/Home8): the toggle (Route exploration / Project bouldering); L1 "14 POINTS" with L2 "LAST SESSION · 7 DEC", the "▲ 3 PTS VS LAST TIME" mint chip, the sentence about the last session, points per session (ink = latest), tops / hardest top / walls, "SEE COLOURS AND WALLS"; or L1 the project's name, L2 "Next time, …", its keys, the other projects; then classes left in the package.
 
 ### Reference: New workout screen
 Nav bar → headline name input → settings card (Based on dropdown, Homework) → "Blocks · N" section → block cards (first open, rest collapsed) → sticky "+ Add block".
@@ -148,7 +191,7 @@ Nav bar → headline name input → settings card (Based on dropdown, Homework) 
 
 ## 7. Dark mode
 
-Same layout, tokens swapped per the table. Mint never changes, and text on mint is always `#121014`. Hard offset shadows become mint glows, pink lightens to `#FF7AA8`, and icon circles become `#1D3527`.
+Same layout, tokens swapped per the table. Mint never changes, and text on mint is always `#1D1430`. On Home the bar tones flip (now light, later dark) and violet lightens to `#C3A8FF`. Hard offset shadows become mint glows, pink lightens to `#FF7AA8`, and icon circles become `#1D3527`.
 
 ---
 
@@ -157,50 +200,30 @@ Same layout, tokens swapped per the table. Mint never changes, and text on mint 
 - Body text ≥ 4.5:1 contrast; the label colours above pass. Never put light text on mint.
 - States differ by fill AND outline weight, not hue alone (trained = filled, today = thick ring, homework = pink ring + legend label).
 - Real buttons/inputs with labels; icon-only buttons get accessibility labels; visible focus ring in mintDeep.
+- The level-1 name is fitted to the width, so it ignores the phone's text size setting (`allowFontScaling={false}`) and is read as a header; the melt is decoration, hidden from screen readers.
 
 ---
 
 ## 9. React Native / Expo implementation
 
-```ts
-export const theme = {
-  light: {
-    paper: '#F2F1F0', ink: '#121014', mint: '#8AD6A2', mintDeep: '#2F9E63', mintText: '#2A7A4E',
-    onMint: '#121014', pink: '#C93D72', blockBlue: '#4B6BFF', textMuted: '#3D3644', label: '#4A3F55',
-    hairline: 'rgba(18,16,20,0.12)', card: 'rgba(250,250,252,0.84)', cardBorder: 'rgba(255,255,255,0.75)',
-    iconCircle: '#121014', tabBar: 'rgba(242,241,240,0.94)', grainOpacity: 0.09,
-  },
-  dark: {
-    paper: '#0E0C12', ink: '#F1ECE4', mint: '#8AD6A2', mintDeep: '#8AD6A2', mintText: '#8AD6A2',
-    onMint: '#121014', pink: '#FF7AA8', blockBlue: '#4B6BFF', textMuted: '#CFC7DA', label: '#B9B0C6',
-    hairline: 'rgba(255,255,255,0.10)', card: 'rgba(20,17,26,0.72)', cardBorder: 'rgba(255,255,255,0.09)',
-    iconCircle: '#1D3527', tabBar: 'rgba(14,12,18,0.92)', grainOpacity: 0.06,
-  },
-  melt: { mint: '#5FD08A', blue: '#2B3CFF', violet: '#7A2BD8' },
-  radius: { card: 26, cta: 30, button: 21, input: 16, addBar: 22 },
-  font: {
-    poster: 'Archivo-ExtraCondensedBlack', title: 'Archivo-CondensedBlack',
-    body: 'Archivo-SemiBold', bold: 'Archivo-ExtraBold', mono: 'JetBrainsMono-SemiBold',
-  },
-};
-```
-
-- **Fonts:** load with expo-font. If the variable font is awkward, use static cuts (Archivo ExtraCondensed Black for posters, Condensed Black for titles, JetBrains Mono SemiBold).
-- **Melt:** simplest is a pre-rendered blurred PNG per mode placed absolutely behind the headline. Alternative: expo-linear-gradient shapes under an expo-blur `BlurView`.
-- **Cards:** expo-blur `BlurView` (intensity ~40, tint light/dark) with the card colour on top.
-- **Grain:** small tiled noise PNG in an absolute overlay with `pointerEvents="none"` and the grainOpacity above.
-- **Chromatic headline:** render the text three times stacked: mint copy offset (−3, 1), blue copy offset (3, −1), ink copy on top.
-- **Glows:** iOS `shadowColor` mint with radius; on Android use a blurred image behind the element (Android shadows can't be coloured reliably).
+- **Tokens:** `theme/paper/tokens.ts` (`usePaper()`, `usePaperStyles()`); fonts in `fontFiles`, loaded in `app/_layout.tsx`. `font.black` (Archivo Black) for L1 and big numbers, `font.light` (Archivo Light) for L2, `font.bold` (ExtraBold) for L3 and actions, `font.mono` for L4.
+- **L1:** `HeroName` + `fitHero` (`utils/heroFit.ts`). React Native has no text stroke: the outline is eight mint copies a hair off in each direction under the ink, the halo and glow are text shadows on copies beneath.
+- **Melt:** `HeroMelt` + `utils/meltShape.ts` (react-native-svg filters: Gaussian blur, clip path, gradients). No pre-rendered images, no Skia.
+- **Time column:** `TimeColumn` + `utils/timeColumn.ts`; parts from `summarizeColumn` (`utils/workoutSummary.ts`) and `columnParts` (`utils/dayHome.ts`).
+- **Grain:** small tiled noise in an absolute overlay with `pointerEvents="none"` (`PaperBackground`).
+- **Older screens:** the chromatic headline is the text three times stacked (mint copy offset (−3, 1), blue copy offset (3, −1), ink on top); cards use a frosted colour; glows are iOS `shadowColor` mint.
 
 ---
 
 ## 10. Don'ts
 
-- No second action colour (no blue, pink or grey filled buttons).
-- No more than one poster headline or one melt per screen.
-- No flat grey dark-mode cards without blur; no pure `#000` background.
+- No second level 1 or second melt on a screen; no melt on anything but level 1.
+- No blue outside the melt: no blue links, no blue buttons.
+- No filled buttons in other colours: the main action is the ink Start bar with its mint circle, secondary actions are outlined.
+- No frosted cards on the redesigned screens; no pure `#000` background.
+- No red or yellow; pink only for homework.
 - Don't limit the grain to the background; it covers everything.
-- No red/orange in gradients; the palette is mint, blue and violet.
+- No size steps under 1.25× between neighbouring levels.
 
 ---
 
@@ -218,10 +241,10 @@ First area done this way: the athlete workout flow (workout overlay, every block
 Since 2026-11-13 the whole app runs inside one `<PaperScope>` (app/_layout.tsx), so every screen follows the Paper light/dark theme:
 
 - Screens opened from Settings or the coach tools use `SubScreenHeader`: a 40px outlined back button, the mono subtitle as eyebrow and the screen title as the poster headline with the melt behind it. Screen roots use `ScreenGradient`, which is `PaperBackground` (paper, dark glow, grain) inside the scope.
-- Home (athletes without a plan) is a `PaperScreen` like Plan: greeting row, "Your next workout" + the workout's name as poster, cards, pinned Primary CTA.
+- Home (every athlete, since 2026-12-10) is the day-based Home of §6, with or without a plan.
 - Coach tab: outlined icon tools, "Your athletes · N" + COACH poster. The athlete detail, its timeline and the block review follow the theme (no more forced dark).
 - Always dark (`PaperDark`): the class calendar (calTheme) and the media screens: video player, coach feedback recorder, feedback viewer, spray wall photo editor.
-- Tab bar and the minimised workout bar follow the theme on every screen except the class calendar.
+- The tab bar (coaches) and the minimised workout bar follow the theme on every screen except the class calendar.
 - **No red or yellow anywhere** (2026-11-22, Federico): inside the scope the old `C.red` reads as ink and `C.yellow` as the muted label colour (big yellow numbers as ink). Old red/yellow fills (time's up, fell, stop) become the neutral alert chip `C.alertFill` (#CFC7DA, ink outline, dark text). Homework counts are pink: filled = overdue, outline = pending. Only exceptions: the spray wall's own hold colours (start / finish) and route colour chips (the gym's boulder colours on a running screen's notes, e.g. Blue · Green · Yellow · Red).
 - The melt sits behind the headline only; on list screens it is clipped to the header so lists sit on plain paper.
 

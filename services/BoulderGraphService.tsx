@@ -207,6 +207,13 @@ export interface ProtocolRow {
   scheduledFor?: string | null   // homework: ISO date-time the athlete picked
   homeworkStatus?: "cant_attend" | null
   homeworkNote?: string | null   // homework: the athlete's "can't attend" message
+  // The day it's for (utils/dayPlan.ts, docs/day-plan.md): "YYYY-MM-DD", the
+  // class start in hours when it's for one of their classes (8, 18.5), else
+  // the place they do it on their own ("gym" | "home").
+  plannedDate?: string | null
+  plannedClassStart?: number | null
+  place?: string | null
+  classId?: string | null        // the class row it's for (follows the class when it moves)
 }
 
 export interface BlockRow {
@@ -892,6 +899,8 @@ export async function createProtocol(
   input: {
     name: string; blocks: any[]; athleteId?: string; source?: "coach" | "library"
     planId?: string; planIndex?: number; planPart?: "sc" | "homework"; dueBy?: string
+    // The day it's for (utils/assignWorkout.ts); needs scripts/day-plan/create-columns.mjs.
+    planned?: { plannedDate: string; plannedClassStart: number | null; place: string; classId: string | null }
   },
   rowId?: string,
 ): Promise<ProtocolRow> {
@@ -904,6 +913,7 @@ export async function createProtocol(
   }
   if (input.planPart) data.planPart = input.planPart
   if (input.dueBy) data.dueBy = input.dueBy
+  if (input.planned) Object.assign(data, input.planned)
   const response = await tablesDB.createRow({
     databaseId: DATABASE_ID, tableId: PROTOCOLS_TABLE, rowId: rowId ?? ID.unique(), data,
   })
@@ -1005,6 +1015,41 @@ export async function updateProtocol(
     databaseId: DATABASE_ID, tableId: PROTOCOLS_TABLE, rowId: id, data,
   })
   return response as unknown as ProtocolRow
+}
+
+// Puts a workout on a day (a class, or on their own at a place), or takes
+// it off (null). The columns come from scripts/day-plan/create-columns.mjs.
+export async function setProtocolPlanned(
+  id: string,
+  planned: { plannedDate: string; plannedClassStart: number | null; place: string; classId: string | null } | null,
+): Promise<ProtocolRow> {
+  const data = planned ?? { plannedDate: null, plannedClassStart: null, place: null, classId: null }
+  const response = await tablesDB.updateRow({ databaseId: DATABASE_ID, tableId: PROTOCOLS_TABLE, rowId: id, data })
+  return response as unknown as ProtocolRow
+}
+
+// The athlete's workouts that have a day, from `fromDate` on (soonest first).
+// Before the columns exist there are none, rather than the panel failing.
+export async function listDatedWorkouts(athleteId: string, fromDate: string): Promise<ProtocolRow[]> {
+  try {
+    return await listAllRows<ProtocolRow>(PROTOCOLS_TABLE, [
+      Query.equal("athleteId", athleteId),
+      Query.greaterThanEqual("plannedDate", fromDate),
+      Query.orderAsc("plannedDate"),
+    ])
+  } catch {
+    return []
+  }
+}
+
+// The workouts put on one class (protocol.classId), for the coach's calendar.
+// Before the column exists there are none.
+export async function listClassWorkouts(classId: string): Promise<ProtocolRow[]> {
+  try {
+    return await listAllRows<ProtocolRow>(PROTOCOLS_TABLE, [Query.equal("classId", classId)])
+  } catch {
+    return []
+  }
 }
 
 export async function deleteProtocol(id: string): Promise<void> {

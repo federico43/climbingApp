@@ -3,9 +3,11 @@ import Anthropic from "@anthropic-ai/sdk"
 import { UNIFIED_PACK, PLAN_TOOL } from "./knowledgePack.js"
 import { sendExpoPush } from "./expoPush.js"
 import { handleClassAction, runClassCron } from "./classes.js"
+import { runMissedWorkouts } from "./missedWorkouts.js"
 import { gymNow } from "./classRules.js"
 import { PUSH_LOG_KEEP_DAYS, PUSH_LOG_TABLE, pushLogRows, toPushLogEntry } from "./pushLog.js"
 import { videoPushMessage } from "./videoPush.js"
+import { applyDayStatus, dayStatusPush, parseEntries } from "./dayStatus.js"
 
 // Model. Haiku is cheap and plenty for turning a sentence into a structured
 // protocol. Bump to "claude-sonnet-4-6" or "claude-opus-4-8" for higher quality.
@@ -377,6 +379,22 @@ async function classCronRun(log, error, via) {
     return { ok: true, skipped: true }
   }
   const report = await runClassCron(classContext(log, error, "classCron"))
+  // Yesterday's planned workouts with no session: the coach hears (missedWorkouts.js).
+  try {
+    report.missed = await runMissedWorkouts({
+      list: (table, queries) => listRowsOrNull(table, queries, log),
+      q: { equal: (attribute, value) => ({ method: "equal", attribute, values: Array.isArray(value) ? value : [value] }) },
+      getUserRow: (id) => getUserRow(id, log),
+      pushCoaches: async (title, body, data) => {
+        const coaches = await listCoachRows(log)
+        return pushToUsers(coaches, () => ({ sound: "default", title, body, data }), log, error, { source: "missedWorkout" })
+      },
+      claim: (key) => claimCronKey(key, log),
+      unclaim: (key) => releaseCronKey(key, log),
+    }, now)
+  } catch (e) {
+    error(`Missed workouts: ${e?.message ?? e}`)
+  }
   // Old push-log rows and cron marks: cleaned up once a day.
   if (report.daily) {
     report.pushLogPruned = await prunePushLog(log)
@@ -476,6 +494,34 @@ export default async ({ req, res, log, error }) => {
     const notified = await pushToUsers(coaches, () => videoPushMessage(video, caller.username),
       log, error, { receiptWaitMs: RECEIPT_WAIT_MS, source: body.action })
     return res.json({ ok: true, notified }, 200)
+  }
+
+  // ── Action: athlete says "I can't today" / "Short on time" ──────────────────
+  // body: { day: "YYYY-MM-DD" (the athlete's local day), today, ref: workout id,
+  //         status: "cant" | "short" | "clear" (Undo), name, note?, minutes?, kept?, total? }
+  // Saved in the caller's own users.dayStatus (JSON text) with the server key,
+  // then the coach(es) get a push. "clear" (Undo) saves quietly. A repeat of
+  // the same status doesn't push again. Athletes only: a coach is a silent no-op.
+  if (body.action === "workoutDayStatus") {
+    const caller = await getUserRow(userId, log)
+    if (!caller || caller.role === "coach") return res.json({ ok: true, notified: 0 }, 200)
+    const today = DAY_RE.test(body.today ?? "") ? body.today : ""
+    // The phone's clock must be near the server's, or the day makes no sense.
+    const drift = today ? Math.abs(Date.parse(`${today}T12:00:00Z`) - Date.now()) : Infinity
+    if (drift > 2 * 86400000) return res.json({ error: "Check your phone's date." }, 400)
+    const result = applyDayStatus(parseEntries(caller.dayStatus), body, today)
+    if (result.error) return res.json({ error: result.error }, 400)
+    const saved = await updateRow(USERS_TABLE, userId, { dayStatus: JSON.stringify(result.entries) }, log)
+    if (!saved) return res.json({ error: "Could not save. (Is the users.dayStatus column created?)" }, 502)
+    let notified = 0
+    if (result.entry && result.changed) {
+      const push = dayStatusPush(result.entry, caller.username, today)
+      push.data.athleteId = userId
+      const coaches = (await listCoachRows(log)).filter((c) => c.$id !== userId)
+      // Called with async: true, so there's time to check delivery receipts.
+      notified = await pushToUsers(coaches, () => push, log, error, { receiptWaitMs: RECEIPT_WAIT_MS, source: body.action })
+    }
+    return res.json({ ok: true, entries: result.entries, notified }, 200)
   }
 
   // ── Action: this device's token now belongs to the caller ───────────────────

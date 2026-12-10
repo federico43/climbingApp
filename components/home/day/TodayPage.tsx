@@ -1,0 +1,144 @@
+import { NewFeatureRow } from "@/components/FeatureIntros"
+import { StartBar, usePaper } from "@/components/paper"
+import { font } from "@/theme/paper/tokens"
+import { dateBlock, nextLine, itemName, type AlsoRow, type TodayModel } from "@/utils/dayHome"
+import type { PlanWorkout } from "@/utils/dayPlan"
+import { fitHero } from "@/utils/heroFit"
+import { curtainMelt } from "@/utils/meltShape"
+import type { ColumnPart } from "@/utils/timeColumn"
+import { useState, type ReactNode } from "react"
+import { Text, useWindowDimensions, View } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
+import type { DayPage } from "./DayPager"
+import { HeroMelt } from "./HeroMelt"
+import { HERO_PAD, heroCapOffset, HeroName } from "./HeroName"
+import { DayRow, Level2, MonoLink, MonoText, OutlineButton } from "./parts"
+import { TimeColumn } from "./TimeColumn"
+
+// Today (canvas Home1 class day, Home2 workout day, Home3 nothing planned):
+// the name of what's on today as level 1, centred, with the melt falling
+// on it from the top; when and where under it; the session as one column
+// split by time; Start at the bottom. Nothing planned: REST and what comes
+// next.
+
+const SIDE = 24
+const COLUMN_MIN = 180
+const COLUMN_MAX = 380
+const START_H = 64
+
+export function useTodayPage({
+  model,
+  parts,
+  also,
+  featureBlocks,
+  inProgress,
+  actions,
+  today,
+  onStart,
+  onStartAlso,
+  onResume,
+  onComingUp,
+  onLibrary,
+}: {
+  model: TodayModel
+  parts: ColumnPart[]
+  also: AlsoRow[]
+  featureBlocks: unknown[] | null
+  inProgress: boolean
+  // "I can't today" / "Short on time" (components/home/DayActions.tsx, PR #148) go here, above Start.
+  actions?: ReactNode
+  today: string
+  onStart: () => void
+  onStartAlso: (w: PlanWorkout) => void
+  onResume: () => void
+  onComingUp: () => void
+  // No workout from the coach yet: a way to the workout library.
+  onLibrary?: () => void
+}): DayPage {
+  const t = usePaper()
+  const { width, height } = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+  const fit = fitHero(model.hero, { maxWidth: Math.min(345, width - SIDE * 2) })
+  // The name's last line ends here (content y): 239 on the canvas phone, higher on a small one.
+  const heroBottom = Math.round(Math.min(239, Math.max(180, height * 0.28)))
+  const heroTop = heroBottom - fit.lines.length * fit.lineHeight - HERO_PAD
+  const capTop = insets.top + heroTop + heroCapOffset(fit)
+  const w0 = fit.widths[0]
+  const melt = (
+    <HeroMelt
+      paths={curtainMelt({ width, top: capTop, left: (width - w0) / 2, right: (width + w0) / 2 })}
+      width={width}
+      height={Math.round(capTop + 60)}
+    />
+  )
+
+  const footer = inProgress ? (
+    <StartBar label="Back to your workout" sub="Still open" icon="chevron-up" onPress={onResume} />
+  ) : model.start ? (
+    <StartBar label={model.start.label} sub={model.start.sub} onPress={onStart} />
+  ) : undefined
+
+  const showColumn = (model.kind === "class" || model.kind === "workout") && parts.length > 0
+
+  const content = (viewport: number) => (
+    <View style={{ minHeight: viewport }}>
+      <View style={{ height: Math.max(0, heroTop) }} />
+      <HeroName fit={fit} align="center" style={{ marginHorizontal: SIDE - HERO_PAD }} />
+      <Level2 align="center" style={{ marginTop: 7 - HERO_PAD, marginHorizontal: SIDE }}>{model.line2}</Level2>
+      {!!model.note && (
+        <Text style={{ fontFamily: font.body, fontSize: 16, lineHeight: 22, color: t.muted, textAlign: "center", marginTop: 12, marginHorizontal: SIDE + 8 }}>
+          {model.note}
+        </Text>
+      )}
+      {showColumn && <Column parts={parts} />}
+      {also.length > 0 && (
+        <View style={{ marginTop: 22, marginHorizontal: SIDE }}>
+          <MonoText>Also today</MonoText>
+          {also.map((a) => (
+            <View key={a.key} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={1} style={{ fontFamily: font.bold, fontSize: 17, lineHeight: 21, color: t.ink }}>{a.name}</Text>
+                <MonoText style={{ marginTop: 2 }} lines={1}>{a.line}</MonoText>
+              </View>
+              {!inProgress && <OutlineButton compact icon="play" label="Start" onPress={() => onStartAlso(a.workout)} />}
+            </View>
+          ))}
+        </View>
+      )}
+      {featureBlocks && featureBlocks.length > 0 && (
+        <View style={{ marginHorizontal: SIDE - 8 }}>
+          <NewFeatureRow blocks={featureBlocks} />
+        </View>
+      )}
+      {actions && <View style={{ marginTop: 16, marginHorizontal: SIDE - 8 }}>{actions}</View>}
+      {!showColumn && model.next && (
+        <View style={{ marginTop: model.note ? 28 : 38, marginHorizontal: SIDE }}>
+          <MonoText size={11}>Next</MonoText>
+          <DayRow {...dateBlock(model.next.date)} name={itemName(model.next)} line={nextLine(model.next, today)} />
+          <MonoLink label="See what's coming up" onPress={onComingUp} style={{ marginTop: 12 }} />
+        </View>
+      )}
+      {!showColumn && !model.next && (
+        <MonoLink label="See your week" onPress={onComingUp} style={{ marginTop: 38, marginHorizontal: SIDE }} />
+      )}
+      {!showColumn && onLibrary && (
+        <MonoLink label="Browse the workout library" onPress={onLibrary} style={{ marginTop: 18, marginHorizontal: SIDE }} />
+      )}
+    </View>
+  )
+
+  return { key: "today", melt, footer, footerHeight: footer ? START_H : 0, content }
+}
+
+// The column takes the room left between level 2 and Start.
+function Column({ parts }: { parts: ColumnPart[] }) {
+  const [h, setH] = useState(0)
+  return (
+    <View
+      style={{ flexGrow: 1, minHeight: COLUMN_MIN, maxHeight: COLUMN_MAX, marginTop: 28, marginHorizontal: SIDE }}
+      onLayout={(e) => setH(Math.round(e.nativeEvent.layout.height))}
+    >
+      {h > 0 && <TimeColumn parts={parts} height={h} />}
+    </View>
+  )
+}

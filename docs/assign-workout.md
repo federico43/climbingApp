@@ -1,0 +1,11 @@
+# Coach: put a workout on a day
+
+Federico, 2026-12-10. The coach picks the day a workout is for: one of the athlete's classes, or a date on their own at Home / the gym (Trepa). Data and day logic are the Home thread's (`docs/day-plan` notes, `utils/dayPlan.ts`); this adds the coach screen.
+
+- Data: `protocol.plannedDate`, `plannedClassStart` (null = on their own), `place` ("gym" | "home"), `classId` (the `classes` row). Columns + indexes: `scripts/day-plan/create-columns.mjs --apply` (run it before using the panel).
+- Link by class (his pick, 2026-12-10, "Link by class, from both sides"): a class workout stores the class row's id. `utils/dayPlan.ts` matches by `classId` first (also the old class's id when the athlete moved it), else by date + start (older rows). When the coach moves a class, the function (`classes.js` publish → `moveClassWorkouts`) moves its workouts' `plannedDate` / `plannedClassStart` too, so Home and the missed-workout check see the new time. A removed class leaves its workouts on their old day and time.
+- Panel: `components/coach/AssignPanel.tsx` (version B of the canvas, Desk3b). Seven days from today, the athlete's classes from the weekly calendar (`class_weeks` rosters), "On their own" with Home / Trepa, "Show next week".
+- Entry points: PlanCard "Add to a class" (creates the next plan workout on that day) and the builder's "When" card (any workout; Change / Remove date).
+- From the calendar: Classes › tap a class › "Workout" section (`components/schedule/ClassWorkouts.tsx`, pure part `utils/classWorkouts.ts`): each athlete in the class with their workout there; Add (one of their own workouts moves onto the class, or a library workout is copied), × takes it off the class (kept, no day), "Same workout for everyone" copies a library workout to each (asks before replacing). Read-only once the class has started.
+- Rules (defaults, all his OK): applies to this athlete only, optional "Also for the others in this class" (a copy per athlete); picking a taken class replaces it (the old workout loses its day, it isn't deleted); no push to the athlete; no function change.
+- Pure logic + tests: `utils/assignWorkout.ts`, `scripts/progression-tests/assignWorkout.test.ts`. Writes: `services/assignWorkout.ts`.

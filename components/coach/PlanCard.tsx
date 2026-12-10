@@ -42,6 +42,9 @@ import {
   TrainingPlanRow,
 } from "@/services/BoulderGraphService"
 import { notifyHomeworkAssigned } from "@/services/homework"
+import { AssignPanel } from "@/components/coach/AssignPanel"
+import { assignError, finishAssign, type AssignChoice } from "@/services/assignWorkout"
+import { plannedLabel, type Planned } from "@/utils/assignWorkout"
 import { useEffect, useState } from "react"
 import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native"
 import { freshReads } from "@/utils/readCache"
@@ -111,6 +114,9 @@ export function PlanCard({
   const [busy, setBusy] = useState<"edit" | "create" | null>(null)
   // The plan workout Create just saved, for the "sent" line.
   const [created, setCreated] = useState<number | null>(null)
+  // "Add to a class": the panel, the choice being saved, and where it went.
+  const [assignOpen, setAssignOpen] = useState(false)
+  const [createdOn, setCreatedOn] = useState<Planned | null>(null)
   const [draftWorkout, setDraftWorkout] = useState<{
     name: string; blocks: Block[]; homeworkIds: string[]; plan: { planId: string; planIndex: number }; data: GenerationData
   } | null>(null)
@@ -255,7 +261,7 @@ export function PlanCard({
 
   // Saves the generated workout as it is — the athlete sees it right away.
   // With warnings, the coach picks: create anyway, or review it first.
-  async function handleCreate() {
+  async function handleCreate(choice?: AssignChoice) {
     setBusy("create")
     try {
       const next = await generateNext()
@@ -268,11 +274,11 @@ export function PlanCard({
         Alert.alert("Check this workout", next.warnings.join("\n\n"), [
           { text: "Cancel", style: "cancel" },
           { text: "Edit details", onPress: () => openInBuilder(next) },
-          { text: "Create anyway", onPress: () => { void create(next) } },
+          { text: "Create anyway", onPress: () => { void create(next, choice) } },
         ])
         return
       }
-      await create(next)
+      await create(next, choice)
     } catch (e: any) {
       Alert.alert("Error", e?.message ?? "Could not create the workout.")
     } finally {
@@ -283,7 +289,7 @@ export function PlanCard({
   // Same rows the builder's Save makes: the benchmark first as homework
   // (undone if the workout can't be saved), then the workout, then the
   // athlete hears about the homework.
-  async function create(next: GeneratedWorkout) {
+  async function create(next: GeneratedWorkout, choice?: AssignChoice) {
     setBusy("create")
     let homeworkRow: ProtocolRow | null = null
     try {
@@ -294,15 +300,21 @@ export function PlanCard({
           ...next.slot, planPart: "homework", dueBy,
         })
       }
-      await createProtocol({ name: next.name, blocks: next.blocks, athleteId: athlete.$id, ...next.slot })
+      const row = await createProtocol({ name: next.name, blocks: next.blocks, athleteId: athlete.$id, ...next.slot, ...(choice && { planned: choice.planned }) })
+      if (choice) {
+        try { await finishAssign(row, choice) } catch (e: any) {
+          Alert.alert("Workout created", `It was saved, but not all of the day change went through: ${assignError(e)}`)
+        }
+      }
       await clearHomeWorkout(athlete.$id)
       if (homeworkRow) notifyHomeworkAssigned(homeworkRow.$id, shortDay(dueBy))
       setCreated(next.slot.planIndex)
+      setCreatedOn(choice?.planned ?? null)
       if (plan) listPlanWorkouts(plan.$id).then(onPlanWorkouts).catch(console.error)
       onHomeworkChanged()
     } catch (e: any) {
       if (homeworkRow) await deleteProtocol(homeworkRow.$id).catch(() => {})
-      Alert.alert("Error", e?.message ?? "Could not create the workout.")
+      Alert.alert("Error", choice ? assignError(e) : e?.message ?? "Could not create the workout.")
     } finally {
       setBusy(null)
     }
@@ -498,7 +510,10 @@ export function PlanCard({
       <Pressable style={t.card.outlineBtn} onPress={handleEditDetails} disabled={busy !== null}>
         <Text style={t.card.outlineBtnText}>{busy === "edit" ? "…" : "Edit details"}</Text>
       </Pressable>
-      <Pressable style={[t.card.primaryBtn, { alignSelf: "auto" }]} onPress={handleCreate} disabled={busy !== null}>
+      <Pressable style={t.card.outlineBtn} onPress={() => setAssignOpen(true)} disabled={busy !== null} accessibilityRole="button">
+        <Text style={t.card.outlineBtnText}>Add to a class</Text>
+      </Pressable>
+      <Pressable style={[t.card.primaryBtn, { alignSelf: "auto" }]} onPress={() => handleCreate()} disabled={busy !== null}>
         <Text style={t.card.primaryBtnText}>{busy === "create" ? "Creating…" : P && nextSpec ? `Create workout ${nextSpec.index}` : "Create"}</Text>
       </Pressable>
     </View>
@@ -506,7 +521,9 @@ export function PlanCard({
   const nextStatus = (t: Look) => nextSpec && (
     <>
       {created === nextSpec.index - 1 && (
-        <Text style={t.styles.sent}>✓ Workout {created} created — {athlete.username} can see it now.</Text>
+        <Text style={t.styles.sent}>
+          ✓ Workout {created} created — {athlete.username} {createdOn ? `sees it on ${plannedLabel(createdOn)}.` : "can see it now."}
+        </Text>
       )}
       {pausedNow && (
         <Text style={t.styles.pausedLine}>Paused until {formatPlanDate(pausedNow.end)}. You can still build ahead.</Text>
@@ -522,6 +539,16 @@ export function PlanCard({
 
   const modals = (
     <>
+      {assignOpen && !!nextSpec && (
+        <AssignPanel
+          visible
+          athlete={athlete}
+          workoutName={`Workout ${nextSpec.index}`}
+          busy={busy !== null}
+          onClose={() => setAssignOpen(false)}
+          onConfirm={(r) => { setAssignOpen(false); void handleCreate(r) }}
+        />
+      )}
       {draftWorkout && (
         <Modal visible transparent animationType="fade" onRequestClose={() => setDraftWorkout(null)}>
           <AthleteWorkoutBuilder
@@ -591,7 +618,7 @@ export function PlanCard({
             </View>
             {nextStatus(look)}
             <View style={styles.nextRows}>{nextRows(look, changeOnCard)}</View>
-            <Text style={card.sub}>Session and Swap only change this workout. Create sends it to {athlete.username || "the athlete"} as it is.</Text>
+            <Text style={card.sub}>Session and Swap only change this workout. Create sends it to {athlete.username || "the athlete"} as it is; Add to a class puts it on a day.</Text>
             {nextActions(look)}
           </View>
         )}
@@ -815,7 +842,7 @@ const stylesSheet = paperSheet((C, P) => StyleSheet.create({
   nextTitle: { fontSize: 13.5, fontWeight: "700", color: C.textPrimary },
   sent: { fontSize: 12.5, fontWeight: "600", color: C.green },
   pausedLine: { fontSize: 12.5, fontWeight: "600", color: C.textSecondary },
-  actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 4 },
+  actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, marginTop: 4 },
   pickRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   dot: { width: 10, height: 10, borderRadius: 5 },
   // The plan's pattern chips, a shade darker than the box they sit in;
