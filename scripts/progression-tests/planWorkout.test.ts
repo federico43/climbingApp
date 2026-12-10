@@ -8,7 +8,7 @@ import {
   alternateMainBlock, builtMainBlock, hasBuiltMainBlock, mainTypeLabel, scPatternMax, builtMainType, coreFocusFor, localDateStr, mainTypeFor, MAIN_BLOCKS, nextPlanIndex, planEndFor, planIsOver, planWeek, workoutSpec, type BuiltPlanWorkout, type PlanShape,
   mainBlockRun, effectiveFocus, noPowerFocusFor, type MainType,
 } from "@/utils/planRotation"
-import { buildScBlocks, inheritFocus, mobilityByRecency, orderPatterns } from "@/utils/scPlanBuilder"
+import { buildScBlocks, groupSizes, inheritFocus, mobilityByRecency, orderPatterns, patternGroups } from "@/utils/scPlanBuilder"
 import { buildPlanWorkout, withUpcomingWorkouts } from "@/utils/planWorkout"
 import { DEFAULT_TRAITS, legacyCycle } from "@/utils/planTraits"
 import { focusesFor } from "@/utils/scProgression"
@@ -199,7 +199,7 @@ assert.equal(buildScBlocks(corePlan, workoutSpec(corePlan, 3, [], start), coreLi
 assert.equal(buildScBlocks(corePlan, workoutSpec(corePlan, 1, [], start), coreLib.map((e) => e.$id === "c1" ? { ...e, focuses: ["hypertrophy"] } : e), []).blocks
   .flatMap((b) => b.exercises).find((e) => e.movementType === "core")!.name, "Ab wheel")
 assert.deepEqual(focusesFor("core"), ["max_force", "hypertrophy"])
-assert.deepEqual(focusesFor("balance"), ["max_force", "hypertrophy"])     // balance: no explosiveness either
+assert.deepEqual(focusesFor("balance"), [])     // balance: no focus at all, reps only (coach 2026-12-09)
 assert.deepEqual(focusesFor("push"), ["max_force", "hypertrophy", "explosiveness"])
 
 // no S&C
@@ -235,9 +235,23 @@ assert.deepEqual(buildScBlocks(sqHinge, workoutSpec(sqHinge, 1, [], start), exer
 sc = buildScBlocks({ ...twoPlan, hasMobility: true }, workoutSpec(twoPlan, 1, [], start), exercises, [])
 assert.deepEqual(sc.blocks.map(names), [["Pistol Squat", "Push-ups", "Cosack Squat"], ["Deep Squat", "Frogs", "kneeling lunge stretch"]])
 assert.deepEqual(sc.blocks.map((b) => b.restBetweenRounds), [60, 30])
-// three patterns: a pair, then the 3rd alone
+// three patterns: one block of 3 (coach 2026-12-09) — squat and hinge may
+// share it (his OK 2026-12-10)
 const threePlan: PlanShape = { ...plan, hasMobility: false, scPatterns: plan.scPatterns.slice(0, 3) }
-assert.deepEqual(buildScBlocks(threePlan, workoutSpec(threePlan, 1, [], start), exercises, []).blocks.map(names), [["Pistol Squat", "Push-ups"], ["KettleBell Deadlift"]])
+assert.deepEqual(buildScBlocks(threePlan, workoutSpec(threePlan, 1, [], start), exercises, []).blocks.map(names), [["Pistol Squat", "KettleBell Deadlift", "Push-ups"]])
+// with mobility: the held one rests block 1, the other goes to the mobility block
+sc = buildScBlocks({ ...threePlan, hasMobility: true }, workoutSpec(threePlan, 1, [], start), exercises, [])
+assert.deepEqual(sc.blocks.map((b) => [b.blockName, b.exercises.length, b.restBetweenRounds]), [["S&C 1", 4, 60], ["Mobility", 3, 30]])
+// block sizes: 3 = one block of 3, 4 = 2 + 2, 5 = 3 + 2, 6 = 3 + 3
+assert.deepEqual([1, 2, 3, 4, 5, 6].map(groupSizes), [[1], [2], [3], [2, 2], [3, 2], [3, 3]])
+const pat = (movementType: string) => ({ movementType })
+// squat + hinge in a pair of 4 → apart; in the pair of 5 → the hinge moves to block 1
+assert.deepEqual(patternGroups(["squat", "hinge", "push", "core"].map(pat)).map((g) => g.map((p) => p.movementType)), [["squat", "push"], ["hinge", "core"]])
+assert.deepEqual(patternGroups(["push", "core", "pull_vertical", "squat", "hinge"].map(pat)).map((g) => g.map((p) => p.movementType)),
+  [["hinge", "core", "pull_vertical"], ["squat", "push"]])
+// …but they stay together in a block of 3
+assert.deepEqual(patternGroups(["squat", "hinge", "push", "core", "pull_vertical"].map(pat)).map((g) => g.map((p) => p.movementType)),
+  [["squat", "hinge", "push"], ["core", "pull_vertical"]])
 
 // mobility only: no patterns, one mobility block with all 4
 const mobOnly: PlanShape = { ...plan, scPatterns: [] }
@@ -247,17 +261,35 @@ assert.deepEqual(sc.blocks.map((b) => [b.blockName, names(b), b.restBetweenRound
 ])
 assert.deepEqual(sc.warnings, [])
 
-// joints: max force ↔ hypertrophy like core, never explosiveness
-assert.deepEqual(focusesFor("ankle"), ["max_force", "hypertrophy"])
-assert.deepEqual(focusesFor("wrist"), ["max_force", "hypertrophy"])
-const jointLib = [...exercises, ex("a1", "Tibialis raise", "ankle"), ex("a2", "Calf raise", "ankle")]
+// joints and balance: no focus, reps only (coach 2026-12-09, utils/scRepsOnly.ts)
+assert.deepEqual(focusesFor("ankle"), [])
+assert.deepEqual(focusesFor("wrist"), [])
+const jointLib = [...exercises, ex("a1", "Tibialis raise", "ankle", { defaultReps: "10" }), ex("a2", "Calf raise", "ankle")]
 const anklePlan: PlanShape = { ...plan, hasMobility: false, scPatterns: [{ movementType: "ankle", exerciseIds: ["a1", "a2"] }] }
-const ankleOf = (i: number) => buildScBlocks(anklePlan, workoutSpec(anklePlan, i, [], start), jointLib, []).blocks
+const ankleOf = (i: number, sessions: any[] = []) => buildScBlocks(anklePlan, workoutSpec(anklePlan, i, [], start), jointLib, sessions).blocks
 assert.deepEqual([1, 2, 3, 4].map((i) => ankleOf(i).map((b) => b.exercises[0].focus)), [
-  ["max_force", "max_force"], ["max_force", "max_force"], ["hypertrophy", "hypertrophy"], ["hypertrophy", "hypertrophy"],
+  [undefined, undefined], [undefined, undefined], [undefined, undefined], [undefined, undefined],
 ])
-// rest follows the block's own focus (workout 3 is a power day; the ankle is on hypertrophy)
-assert.deepEqual(ankleOf(3).map((b) => b.restBetweenRounds), [120, 120])
+// the first time: the library's default reps, else 8
+assert.deepEqual(ankleOf(1).map((b) => [names(b)[0], b.exercises[0].reps]), [["Tibialis raise", "10"], ["Calf raise", "8"]])
+// then one more than every set reached last time (4, 4, 3 → 4), up to 15
+const ankleSession = (id: string, exId: string, name: string, reps: number[]) => ({
+  $id: id, $createdAt: "2026-11-20T10:00:00Z", userId: "a",
+  protocol: JSON.stringify([{ type: "strength_conditioning", exercises: [{ name, exerciseId: exId, movementType: "ankle", reps: "10" }] }]),
+  attempts: JSON.stringify(reps.map((r, i) => ({ type: "strength_conditioning", blockIndex: 0, scData: { exerciseId: exId, exerciseName: name, round: i + 1, repsCompleted: String(r) } }))),
+})
+assert.deepEqual(ankleOf(1, [ankleSession("s1", "a1", "Tibialis raise", [4, 4, 3]), ankleSession("s2", "a2", "Calf raise", [15, 15, 15])])
+  .map((b) => b.exercises[0].reps), ["4", "15"])
+// rest as hypertrophy, whatever the day (workout 1 is a strength day)
+assert.deepEqual(ankleOf(1).map((b) => b.restBetweenRounds), [120, 120])
+// a block shared with the day's focus rests by the day
+const mixedPlan: PlanShape = { ...anklePlan, scPatterns: [plan.scPatterns[2], { movementType: "ankle", exerciseIds: ["a1"] }] }
+sc = buildScBlocks(mixedPlan, workoutSpec(mixedPlan, 1, [], start), jointLib, [])
+assert.deepEqual(sc.blocks.map((b) => [names(b), b.exercises.map((e) => e.focus), b.restBetweenRounds]), [[["Push-ups", "Tibialis raise"], ["max_force", undefined], 180]])
+// added to a block in a builder, it doesn't take the block's focus (core still does, above)
+assert.equal(inheritFocus({ type: "reps", name: "Tibialis raise", movementType: "ankle", reps: "10" } as any, [{ focus: "max_force" }]).focus, undefined)
+// …and doesn't stop the next one from taking it
+assert.equal(inheritFocus({ type: "reps", name: "Push-ups", movementType: "push", reps: "" } as any, [{ focus: "max_force", movementType: "squat" }, { movementType: "ankle" }]).focus, "max_force")
 
 // a special-case exercise missing from the library → warning, fingers left out
 sc = buildScBlocks(plan, spec(1), exercises.filter((e) => e.name !== "Edge Lifts"), [])
@@ -435,24 +467,24 @@ assert.deepEqual(w.homework, [])
 assert.ok(!hasBuiltMainBlock(JSON.stringify(w.blocks)))
 assert.ok(hasBuiltMainBlock(JSON.stringify(buildPlanWorkout(plan, spec(1), library, exercises, [], null).blocks)))
 
-// up to 6 patterns on conditioning plans (4 on climbing ones): 3 blocks of two
+// up to 6 patterns on conditioning plans (4 on climbing ones): 2 blocks of three
 assert.equal(scPatternMax("conditioning"), 6); assert.equal(scPatternMax("climbing"), 4); assert.equal(scPatternMax(null), 4)
 const six = [
   { movementType: "push", exerciseIds: ["p1"] }, { movementType: "carry_grip", exerciseIds: [] },
   { movementType: "pull_vertical", exerciseIds: ["pv1"] }, { movementType: "pull_horizontal", exerciseIds: ["ph1"] },
   { movementType: "squat", exerciseIds: ["sq2"] }, { movementType: "hinge", exerciseIds: ["h1"] },
 ] as PlanShape["scPatterns"]
-// squat + hinge in the 3rd pair → the hinge swaps with the first pattern of pair 1
-assert.deepEqual(orderPatterns(six).map((p) => p.movementType), ["hinge", "carry_grip", "pull_vertical", "pull_horizontal", "squat", "push"])
-// 5: squat + hinge share pair 2 → the hinge swaps with the first pattern
-assert.deepEqual(orderPatterns([six[2], six[3], six[4], six[5], six[0]]).map((p) => p.movementType), ["hinge", "pull_horizontal", "squat", "pull_vertical", "push"])
+// squat + hinge share block 2 (of 3): they stay
+assert.deepEqual(orderPatterns(six).map((p) => p.movementType), ["push", "carry_grip", "pull_vertical", "pull_horizontal", "squat", "hinge"])
+// 5 = 3 + 2: squat in block 1, hinge in block 2 → unchanged
+assert.deepEqual(orderPatterns([six[2], six[3], six[4], six[5], six[0]]).map((p) => p.movementType), ["pull_vertical", "pull_horizontal", "squat", "hinge", "push"])
 const sixLib = [...exercises, ex("pv1", "Pull-ups", "pull_vertical"), ex("ph1", "Rows", "pull_horizontal")]
 const sixPlan: PlanShape = { ...condPlan, hasMobility: true, scPatterns: six }
 const sixSc = buildScBlocks(sixPlan, workoutSpec(sixPlan, 1, [], start), sixLib, [])
 assert.deepEqual(sixSc.warnings, [])
-assert.deepEqual(sixSc.blocks.map((b) => b.blockName), ["S&C 1", "S&C 2", "S&C 3", "Mobility"])
-assert.deepEqual(sixSc.blocks.map((b) => b.exercises.length), [3, 3, 2, 2]) // a held mobility in blocks 1–2
-assert.ok(sixSc.blocks.every((b) => !(names(b).includes("Split Squat") && names(b).includes("KettleBell Deadlift"))))
+assert.deepEqual(sixSc.blocks.map((b) => b.blockName), ["S&C 1", "S&C 2", "Mobility"])
+assert.deepEqual(sixSc.blocks.map((b) => b.exercises.length), [4, 4, 2]) // a held mobility in blocks 1–2
+assert.ok(names(sixSc.blocks[1]).includes("Split Squat") && names(sixSc.blocks[1]).includes("KettleBell Deadlift"))
 
 // ── built-but-not-done workouts count as "last time" ──
 const done = { $id: "s1", $createdAt: "2026-10-06T18:00:00Z", userId: "a", attempts: "[]",

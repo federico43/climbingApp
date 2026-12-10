@@ -17,7 +17,7 @@ import { WARMUP_PILLAR_LABEL } from "@/utils/progression/constraintWarmup"
 import { planBlockKeyOf } from "@/utils/planDrills"
 import { normalizeProjectBlock } from "@/utils/progression/projectBouldering"
 import { colourLabel } from "@/utils/boulderColours"
-import { SC_PLAN_RULES } from "@/utils/scPlanBuilder"
+import { patternGroups, SC_PLAN_RULES } from "@/utils/scPlanBuilder"
 import { FOCUS_LABEL, type Focus } from "@/utils/scProgression"
 
 export type PhaseKey = "sc" | "warmup" | "test" | "main"
@@ -263,13 +263,17 @@ export function summarizeSpec(
 
   const scPhase = (scFocus: Focus): PhaseSummary => {
     // Same layout as utils/scPlanBuilder.ts buildScBlocks: one pattern → its
-    // 1–2 exercises by sets; 2–4 → pairs; none → mobility only. (A plan with
-    // S&C, no patterns and no mobility predates patterns: counted as 4.)
+    // 1–2 exercises by sets; 2–6 → patternGroups (3 in one block, 4 = 2 + 2,
+    // 5 = 3 + 2, 6 = 3 + 3); none → mobility only. (A plan with S&C, no
+    // patterns and no mobility predates patterns: counted as 4.)
     const n = plan.scPatterns.length || (plan.hasMobility ? 0 : 4)
     const picks = (plan.scPatterns[0] as { exerciseIds?: unknown[] } | undefined)?.exerciseIds?.length
+    const patterns = plan.scPatterns.length
+      ? plan.scPatterns.map((p) => (p && typeof p === "object" ? p as { movementType?: string } : {}))
+      : Array.from({ length: n }, () => ({}))
     const mainSizes = n === 1
       ? Array.from({ length: Math.min(2, Math.max(1, picks ?? 2)) }, () => 1)
-      : Array.from({ length: Math.ceil(n / 2) }, (_, i) => Math.min(2, n - i * 2))
+      : patternGroups(patterns).map((g) => g.length)
     const exercises = mainSizes.reduce((t, k) => t + k, 0)
     const restNoMobility = scFocus === "hypertrophy" ? SC_PLAN_RULES.restHypertrophy : SC_PLAN_RULES.restOther
     const sc = (count: number, rest: number) => ({
