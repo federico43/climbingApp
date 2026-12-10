@@ -12,6 +12,8 @@ import { StatusCard } from "@/components/home/StatusCard"
 import { HomeFocusSection } from "@/components/home/HomeFocusSection"
 import { ClassesCard } from "@/components/home/ClassesCard"
 import { HomeWorkoutCard } from "@/components/home/HomeWorkoutCard"
+import { DayActions, DayResult } from "@/components/home/DayActions"
+import { dayStatusFor, parseDayStatus, shortVersion, type DayStatusEntry } from "@/utils/dayStatus"
 import { buildStatusMessages, dayName } from "@/utils/homeStatus"
 import { takeServerProjects, useProjects } from "@/services/projects"
 import { projectMessages } from "@/utils/projects"
@@ -89,6 +91,8 @@ export default function PlanScreen() {
   const [homeWorkoutId, setHomeWorkoutId] = useState<string | null>(null)
   // The athlete's fixed classes ("day@start"), for the conditioning slides.
   const [defaultClasses, setDefaultClasses] = useState<string[]>([])
+  // What the athlete told their coach: "I can't today" / "Short on time" (users.dayStatus).
+  const [dayEntries, setDayEntries] = useState<DayStatusEntry[]>([])
   const activePlan = useActivePlan()
   // Read through a ref so load() doesn't change (and re-fire) whenever the context re-renders.
   const activePlanRef = useRef(activePlan)
@@ -116,6 +120,7 @@ export default function PlanScreen() {
       setTemplates(templateRows)
       setHomeWorkoutId((userRow as any)?.homeWorkoutId ?? null)
       setDefaultClasses((userRow as any)?.defaultClasses ?? [])
+      setDayEntries(parseDayStatus((userRow as any)?.dayStatus))
       // The coach may have changed the next-session tasks.
       takeServerTasks((userRow as any)?.nextTasks)
       // The projects (Project bouldering) ride on the same row: no read of their own.
@@ -197,9 +202,11 @@ export default function PlanScreen() {
             workouts={workouts}
             sessions={sessions}
             defaultClasses={defaultClasses}
+            dayEntries={dayEntries}
+            onDayEntries={setDayEntries}
             refreshing={refreshing}
             onRefresh={refresh}
-            onStart={(w) => workoutCtx.openWorkout(parseBlocks(w), w.name, sessionLinkFor(w), { tasks: tasksAllowedFor(w) })}
+            onStart={(w, blocks) => workoutCtx.openWorkout(blocks ?? parseBlocks(w), w.name, sessionLinkFor(w), { tasks: tasksAllowedFor(w) })}
             onChanged={load}
           />
         )}
@@ -220,6 +227,8 @@ function PlanBody({
   workouts,
   sessions,
   defaultClasses,
+  dayEntries,
+  onDayEntries,
   refreshing,
   onRefresh,
   onStart,
@@ -232,9 +241,11 @@ function PlanBody({
   workouts: ProtocolRow[]
   sessions: SessionRow[]
   defaultClasses: string[]
+  dayEntries: DayStatusEntry[]
+  onDayEntries: (e: DayStatusEntry[]) => void
   refreshing: boolean
   onRefresh: () => void
-  onStart: (w: ProtocolRow) => void
+  onStart: (w: ProtocolRow, blocks?: any[]) => void
   onChanged: () => void
 }) {
   const t = usePaper()
@@ -256,6 +267,10 @@ function PlanBody({
   const history = useMemo(() => buildDurationHistory(sessions), [sessions])
 
   const { workout: latest, scPart } = pickLatestWorkout(templates, homeWorkoutId)
+  const latestBlocks = useMemo(() => (latest ? parseBlocks(latest) : []), [latest])
+  const dayEntry = latest ? dayStatusFor(dayEntries, today, latest.$id) : null
+  const dayCant = dayEntry?.status === "cant"
+  const dayShort = dayEntry?.status === "short"
   // Homework rides on the athlete's templates (planPart "homework"); its
   // picked days show on the timeline like events.
   const homework = templates.filter((t) => t.planPart === "homework")
@@ -306,13 +321,26 @@ function PlanBody({
             <Mono color={t.ink} size={12}>Active workout</Mono>
             <NewSequenceButton paper />
           </View>
-          <HomeWorkoutCard
-            workout={latest}
-            scPart={scPart}
-            history={history}
-            onStart={() => onStart(latest)}
-            onStartSc={() => scPart && onStart(scPart)}
-          />
+          {dayCant ? (
+            <DayResult workout={latest} blocks={latestBlocks} history={history} day={today} today={today} entry={dayEntry!} onEntries={onDayEntries} />
+          ) : (
+            <>
+              <HomeWorkoutCard
+                workout={latest}
+                scPart={scPart}
+                history={history}
+                onStart={() => onStart(latest, dayShort ? shortVersion(latestBlocks, history, dayEntry!.minutes ?? 0).blocks : undefined)}
+                onStartSc={() => scPart && onStart(scPart)}
+              />
+              {dayShort ? (
+                <View style={{ marginTop: 12 }}>
+                  <DayResult workout={latest} blocks={latestBlocks} history={history} day={today} today={today} entry={dayEntry!} onEntries={onDayEntries} />
+                </View>
+              ) : (
+                <DayActions workout={latest} blocks={latestBlocks} history={history} day={today} today={today} entries={dayEntries} onEntries={onDayEntries} />
+              )}
+            </>
+          )}
         </View>
       )}
       <TasksCardWithEditor />
