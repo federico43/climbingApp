@@ -41,7 +41,7 @@ const dow = (ymd) => WEEK_DAYS[(new Date(ymd + "T12:00:00Z").getUTCDay() + 6) % 
 const bogota = (iso) => { const g = gymNow(new Date(iso), TZ); return `${g.ymd} ${String(Math.floor(g.hour)).padStart(2, "0")}:${String(Math.round((g.hour % 1) * 60)).padStart(2, "0")}` }
 
 console.log(`Today in the gym: ${at.ymd} (${TZ})\n`)
-const users = await maybe("users", [{ method: "select", values: ["$id", "username", "name", "defaultClasses"] }])
+const users = await maybe("users", [{ method: "select", values: ["$id", "username"] }])
 const nameOf = (id) => { const u = users?.find((x) => x.$id === id); return u ? `${u.username}${u.name ? ` (${u.name})` : ""}` : "(user not readable)" }
 const allPkgs = await rows("packages")
 const byAthlete = new Map()
