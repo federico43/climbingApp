@@ -247,14 +247,15 @@ export interface TodayView<W extends PlanWorkout> {
 // `legacy`: the workout the old rule picks (the coach's Home pick, else the
 // newest one), passed only while the coach hasn't dated any workout. It sits
 // on today's class, or stands alone, every day, as Home always showed it.
-export function todayView<W extends PlanWorkout>(items: DayItem<W>[], today: string, legacy: W | null = null): TodayView<W> {
+// `legacySc`: its S&C part, split off ("Also today").
+export function todayView<W extends PlanWorkout>(items: DayItem<W>[], today: string, legacy: W | null = null, legacySc: W | null = null): TodayView<W> {
   const todays = items.filter((i) => i.date === today)
   const next = items.find((i) => i.date > today && (i.workout ? !i.done : true)) ?? null
   if (legacy) {
     const cls = todays.find((i) => i.atClass && !i.workout)
     const main: DayItem<W> = cls
-      ? { ...cls, workout: legacy, done: false }
-      : { key: `legacy:${legacy.$id}`, date: today, start: null, atClass: false, place: asPlace(legacy.place), workout: legacy, scPart: null, homework: false, done: false }
+      ? { ...cls, workout: legacy, scPart: legacySc, done: false }
+      : { key: `legacy:${legacy.$id}`, date: today, start: null, atClass: false, place: asPlace(legacy.place), workout: legacy, scPart: legacySc, homework: false, done: false }
     const also = todays.filter((i) => i !== cls && i.workout && !i.done)
     return { state: "planned", main, also, next, legacy: true }
   }
