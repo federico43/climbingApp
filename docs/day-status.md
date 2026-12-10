@@ -8,4 +8,4 @@ Federico, 2026-12-10, from the canvas "Athlete Plan Screen" (Home2 and the swipe
 - Data: `users.dayStatus` (TEXT, JSON list, at most 12 entries, entries older than 14 days dropped on each write). One entry per workout id per day: `{ day, ref, status, name, note?, minutes?, kept?, total? }`. Home reads it with the user row it already loads: no extra read.
 - Written only by the function (action `workoutDayStatus`, `functions/aiProtocol/src/dayStatus.js`), not by the app. A repeat of the same status saves without pushing again; Undo is quiet.
 - Setup: `node --env-file=.env.local scripts/day-status/create-column.mjs --apply`, then the function must be deployed from main (auto).
-- Mounted today on the plan tab (`app/(tabs)/(buttonTabs)/plan.tsx`) under the active workout. The day-based Home moves `DayActions` / `DayResult` to its Today page: they only need the workout, its blocks, the day and the entries.
+- Mounted in the day-based Home (components/home/day/DayHome.tsx): Today above Start, and a day's card on Coming up (future days only).
