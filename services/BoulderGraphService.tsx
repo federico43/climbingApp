@@ -5,6 +5,7 @@ import { isNetworkError } from "@/utils/network"
 import { FOCUSES, type Focus, type LevelStep } from "@/utils/scProgression"
 import { DEFAULT_START_TYPE, localDateStr, MAIN_CYCLE, type MainType, type PlanFocus, type PlanKind, type ScPattern } from "@/utils/planRotation"
 import { parsePauses, type PlanPause } from "@/utils/planPauses"
+import { parseTraits, serializeTraits, type PlanTraits } from "@/utils/planTraits"
 import { parseMaxLog, withNewMax, type MaxSource } from "@/utils/edgeWarmup"
 import type { SavedBands } from "@/utils/bands"
 import { parseHangLog, withHangMax } from "@/utils/maxHangs"
@@ -467,6 +468,12 @@ export const TRAINING_PLANS_TABLE = "training_plans"
 // scFocuses (string, JSON Focus[], optional): the S&C focuses the coach left
 // on (coach 2026-11-12); empty = all three. Only written when some are off
 // (or were), like mobilityIds (scripts/sc-focuses/create-column.mjs).
+// traits (string, JSON PlanTraits, optional): plans without a focus (coach
+// 2026-12-10, utils/planTraits.ts) — the session cycle, main blocks, S&C
+// place, warm-up constraints, Technique drill, route exploration, Mental.
+// Written by every plan saved from this version; focus is then null. Old
+// plans have none and are read from focus + startType (traitsFromLegacy).
+// Column made by scripts/plan-traits/create-column.mjs.
 
 export interface TrainingPlanRow {
   $id: string
@@ -477,7 +484,8 @@ export interface TrainingPlanRow {
   windowEnd: string
   status: "active" | "archived"
   kind: PlanKind             // "climbing" unless the row says "conditioning"
-  focus: PlanFocus | null   // null on plans made before v2, and on conditioning plans
+  focus: PlanFocus | null   // null on plans made before v2, on conditioning plans and on plans with traits
+  traits: PlanTraits | null // null on plans saved before traits (read via planTraits)
   hasSc: boolean
   hasMobility: boolean
   scPatterns: ScPattern[]
@@ -503,6 +511,7 @@ function toTrainingPlan(row: any): TrainingPlanRow {
     ...row,
     kind: row.kind === "conditioning" ? "conditioning" : "climbing",
     focus: row.focus ?? null,
+    traits: parseTraits(row.traits),
     hasSc: !!row.hasSc,
     hasMobility: !!row.hasMobility,
     scPatterns: parseJsonArray(row.scPatterns),
@@ -546,7 +555,10 @@ export interface TrainingPlanInput {
   windowStart: string
   windowEnd: string
   kind?: PlanKind
-  focus: PlanFocus | null // null only with kind "conditioning"
+  // Plans saved with traits have no focus (null); left out on an edit, the
+  // row keeps whatever it had.
+  focus?: PlanFocus | null
+  traits?: PlanTraits
   hasSc: boolean
   hasMobility: boolean
   scPatterns: ScPattern[]
@@ -561,6 +573,7 @@ export interface TrainingPlanInput {
 function planData(input: Partial<TrainingPlanInput>, previous?: TrainingPlanRow): Record<string, any> {
   const data: Record<string, any> = { ...input }
   if (input.scPatterns) data.scPatterns = JSON.stringify(input.scPatterns)
+  if (input.traits) data.traits = serializeTraits(input.traits)
   if ("startType" in input) {
     const start = input.startType && input.startType !== DEFAULT_START_TYPE ? input.startType : null
     if (start || previous?.startType) data.startType = start
@@ -591,6 +604,9 @@ function planData(input: Partial<TrainingPlanInput>, previous?: TrainingPlanRow)
 // Appwrite rejects a column it doesn't have; say which one to add instead
 // of silently starting the plan with strength.
 function planWriteError(e: unknown): unknown {
+  if (/Unknown attribute:?\s*"?traits/i.test(String((e as any)?.message ?? ""))) {
+    return new Error('Run scripts/plan-traits/create-column.mjs --apply: training_plans needs the "traits" column for plans without a focus.')
+  }
   if (/Unknown attribute:?\s*"?startType/i.test(String((e as any)?.message ?? ""))) {
     return new Error('Add the optional string column "startType" to the training_plans table in Appwrite to start a plan with something other than strength.')
   }
@@ -598,7 +614,7 @@ function planWriteError(e: unknown): unknown {
     return new Error('Run scripts/conditioning-plan/create-column.mjs --apply: training_plans needs the "kind" column for conditioning-only plans.')
   }
   if (/focus/i.test(String((e as any)?.message ?? "")) && /required/i.test(String((e as any)?.message ?? ""))) {
-    return new Error('Run scripts/conditioning-plan/create-column.mjs --apply: training_plans.focus must be optional for conditioning-only plans.')
+    return new Error('Run scripts/plan-traits/create-column.mjs --apply: training_plans.focus must be optional for plans without a focus.')
   }
   if (/Unknown attribute:?\s*"?scFocuses/i.test(String((e as any)?.message ?? ""))) {
     return new Error('Run scripts/sc-focuses/create-column.mjs --apply: training_plans needs the "scFocuses" column to turn S&C focuses off.')

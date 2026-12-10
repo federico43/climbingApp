@@ -12,10 +12,14 @@ import { MOVEMENT_TYPE_LABEL } from "@/utils/movementTypes"
 import { donePlanWorkouts, doneThisWeek } from "@/utils/planProgress"
 import { pauseOn } from "@/utils/planPauses"
 import {
-  alternateMainBlock, isConditioningOnly, localDateStr, MAIN_BLOCK_COPIES, MAIN_COMPANION_BLOCK, MAIN_CYCLE, mainBlockRun, mainTypeLabel, nextPlanIndex, planIsOver, planWeek, specWithType, workoutSpec,
-  PLAN_FOCUS_LABEL, PLAN_WEEKS, PLAN_WORKOUTS, WORKOUTS_PER_WEEK,
-  type BuiltPlanWorkout, type MainType, type PlanShape, type WorkoutSpec,
+  alternateMainBlock, isConditioningOnly, localDateStr, MAIN_CYCLE, mainTypeLabel, nextPlanIndex, planIsOver, planWeek, sessionSteps,
+  specWithType, specWithWarmup, warmupKindsFor, workoutSpec,
+  PLAN_WEEKS, PLAN_WORKOUTS, WORKOUTS_PER_WEEK,
+  type BuiltPlanWorkout, type MainType, type PlanShape, type WarmupKind, type WorkoutSpec,
 } from "@/utils/planRotation"
+import { planTraits, SESSION_LABEL, traitsSummary } from "@/utils/planTraits"
+import { PLAN_BLOCK_MINUTES, PLAN_BLOCK_TEXT } from "@/utils/planDrills"
+import { WARMUP_PILLAR_LABEL } from "@/utils/progression/constraintWarmup"
 import { defaultDueBy, homeworkName, shortDay } from "@/utils/homework"
 import { benchmarkComparison, benchmarkTryLabel } from "@/utils/benchmark"
 import { parsePullupTest, type SavedPullupTest } from "@/utils/pullupAssessment"
@@ -47,9 +51,9 @@ import { freshReads } from "@/utils/readCache"
 type GenerationData = { blocks: BlockRow[]; exercises: ExerciseRow[]; sessions: SessionRow[]; pullup: SavedPullupTest | null }
 type GeneratedWorkout = PlanWorkout & { name: string; slot: { planId: string; planIndex: number }; data: GenerationData }
 
-// What the coach can change on the next workout (its focus, and a ⇄ Swap on
-// each line), and which workout it's for.
-type SpecChange = Partial<Pick<WorkoutSpec, "mainType" | "mainBlock" | "warmup" | "scFocus">>
+// What the coach can change on the next workout (its session type, and a ⇄
+// Swap on each line), and which workout it's for.
+type SpecChange = Partial<Pick<WorkoutSpec, "mainType" | "mainBlock" | "warmup" | "scFocus" | "constraints" | "drill" | "fallPractice">>
 type SpecSwaps = { index: number } & SpecChange
 // A change from the card or from the builder; the parts of the workout it
 // rebuilds there.
@@ -141,7 +145,9 @@ export function PlanCard({
   const nextSpec: WorkoutSpec | null = rotationSpec && swaps.index === rotationSpec.index
     ? { ...rotationSpec, ...swaps, index: rotationSpec.index }
     : rotationSpec
-  const swapTo = nextSpec?.mainBlock ? alternateMainBlock(nextSpec.mainType, nextSpec.mainBlock) : null
+  // The main block's ⇄: Alternate plans only (Fixed order runs the
+  // session's blocks, each once).
+  const swapTo = nextSpec?.mainBlock && nextSpec.mainBlocks === "alternate" ? alternateMainBlock(nextSpec.mainType, nextSpec.mainBlock) : null
   // The exercises the next workout would get, from what this page has
   // loaded — the same generation Edit details / Create run on fresh data.
   const preview = planShape && nextSpec && libraries
@@ -326,10 +332,11 @@ export function PlanCard({
         <Text style={t.styles.planName}>{plan.name}</Text>
         <Text style={t.styles.planWindow}>
           {!P && `${formatPlanDate(plan.windowStart)} – ${formatPlanDate(plan.windowEnd)}`}
-          {!P && (plan.focus || conditioning) ? " · " : ""}
+          {!P ? " · " : ""}
+          {/* What the plan is (plan doc 2026-12-10): "Endurance · Feet use · Mental · Exploration". */}
           {conditioning
             ? <Text style={{ color: P ? undefined : ADAPTATION_COLOR.conditioning }}>Conditioning only</Text>
-            : plan.focus && <Text style={{ color: P ? undefined : ADAPTATION_COLOR[plan.focus] }}>{PLAN_FOCUS_LABEL[plan.focus]} focus</Text>}
+            : <Text style={{ color: P ? undefined : ADAPTATION_COLOR[planTraits(plan).cycle[0]] }}>{traitsSummary(planTraits(plan), plan.hasSc)}</Text>}
         </Text>
       </View>
       {plan.hasSc && (
@@ -393,61 +400,97 @@ export function PlanCard({
     />
   )
 
-  const runLabel = (b: Parameters<typeof mainBlockRun>[0], copies?: number) => {
-    const run = mainBlockRun(b)
-    return run.timeLimit ? `${run.copies} × ${run.timeLimit} min` : `× ${copies ?? run.copies}`
+  // The warm-ups the ⇄ goes through on this plan, for that workout only.
+  const warmupKinds = plan ? warmupKindsFor(plan) : []
+  const warmupText = (spec: WorkoutSpec): string => {
+    switch (spec.warmup) {
+      case "exploration": return "First · Route exploration (new routes)"
+      case "drill": return `Warm-up · Technique · ${spec.drill ? PLAN_BLOCK_TEXT[spec.drill].name : "drill"} · ${PLAN_BLOCK_MINUTES} min`
+      case "constraints": return `Warm-up · 3 ${spec.constraints ? `${WARMUP_PILLAR_LABEL[spec.constraints].toLowerCase()} ` : ""}constraints`
+      case "one_on_one_off": return "Warm-up · 1 on 1 off"
+      default: return "Warm-up"
+    }
   }
-  const companion = nextSpec ? MAIN_COMPANION_BLOCK[nextSpec.mainType] : undefined
+  // The session's blocks in order, S&C where it goes ("Project bouldering
+  // → S&C → Max bouldering → Project bouldering").
+  const sessionText = (spec: WorkoutSpec): string => {
+    const { steps, scAfter } = sessionSteps(spec)
+    const names = steps.map((st) => {
+      const run = st.timeLimit ? `${st.copies > 1 ? `${st.copies} × ` : ""}${st.timeLimit} min` : st.copies > 1 ? `× ${st.copies}` : ""
+      return run ? `${st.ref.name} ${run}` : st.ref.name
+    })
+    if (spec.scFocus && spec.scPosition === "after_first") names.splice(scAfter, 0, "S&C")
+    return `${mainTypeLabel(spec.mainType)} · ${names.join(" → ")}`
+  }
 
-  const nextRows = (t: Look, change: OnChange) => plan && nextSpec && rotationSpec && (
-    <>
-      {/* The workout's focus (its main type), climbing plans only: a
-          conditioning plan's focus is its S&C line's. */}
-      {!conditioning && nextSpec.mainBlock && (
-        <FocusRow
-          value={nextSpec.mainType}
-          planned={rotationSpec.mainType}
-          onChange={(type) => change(specWithType(rotationSpec, type, plan, builtWorkouts), ["main", "sc"])}
-        />
-      )}
-      {nextSpec.scFocus && (plan.scPatterns.length === 0 && plan.hasMobility
-        ? <PickRow color={ADAPTATION_COLOR.conditioning} text="S&C · Mobility only" />
-        : (
-          <PickRow
-            color={ADAPTATION_COLOR.conditioning}
-            text={`S&C · ${FOCUS_LABEL[nextSpec.scFocus]}`}
-            detail={P ? preview?.sc.flat().join(" · ") : undefined}
-            onSwap={() => change({ scFocus: nextFocus(nextSpec.scFocus!, plan.scFocuses) }, ["sc"])}
-          />
-        ))}
-      {!P && nextSpec.scFocus && preview?.sc.map((names, i) => <ExerciseChips key={i} names={names} />)}
-      {!conditioning && plan.focus && (<>
-        <PickRow
-          color={t.C.textMuted}
-          text={nextSpec.warmup === "constraints"
-            ? `Warm-up · 3 ${PLAN_FOCUS_LABEL[plan.focus].toLowerCase()} constraints`
-            : nextSpec.warmup === "exploration"
-              ? "First · Route exploration (new routes)"
-              : "Warm-up · 1 on 1 off"}
-          detail={P && nextSpec.warmup === "constraints" ? preview?.warmup.join(" · ") : undefined}
-          onSwap={() => change({
-            warmup: nextSpec.warmup !== "one_on_one_off"
-              ? "one_on_one_off"
-              : plan.focus === "fear_management" ? "exploration" : "constraints",
-          }, ["warmup"])}
-        />
-        {!P && nextSpec.warmup === "constraints" && !!preview?.warmup.length && <ExerciseChips names={preview.warmup} />}
-        {nextSpec.mainBlock && (
-          <PickRow
-            color={ADAPTATION_COLOR[nextSpec.mainType]}
-            text={`${mainTypeLabel(nextSpec.mainType)} · ${nextSpec.mainBlock.name} ${runLabel(nextSpec.mainBlock)}${companion ? ` + ${companion.name} ${runLabel(companion, MAIN_BLOCK_COPIES)}` : ""}`}
-            onSwap={swapTo ? () => change({ mainBlock: swapTo }, ["main"]) : undefined}
-          />
+  const nextRows = (t: Look, change: OnChange) => plan && nextSpec && rotationSpec && (() => {
+    const scFirst = !!nextSpec.scFocus && (conditioning || nextSpec.scPosition === "start")
+    const scRows = nextSpec.scFocus && (
+      <>
+        {plan.scPatterns.length === 0 && plan.hasMobility
+          ? <PickRow color={ADAPTATION_COLOR.conditioning} text="S&C · Mobility only" />
+          : (
+            <PickRow
+              color={ADAPTATION_COLOR.conditioning}
+              text={`S&C · ${FOCUS_LABEL[nextSpec.scFocus]}`}
+              detail={P ? preview?.sc.flat().join(" · ") : undefined}
+              onSwap={() => change({ scFocus: nextFocus(nextSpec.scFocus!, plan.scFocuses) }, ["sc"])}
+            />
+          )}
+        {!P && preview?.sc.map((names, i) => <ExerciseChips key={i} names={names} />)}
+      </>
+    )
+    // The ⇄ goes to the plan's next warm-up kind. To or from the
+    // exploration, a Fixed order session changes too (it takes a Project
+    // bouldering's place).
+    const at = warmupKinds.indexOf(nextSpec.warmup)
+    const nextWarmup: WarmupKind | undefined = warmupKinds.length > 1 || at < 0 ? warmupKinds[(at + 1) % warmupKinds.length] : undefined
+    const swapWarmup = nextWarmup && nextWarmup !== nextSpec.warmup ? () => {
+      const touchesSession = nextSpec.mainBlocks === "fixed" && (nextWarmup === "exploration" || nextSpec.warmup === "exploration")
+      change(specWithWarmup(rotationSpec, nextWarmup, plan, builtWorkouts), touchesSession ? ["warmup", "main"] : ["warmup"])
+    } : undefined
+    return (
+      <>
+        {scFirst && scRows}
+        {!conditioning && (
+          <>
+            <PickRow
+              color={t.C.textMuted}
+              text={warmupText(nextSpec)}
+              detail={P && nextSpec.warmup === "constraints" ? preview?.warmup.join(" · ") : undefined}
+              onSwap={swapWarmup}
+            />
+            {!P && nextSpec.warmup === "constraints" && !!preview?.warmup.length && <ExerciseChips names={preview.warmup} />}
+            {nextSpec.fallPractice && (
+              <PickRow color={ADAPTATION_COLOR.fear_management} text={`Mental · ${PLAN_BLOCK_TEXT.fall_practice.name} · ${PLAN_BLOCK_MINUTES} min`} />
+            )}
+          </>
         )}
-      </>)}
-      {nextSpec.withTest && <PickRow color={ADAPTATION_COLOR.test} text={nextSpec.index === 1 || !benchmark ? "+ Tests as homework: Density test + Benchmark (new sequence)" : "+ Tests as homework: Density test + Benchmark (same sequence again)"} />}
-    </>
-  )
+        {/* The session type (#139): changes this workout only; its blocks,
+            S&C focus and constraint list follow. */}
+        {!conditioning && nextSpec.mainBlock && (
+          <>
+            <FocusRow
+              value={nextSpec.mainType}
+              planned={rotationSpec.mainType}
+              onChange={(type) => {
+                const typed = specWithType(rotationSpec, type, plan, builtWorkouts)
+                const listChanged = nextSpec.warmup === "constraints" && typed.constraints !== nextSpec.constraints
+                change(typed, listChanged ? ["warmup", "main", "sc"] : ["main", "sc"])
+              }}
+            />
+            <PickRow
+              color={ADAPTATION_COLOR[nextSpec.mainType]}
+              text={sessionText(nextSpec)}
+              onSwap={swapTo ? () => change({ mainBlock: swapTo }, ["main"]) : undefined}
+            />
+          </>
+        )}
+        {!scFirst && scRows}
+        {nextSpec.withTest && <PickRow color={ADAPTATION_COLOR.test} text={nextSpec.index === 1 || !benchmark ? "+ Tests as homework: Density test + Benchmark (new sequence)" : "+ Tests as homework: Density test + Benchmark (same sequence again)"} />}
+      </>
+    )
+  })()
 
   const showNext = !!plan && !loading && !planEnded && !!planShape && !!nextSpec
   const nextActions = (t: Look) => (
@@ -488,7 +531,7 @@ export function PlanCard({
             initialBlocks={draftWorkout.blocks}
             initialHomeworkIds={draftWorkout.homeworkIds}
             plan={draftWorkout.plan}
-            focusLabel={plan?.focus ? PLAN_FOCUS_LABEL[plan.focus] : null}
+            focusLabel={null}
             // The card's focus and ⇄ Swaps, while it's still the next workout.
             planPanel={nextSpec?.index === draftWorkout.plan.planIndex ? (edit) => (
               <BuilderPlanPanel>{nextRows(look, changeInBuilder(edit))}</BuilderPlanPanel>
@@ -548,7 +591,7 @@ export function PlanCard({
             </View>
             {nextStatus(look)}
             <View style={styles.nextRows}>{nextRows(look, changeOnCard)}</View>
-            <Text style={card.sub}>Focus and Swap only change this workout. Create sends it to {athlete.username || "the athlete"} as it is.</Text>
+            <Text style={card.sub}>Session and Swap only change this workout. Create sends it to {athlete.username || "the athlete"} as it is.</Text>
             {nextActions(look)}
           </View>
         )}
@@ -653,8 +696,9 @@ function PickRow({ color, text, detail, onSwap }: { color: string; text: string;
   )
 }
 
-// The workout's focus: Strength / Power endurance / Power, the current one
-// filled. Picking another changes this workout only (coach 2026-12-06).
+// The workout's session type: Strength / Power endurance / Power, the
+// current one filled. Picking another changes this workout only (coach
+// 2026-12-06).
 function FocusRow({ value, planned, onChange }: { value: MainType; planned: MainType; onChange: (type: MainType) => void }) {
   const styles = useSheet(stylesSheet)
   const card = useSheet(cardSheet)
@@ -666,8 +710,8 @@ function FocusRow({ value, planned, onChange }: { value: MainType; planned: Main
     // Label on top, the pills on a line of their own under it (phone width).
     <View style={P ? styles.focusRow : styles.focusRowLegacy}>
       <View style={{ gap: 3 }}>
-        <Text style={P ? styles.nextRowLabel : styles.pickText}>Focus</Text>
-        {value !== planned && <Text style={card.sub}>The plan had {PLAN_FOCUS_LABEL[planned]} here.</Text>}
+        <Text style={P ? styles.nextRowLabel : styles.pickText}>Session</Text>
+        {value !== planned && <Text style={card.sub}>The plan had {SESSION_LABEL[planned]} here.</Text>}
       </View>
       <View style={styles.focusPills}>
         {MAIN_CYCLE.map((type) => {
@@ -680,9 +724,9 @@ function FocusRow({ value, planned, onChange }: { value: MainType; planned: Main
               style={[styles.focusPill, on && styles.focusPillOn]}
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
-              accessibilityLabel={`Focus: ${PLAN_FOCUS_LABEL[type]}`}
+              accessibilityLabel={`Session: ${SESSION_LABEL[type]}`}
             >
-              <Text style={[styles.focusPillText, on && { color: onText }]}>{PLAN_FOCUS_LABEL[type]}</Text>
+              <Text style={[styles.focusPillText, on && { color: onText }]}>{SESSION_LABEL[type]}</Text>
             </Pressable>
           )
         })}
@@ -691,8 +735,8 @@ function FocusRow({ value, planned, onChange }: { value: MainType; planned: Main
   )
 }
 
-// The plan's lines inside Edit details: Focus and ⇄ Swap rebuild only that
-// part of the workout there, so the coach's other edits stay.
+// The plan's lines inside Edit details: Session and ⇄ Swap rebuild only
+// that part of the workout there, so the coach's other edits stay.
 function BuilderPlanPanel({ children }: { children: React.ReactNode }) {
   const styles = useSheet(stylesSheet)
   const card = useSheet(cardSheet)
@@ -701,7 +745,7 @@ function BuilderPlanPanel({ children }: { children: React.ReactNode }) {
     <View style={styles.builderPanel}>
       <Text style={[card.title, P && { color: P.mintText }]}>From the plan</Text>
       <View style={styles.nextRows}>{children}</View>
-      <Text style={card.sub}>Focus and Swap rebuild only that part. Your other changes stay.</Text>
+      <Text style={card.sub}>Session and Swap rebuild only that part. Your other changes stay.</Text>
     </View>
   )
 }

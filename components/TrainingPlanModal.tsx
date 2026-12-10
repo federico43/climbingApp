@@ -1,9 +1,13 @@
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { MOVEMENT_TYPES, MOVEMENT_TYPE_COLOR, MOVEMENT_TYPE_LABEL, MovementType, isJointPattern } from "@/utils/movementTypes"
-import { legacyCycle } from "@/utils/planTraits"
 import {
-  DEFAULT_START_TYPE, EXERCISES_PER_PATTERN, MAIN_CYCLE, PLAN_FOCUSES, PLAN_FOCUS_LABEL, SC_PATTERN_MAX, SC_PATTERN_MIN, scPatternMax,
-  localDateStr, mainTypeFor, mainTypeLabel, planEndFor, type MainType, type PlanFocus, type PlanKind, type ScPattern,
+  CONSTRAINT_LISTS, CONSTRAINT_LIST_LABEL, CYCLE_MAX, CYCLE_MIN, CYCLE_PRESETS, DEFAULT_TRAITS, MAIN_BLOCKS_LABEL, SC_POSITION_LABEL,
+  SESSION_TYPES, TECHNIQUE_DRILLS, TECHNIQUE_LABEL, cycleLabel, planTraits, presetFor,
+  type MainBlocksMode, type PlanTraits, type ScPosition,
+} from "@/utils/planTraits"
+import {
+  EXERCISES_PER_PATTERN, SC_PATTERN_MAX, SC_PATTERN_MIN, scPatternMax,
+  localDateStr, mainTypeLabel, planEndFor, type MainType, type PlanKind, type ScPattern,
 } from "@/utils/planRotation"
 import { SPECIAL_CASE_EXERCISES } from "@/utils/scPlanBuilder"
 import { FOCUS_LABEL, FOCUSES, type Focus } from "@/utils/scProgression"
@@ -21,14 +25,17 @@ import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Swi
 
 // Coach-side training plan form (docs/training-plan.md §9): 6-week window,
 // "Conditioning only" for athletes who can't climb (S&C only, no climbing
-// focus — docs/conditioning-plan.md), one focus, and optional S&C — mobility yes/no, 1–4 movement patterns
+// focus — docs/conditioning-plan.md), the plan's traits instead of a focus
+// (coach 2026-12-10, utils/planTraits.ts: the session cycle from a preset or
+// by hand, main blocks, Technique drill, warm-up constraints, route
+// exploration, Mental, where S&C goes), and optional S&C — mobility yes/no, 1–4 movement patterns
 // (none for mobility only), and 1–2 library exercises per pattern (with one,
 // both weekly workouts use it; with a single pattern, both go in every
 // workout, done by sets). Fingers has no picks: it always uses fixed exercises per S&C
 // focus (SPECIAL_CASE_EXERCISES).
 
 // Mobility is its own yes/no, not one of the patterns. Joints are listed on
-// their own row.
+// their own row (reps only, like balance).
 const PICKABLE_PATTERNS = MOVEMENT_TYPES.filter((m) => m !== "mobility" && !isJointPattern(m))
 const JOINT_PICKS = MOVEMENT_TYPES.filter((m) => isJointPattern(m))
 const FIXED_PATTERNS = new Set<MovementType>(["carry_grip"])
@@ -56,9 +63,10 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
   const [windowStart, setWindowStart] = useState(localDateStr(new Date()))
   const [pickerOpen, setPickerOpen] = useState(false)
   const [kind, setKind] = useState<PlanKind>("climbing")
-  const [focus, setFocus] = useState<PlanFocus | null>(null)
-  // Main type of workout 1; strength unless the coach picks another.
-  const [startType, setStartType] = useState<MainType>(DEFAULT_START_TYPE)
+  // The plan's traits: the new defaults for a new plan; an old plan's are
+  // read from its focus (planTraits) and saved as traits.
+  const [traits, setTraits] = useState<PlanTraits>(DEFAULT_TRAITS)
+  const setTrait = (patch: Partial<PlanTraits>) => setTraits((prev) => ({ ...prev, ...patch }))
   const [hasSc, setHasSc] = useState(false)
   const [hasMobility, setHasMobility] = useState(false)
   // Mobility exercises the coach chose; none = the app picks.
@@ -80,8 +88,7 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
       setName(current.name ?? "")
       setWindowStart(current.windowStart)
       setKind(current.kind)
-      setFocus(current.focus)
-      setStartType(current.startType ?? DEFAULT_START_TYPE)
+      setTraits(planTraits(current))
       setHasSc(current.hasSc)
       setHasMobility(current.hasMobility)
       setMobilityIds(current.mobilityIds)
@@ -91,8 +98,7 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
       setName("")
       setWindowStart(localDateStr(new Date()))
       setKind("climbing")
-      setFocus(null)
-      setStartType(DEFAULT_START_TYPE)
+      setTraits(DEFAULT_TRAITS)
       setHasSc(false)
       setHasMobility(false)
       // A new plan starts from the athlete's current mobility picks.
@@ -135,6 +141,22 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
       : FOCUSES.filter((x) => x === f || prev.includes(x))))
   }
 
+  // The cycle: 1 to 4 session types, in order, repeating.
+  function addToCycle(t: MainType) {
+    setTraits((prev) => (prev.cycle.length >= CYCLE_MAX ? prev : { ...prev, cycle: [...prev.cycle, t] }))
+  }
+  function removeFromCycle(i: number) {
+    setTraits((prev) => (prev.cycle.length <= CYCLE_MIN ? prev : { ...prev, cycle: prev.cycle.filter((_, j) => j !== i) }))
+  }
+
+  function chip(key: string, label: string, sel: boolean, onPress: () => void) {
+    return (
+      <Pressable key={key} style={[s.chip, sel && s.chipSelected]} onPress={onPress} accessibilityState={{ selected: sel }}>
+        <Text style={[s.chipText, sel && s.chipTextSelected]}>{label}</Text>
+      </Pressable>
+    )
+  }
+
   function toggleMobility(id: string) {
     setMobilityIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
@@ -167,12 +189,13 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
     )
   }
 
+  // The preset the cycle matches, if any (else "Custom").
+  const preset = presetFor(traits.cycle)
   // What's still missing, in order — the first one is shown under the button.
   const conditioning = kind === "conditioning"
   // A conditioning plan is all S&C.
   const withSc = conditioning || hasSc
   const problems: string[] = []
-  if (!conditioning && !focus) problems.push("Pick a focus")
   if (withSc) {
     if (patterns.length < SC_PATTERN_MIN && !hasMobility) problems.push("Pick at least 1 movement pattern, or turn on mobility")
     // Turning Conditioning only off with 5–6 picked.
@@ -193,9 +216,9 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
         windowStart,
         windowEnd,
         kind,
-        focus: conditioning ? null : focus,
-        // Picked once, when the plan starts — editing never changes it.
-        ...(mode === "new" ? { startType } : {}),
+        // No focus any more: the traits say how the plan runs.
+        focus: null,
+        traits,
         hasSc: withSc,
         hasMobility: withSc && hasMobility,
         // Only ids still in the library; kept when mobility is off, for next time.
@@ -296,41 +319,71 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
               {conditioning ? "No climbing: every workout is strength & conditioning" : "For athletes who can't climb"}
             </Text>
 
+            {/* The session cycle: a preset fills it in, the pills edit it. */}
+            <Text style={s.label}>Sessions</Text>
+            <View style={s.chipWrap}>
+              {CYCLE_PRESETS.map((p) => chip(p.key, p.label, preset?.key === p.key, () => setTrait({ cycle: [...p.cycle] })))}
+              {!preset && chip("custom", "Custom", true, () => {})}
+            </View>
+            <View style={[s.chipWrap, { marginTop: 8 }]}>
+              {traits.cycle.map((t, i) => (
+                <Pressable
+                  key={`${i}-${t}`}
+                  style={[s.chip, s.cyclePill]}
+                  onPress={() => removeFromCycle(i)}
+                  disabled={traits.cycle.length <= CYCLE_MIN}
+                  accessibilityLabel={`Remove ${mainTypeLabel(t, kind)} from the cycle`}
+                >
+                  <Text style={s.chipText}>{mainTypeLabel(t, kind)}{traits.cycle.length > CYCLE_MIN ? "  ✕" : ""}</Text>
+                </Pressable>
+              ))}
+              {traits.cycle.length < CYCLE_MAX && SESSION_TYPES.map((t) => (
+                <Pressable key={`add-${t}`} style={[s.chip, s.addChip]} onPress={() => addToCycle(t)} accessibilityLabel={`Add ${mainTypeLabel(t, kind)} to the cycle`}>
+                  <Text style={s.chipText}>+ {mainTypeLabel(t, kind)}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={s.hint}>
+              {cycleLabel(traits.cycle, (t) => mainTypeLabel(t, kind))} → …{mode === "edit" ? " Changes only workouts not built yet." : ""}
+            </Text>
+
             {!conditioning && (
               <>
-                <Text style={s.label}>Focus</Text>
-                <Text style={s.sub2}>Decides the plan&apos;s constraint warm-ups</Text>
+                <Text style={s.label}>Main blocks</Text>
                 <View style={s.chipWrap}>
-                  {PLAN_FOCUSES.map((f) => {
-                    const sel = focus === f
-                    return (
-                      <Pressable key={f} style={[s.chip, sel && s.chipSelected]} onPress={() => setFocus(f)}>
-                        <Text style={[s.chipText, sel && s.chipTextSelected]}>{PLAN_FOCUS_LABEL[f]}</Text>
-                      </Pressable>
-                    )
-                  })}
+                  {(["fixed", "alternate"] as MainBlocksMode[]).map((m) => chip(m, MAIN_BLOCKS_LABEL[m], traits.mainBlocks === m, () => setTrait({ mainBlocks: m })))}
                 </View>
-              </>
-            )}
-
-            {/* Only when starting a plan: changing it later would reshuffle
-                the rotation under workouts already built. */}
-            {mode === "new" && (
-              <>
-                <Text style={s.label}>First workout</Text>
-                <Text style={s.sub2}>
-                  {MAIN_CYCLE.map((_, i) => mainTypeLabel(mainTypeFor(i + 1, legacyCycle(startType)), kind)).join(" → ")} → …
+                <Text style={s.hint}>
+                  {traits.mainBlocks === "fixed" ? "The session's 3 blocks, each once." : "One main block a day, twice, as before."}
                 </Text>
+
+                <Text style={s.label}>Technique</Text>
                 <View style={s.chipWrap}>
-                  {MAIN_CYCLE.map((t) => {
-                    const sel = startType === t
-                    return (
-                      <Pressable key={t} style={[s.chip, sel && s.chipSelected]} onPress={() => setStartType(t)}>
-                        <Text style={[s.chipText, sel && s.chipTextSelected]}>{mainTypeLabel(t, kind)}</Text>
-                      </Pressable>
-                    )
-                  })}
+                  {chip("off", "Off", !traits.technique, () => setTrait({ technique: null }))}
+                  {TECHNIQUE_DRILLS.map((d) => chip(d, TECHNIQUE_LABEL[d], traits.technique === d, () => setTrait({ technique: d })))}
                 </View>
+                <Text style={s.hint}>A 15-minute drill as the warm-up, not on route exploration days.</Text>
+
+                {!traits.technique && (
+                  <>
+                    <Text style={s.label}>Warm-up constraints</Text>
+                    <View style={s.chipWrap}>
+                      {CONSTRAINT_LISTS.map((l) => chip(l, CONSTRAINT_LIST_LABEL[l], traits.constraints === l, () => setTrait({ constraints: l })))}
+                    </View>
+                  </>
+                )}
+
+                <View style={s.switchRow}>
+                  <Text style={s.switchLabel}>Route exploration</Text>
+                  <Switch value={traits.exploration} onValueChange={(on) => setTrait({ exploration: on })} trackColor={{ true: C.green }} />
+                </View>
+                <Text style={[s.sub2, { marginTop: 4 }]}>Once a week, never on Monday. That day it is the warm-up and replaces a Project bouldering.</Text>
+
+                <View style={s.switchRow}>
+                  <Text style={s.switchLabel}>Mental</Text>
+                  <Switch value={traits.mental} onValueChange={(on) => setTrait({ mental: on })} trackColor={{ true: C.green }} />
+                </View>
+                <Text style={[s.sub2, { marginTop: 4 }]}>Fall practice, 15 min after the warm-up, not on route exploration days. Athletes can skip it.</Text>
               </>
             )}
 
@@ -343,8 +396,16 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
 
             {withSc && (
               <>
+                {!conditioning && (
+                  <>
+                    <Text style={s.label}>S&C goes</Text>
+                    <View style={s.chipWrap}>
+                      {(["after_first", "start"] as ScPosition[]).map((pos) => chip(pos, `${SC_POSITION_LABEL[pos]}${pos === "start" ? " (as before)" : ""}`, traits.scPosition === pos, () => setTrait({ scPosition: pos })))}
+                    </View>
+                  </>
+                )}
                 <Text style={s.label}>S&C focuses</Text>
-                <Text style={s.sub2}>A workout whose focus is off uses the next one on. Core, balance and joints never do explosiveness.</Text>
+                <Text style={s.sub2}>A workout whose focus is off uses the next one on. Core never does explosiveness; balance and joints have no focus (reps only, up to 15).</Text>
                 <View style={s.chipWrap}>
                   {FOCUSES.map((f) => {
                     const sel = scFocuses.includes(f)
@@ -380,10 +441,10 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
 
                 <Text style={s.label}>Movement patterns · {patterns.length}/{maxPatterns}</Text>
                 <Text style={s.sub2}>
-                  1 to {maxPatterns}{hasMobility ? ", or none for mobility only" : ""}. Squat and hinge are kept in separate blocks
+                  1 to {maxPatterns}{hasMobility ? ", or none for mobility only" : ""}. 3 go in one block, 4 = 2 + 2{maxPatterns > 4 ? ", 5 = 3 + 2, 6 = 3 + 3" : ""}. Squat and hinge can share a block of 3, never a pair
                 </Text>
                 <View style={s.chipWrap}>{PICKABLE_PATTERNS.map(patternChip)}</View>
-                <Text style={s.sub2}>Joints · max force ↔ hypertrophy, no explosiveness</Text>
+                <Text style={s.sub2}>Joints · reps only, one more each time up to 15</Text>
                 <View style={s.chipWrap}>{JOINT_PICKS.map(patternChip)}</View>
 
                 {patterns.map((p, i) => {
@@ -486,6 +547,9 @@ const sSheet = paperSheet((C) => StyleSheet.create({
   chipSelected: { backgroundColor: C.green, borderColor: C.green },
   chipText: { fontSize: 13, fontWeight: "600", color: C.textSecondary },
   chipTextSelected: { color: C.bg },
+  cyclePill: { backgroundColor: C.surfaceHigh },
+  addChip: { borderStyle: "dashed" },
+  hint: { fontSize: 12, color: C.textMuted, marginTop: 6 },
   switchRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 14 },
   switchLabel: { fontSize: 14, fontWeight: "600", color: C.textPrimary },
   patternBox: { backgroundColor: C.surfaceHigh, borderRadius: 12, padding: 12, gap: 8, marginTop: 10 },

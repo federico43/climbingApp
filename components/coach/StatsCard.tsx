@@ -10,6 +10,7 @@ import {
 } from "@/utils/athleteStats"
 import { shortDay } from "@/utils/athleteStatsData"
 import { localDateStr, PLAN_FOCUS_LABEL, PLAN_WEEKS, planWeek } from "@/utils/planRotation"
+import { planTraits, presetFor } from "@/utils/planTraits"
 import { BoulderLevelOptions } from "@/utils/boulderColours"
 import { MOVEMENT_TYPE_LABEL } from "@/utils/movementTypes"
 import { Ionicons } from "@expo/vector-icons"
@@ -102,14 +103,18 @@ export function StatsCard({ columns, data }: { columns: 2 | 3; data: ReturnType<
   )
 }
 
+// Plans have no focus any more (2026-12-10): the plan's name.
 function planTitle(p: TrainingPlanRow): string {
   if (p.kind === "conditioning") return "Conditioning block"
-  return p.focus ? `${PLAN_FOCUS_LABEL[p.focus]} block` : p.name
+  return p.name
 }
 
+// An old plan's focus, else the plan's preset ("Endurance") or Custom.
 function planChipLabel(p: TrainingPlanRow): string {
   const running = localDateStr(new Date()) <= p.windowEnd
-  const label = p.kind === "conditioning" ? "Conditioning" : p.focus ? PLAN_FOCUS_LABEL[p.focus] : null
+  const label = p.kind === "conditioning" ? "Conditioning"
+    : p.focus ? PLAN_FOCUS_LABEL[p.focus]
+    : presetFor(planTraits(p).cycle)?.label ?? "Custom"
   return `${shortDay(p.windowStart)}${label ? ` · ${label}` : ""}${running ? " · now" : ""}`
 }
 
