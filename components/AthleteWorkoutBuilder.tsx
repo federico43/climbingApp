@@ -6,7 +6,10 @@ import { blockMode, workoutMinutes, type BlockMode } from "@/utils/builderSpine"
 import { font } from "@/theme/paper/tokens"
 import { BoulderLevelOptions } from "@/utils/boulderColours"
 import { Ionicons } from "@expo/vector-icons"
-import { AppUser, ExerciseRow, ProtocolRow, clearHomeWorkout, createProtocol, deleteProtocol, updateProtocol } from "@/services/BoulderGraphService"
+import { AppUser, ExerciseRow, ProtocolRow, clearHomeWorkout, createProtocol, deleteProtocol, setProtocolPlanned, updateProtocol } from "@/services/BoulderGraphService"
+import { AssignPanel } from "@/components/coach/AssignPanel"
+import { assignError, finishAssign, type AssignChoice } from "@/services/assignWorkout"
+import { plannedFromRow, plannedLabel, type Planned } from "@/utils/assignWorkout"
 import { AthleteRecentSessionsSummary } from "@/components/AthleteRecentSessionsSummary"
 import { SuggestedWarmupCard } from "@/components/SuggestedWarmupCard"
 import { defaultDueBy, homeworkName, shortDay } from "@/utils/homework"
@@ -134,6 +137,24 @@ export function AthleteWorkoutBuilder({
   }
   const [menuOpen, setMenuOpen] = useState(false)
   const [copyOpen, setCopyOpen] = useState(false)
+  // The day the coach puts it on ("When"), saved with the workout.
+  const [whenOpen, setWhenOpen] = useState(false)
+  const startedOn = protocol ? plannedFromRow(protocol) : null
+  const [when, setWhen] = useState<AssignChoice | null>(null)
+  const [dateRemoved, setDateRemoved] = useState(false)
+  const whenPlanned: Planned | null = when ? when.planned : dateRemoved ? null : startedOn
+  async function removeDate() {
+    if (!protocol) { setWhen(null); setWhenOpen(false); return }
+    try {
+      await setProtocolPlanned(protocol.$id, null)
+      setWhen(null)
+      setDateRemoved(true)
+      setWhenOpen(false)
+      onSaved?.()
+    } catch (e: any) {
+      Alert.alert("Error", assignError(e))
+    }
+  }
   const [copyTargets, setCopyTargets] = useState<Set<string>>(new Set())
   const [copying, setCopying] = useState(false)
   // The S&C block whose exercise library is open (right pane on wide, an
@@ -345,18 +366,25 @@ export function AthleteWorkoutBuilder({
       } else if (editing) {
         await updateProtocol(protocol!.$id, { name: name.trim(), blocks: stripLocalIds(stripCoached(kept)), source })
         savedId = protocol!.$id
+        if (when) await setProtocolPlanned(protocol!.$id, when.planned)
       } else if (kept.length === 0) {
         // The whole workout is homework.
       } else {
-        savedId = (await createProtocol({ name: name.trim(), blocks: stripLocalIds(stripCoached(kept)), athleteId: athlete?.$id, source, ...plan })).$id
+        savedId = (await createProtocol({ name: name.trim(), blocks: stripLocalIds(stripCoached(kept)), athleteId: athlete?.$id, source, ...plan, ...(when && { planned: when.planned }) })).$id
         if (athlete) await clearHomeWorkout(athlete.$id)
       }
     } catch (e: any) {
       // Undo the homework so a retry doesn't make it twice.
       if (homeworkRow) await deleteProtocol(homeworkRow.$id).catch(() => {})
-      Alert.alert("Error", e?.message ?? "Could not save the workout.")
+      Alert.alert("Error", when ? assignError(e) : e?.message ?? "Could not save the workout.")
       setSaving(false)
       return
+    }
+    // The replaced workout leaves that day; the others on the class get a copy.
+    if (when && savedId) {
+      try { await finishAssign({ name: name.trim(), blocks: JSON.stringify(stripLocalIds(stripCoached(kept))), planId: null, planIndex: null }, when) } catch (e: any) {
+        Alert.alert("Workout saved", `Not all of the day change went through: ${assignError(e)}`)
+      }
     }
 
     // Only now that both are saved does the athlete hear about it.
@@ -539,6 +567,17 @@ export function AthleteWorkoutBuilder({
           label="Move the whole workout to homework"
         />
       </View>
+      {kept.length > 0 && !!athlete && (
+        <View style={[s.pCard, s.pCardRow]}>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={s.pCardTitle}>When</Text>
+            <Text style={s.pCardText}>
+              {whenPlanned ? `${athleteName ?? "The athlete"} sees it on ${plannedLabel(whenPlanned)}.` : "No day yet. It shows as their latest workout until you pick one."}
+            </Text>
+          </View>
+          <GhostButton label={whenPlanned ? "Change" : "Add to a class"} compact onPress={() => setWhenOpen(true)} />
+        </View>
+      )}
       {kept.length > 0 && (
         <View style={[s.pCard, s.pCardRow]}>
           <View style={{ flex: 1, gap: 3 }}>
@@ -883,6 +922,19 @@ export function AthleteWorkoutBuilder({
           </Pressable>
         </Pressable>
       </Modal>
+
+      {!!athlete && whenOpen && (
+        <AssignPanel
+          visible
+          athlete={athlete}
+          workoutName={name.trim() || "This workout"}
+          current={whenPlanned}
+          movingId={protocol?.$id}
+          onClose={() => setWhenOpen(false)}
+          onConfirm={(r) => { setWhen(r); setDateRemoved(false); setWhenOpen(false) }}
+          onRemove={whenPlanned ? () => { void removeDate() } : undefined}
+        />
+      )}
 
       {/* Copy-to-athlete picker */}
       <Modal visible={copyOpen} transparent animationType="fade" onRequestClose={() => setCopyOpen(false)}>

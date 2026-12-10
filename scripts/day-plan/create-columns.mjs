@@ -5,7 +5,10 @@
 //   plannedClassStart  float       the class start in hours (8, 9.5, 18.5);
 //                                  empty = on their own, not at a class
 //   place              string(16)  "gym" or "home" (on their own)
-// Plus a key index on plannedDate for the server's missed-workout check.
+//   classId            string(36)  the class row (table classes) it's for, so
+//                                  it follows the class when it moves
+// Plus key indexes on plannedDate (the server's missed-workout check) and
+// classId (a class's workouts, in the coach's calendar and when it moves).
 // Skips what is already there. Run it BEFORE the EAS update.
 //
 // Usage (dry run by default — prints what it would create):
@@ -43,6 +46,7 @@ const WANT = [
   { key: "plannedDate", kind: "string", body: { key: "plannedDate", size: 10, required: false } },
   { key: "plannedClassStart", kind: "float", body: { key: "plannedClassStart", required: false, min: 0, max: 24 } },
   { key: "place", kind: "string", body: { key: "place", size: 16, required: false } },
+  { key: "classId", kind: "string", body: { key: "classId", size: 36, required: false } },
 ]
 
 const { columns = [] } = await api("GET", `${table}/columns`)
@@ -59,19 +63,19 @@ for (const w of WANT) {
   created++
 }
 
-// The index needs the column to be available first.
+// An index needs its column to be available first.
 const { indexes = [] } = await api("GET", `${table}/indexes`)
 const cols = (ix) => ix.columns ?? ix.attributes ?? []
-const indexed = indexes.find((ix) => cols(ix)[0] === "plannedDate")
-if (indexed) console.log(`protocol: plannedDate already indexed by "${indexed.key}"`)
-else if (!APPLY) console.log("protocol: would create key index idx_plannedDate on plannedDate")
-else {
+for (const [key, length] of [["plannedDate", 10], ["classId", 36]]) {
+  const indexed = indexes.find((ix) => cols(ix)[0] === key)
+  if (indexed) { console.log(`protocol: ${key} already indexed by "${indexed.key}"`); continue }
+  if (!APPLY) { console.log(`protocol: would create key index idx_${key} on ${key}`); continue }
   for (let i = 0; i < 30; i++) {
-    const col = (await api("GET", `${table}/columns`)).columns.find((c) => c.key === "plannedDate")
+    const col = (await api("GET", `${table}/columns`)).columns.find((c) => c.key === key)
     if (col?.status === "available") break
     await sleep(1000)
   }
-  const ix = await api("POST", `${table}/indexes`, { key: "idx_plannedDate", type: "key", columns: ["plannedDate"], lengths: [10] })
+  const ix = await api("POST", `${table}/indexes`, { key: `idx_${key}`, type: "key", columns: [key], lengths: [length] })
   console.log(`protocol: created ${ix.key} (${ix.status})`)
 }
 
