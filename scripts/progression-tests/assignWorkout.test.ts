@@ -76,3 +76,26 @@ assert.ok(canPlanOn(THU, THU))
 assert.ok(!canPlanOn("2026-12-09", THU))
 
 console.log("assignWorkout: all tests passed")
+
+// ── The class sheet in the coach's calendar (utils/classWorkouts.ts) ────────
+{
+  const { classWorkoutRows, libraryCopyPlan, pickableOwnWorkouts } = await import("@/utils/classWorkouts")
+  const rows = [
+    { $id: "a1", $createdAt: "2026-12-01", name: "Workout 3", athleteId: "ana", classId: "c1" },
+    { $id: "a2", $createdAt: "2026-12-05", name: "Workout 4", athleteId: "ana", classId: "c1" },
+    { $id: "x", $createdAt: "2026-12-05", name: "Other", athleteId: "zoe", classId: "c1" },
+  ]
+  const lines = classWorkoutRows(["ana", "bea"], ["Ana", "Bea"], rows)
+  assert.deepEqual(lines.map((l) => [l.name, l.workout?.name ?? null]), [["Ana", "Workout 4"], ["Bea", null]])
+  // Everyone gets a copy; only the class's own athletes' workouts are replaced.
+  assert.deepEqual(libraryCopyPlan(["ana", "bea"], rows), { to: ["ana", "bea"], replace: ["a1", "a2"] })
+  const own = pickableOwnWorkouts([
+    { $id: "o1", $createdAt: "2026-12-01", name: "W1" },
+    { $id: "o2", $createdAt: "2026-12-03", name: "W2", planPart: "homework" },
+    { $id: "o3", $createdAt: "2026-12-04", name: "W3", source: "library" },
+    { $id: "o4", $createdAt: "2026-12-06", name: "W4", classId: "c1" },
+    { $id: "o5", $createdAt: "2026-12-07", name: "W5", classId: "c2" },
+  ], "c1")
+  assert.deepEqual(own.map((w) => w.$id), ["o5", "o1"])
+  console.log("classWorkouts: all tests passed")
+}

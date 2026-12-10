@@ -3,6 +3,7 @@ import { PaperScope } from "@/theme/paper/legacy"
 
 import { Sheet, SheetButton, SheetOption } from "@/components/schedule/Sheet"
 import { IntroButton } from "@/components/schedule/FeatureIntro"
+import { ClassWorkouts } from "@/components/schedule/ClassWorkouts"
 import { SpotlightTour, TourSpot } from "@/components/schedule/SpotlightTour"
 import { GridBlock, HOUR_HEIGHT, WeekGrid } from "@/components/schedule/WeekGrid"
 import { SettingsButton } from "@/components/SettingsButton"
@@ -559,6 +560,16 @@ function ClassesScreenBody() {
               ))}
             </View>
             {!savedClass(cls) && <Text style={s.hint}>Publish the week to add athletes to this class.</Text>}
+            {savedClass(cls) && (
+              <ClassWorkouts
+                classId={cls.id}
+                date={ymd(dates[cls.day])}
+                start={cls.start}
+                names={cls.roster}
+                ids={cls.ids?.length ? cls.ids : cls.athleteIds ?? []}
+                editable={!happened(cls)}
+              />
+            )}
           </>
         )}
         {clsRequests.length > 0 && (

@@ -1026,6 +1026,16 @@ export async function listDatedWorkouts(athleteId: string, fromDate: string): Pr
   }
 }
 
+// The workouts put on one class (protocol.classId), for the coach's calendar.
+// Before the column exists there are none.
+export async function listClassWorkouts(classId: string): Promise<ProtocolRow[]> {
+  try {
+    return await listAllRows<ProtocolRow>(PROTOCOLS_TABLE, [Query.equal("classId", classId)])
+  } catch {
+    return []
+  }
+}
+
 export async function deleteProtocol(id: string): Promise<void> {
   await tablesDB.deleteRow({ databaseId: DATABASE_ID, tableId: PROTOCOLS_TABLE, rowId: id })
 }
