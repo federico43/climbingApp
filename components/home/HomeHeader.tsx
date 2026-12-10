@@ -3,9 +3,11 @@ import { font, space, type } from "@/theme/paper/tokens"
 import { Text, useWindowDimensions, View, Pressable } from "react-native"
 import { useRouter } from "expo-router"
 
-// The home's fixed top row (Federico's mock-up 2026-12-05): the weekday as the
-// poster headline, the plan week in an outlined pill, and the athlete's
+// The home's fixed top row (Federico's mock-up 2026-12-05): the weekday in
+// the poster type, the plan week in an outlined pill, and the athlete's
 // initial where the settings gear used to be (tap = Settings).
+// The weekday is plain ink: the green/blue colour edge belongs to the workout
+// name now (Federico 2026-12-10, components/home/HomeWorkoutCard.tsx).
 // The paper-coloured SafeAreaView in PaperScreen keeps all of it below the
 // notch / Dynamic Island.
 
@@ -29,10 +31,7 @@ export function HomeHeader({ day, weekLabel, initial, inert }: { day: string; we
   }
   return (
     <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: space.gutter, paddingTop: 10, paddingBottom: 14, gap: 12 }}>
-      {/* The chromatic offset of the poster headline, in one line. */}
       <View accessible accessibilityRole="header" accessibilityLabel={day}>
-        <Text style={[base, { position: "absolute", color: t.chromaA, transform: [{ translateX: -3 }, { translateY: 1 }] }]} importantForAccessibility="no">{text}</Text>
-        <Text style={[base, { position: "absolute", color: t.chromaB, transform: [{ translateX: 3 }, { translateY: -1 }] }]} importantForAccessibility="no">{text}</Text>
         <Text style={[base, { color: t.ink }]}>{text}</Text>
       </View>
       {weekLabel ? (

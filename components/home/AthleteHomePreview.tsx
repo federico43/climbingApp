@@ -1,5 +1,4 @@
 import { Mono, SectionHeader, SpecsRow, usePaper } from "@/components/paper"
-import { FullMelt } from "@/components/paper/Surface"
 import { HomeHeader } from "@/components/home/HomeHeader"
 import { StatusCard } from "@/components/home/StatusCard"
 import { HomeFocusSection } from "@/components/home/HomeFocusSection"
@@ -122,14 +121,13 @@ export function AthleteHomePreview({
   )
 }
 
-// One slide in a phone-wide frame with the full-height melt behind it.
+// One slide in a phone-wide frame, on plain paper like the athlete's home.
 function Frame({ label, header, children }: { label: string; header: React.ReactNode; children: React.ReactNode }) {
   const t = usePaper()
   return (
     <View style={{ width: "100%", maxWidth: FRAME_W, gap: 6 }}>
       <Mono size={10}>{label}</Mono>
       <View style={{ minHeight: FRAME_H, borderRadius: 28, overflow: "hidden", backgroundColor: t.paper, borderWidth: 1.5, borderColor: t.hairline }}>
-        <FullMelt />
         {header}
         <View style={{ paddingHorizontal: 16, paddingBottom: 28, gap: 12 }}>{children}</View>
       </View>

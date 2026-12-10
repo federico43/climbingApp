@@ -166,8 +166,8 @@ export default function PlanScreen() {
 
   return (
     <>
+      {/* Plain paper, no full-height melt (Federico 2026-12-10). */}
       <PaperScreen
-        fullMelt
         scroll={!pager}
         bottomPad={48}
         header={<HomeHeader day={dayName(today)} weekLabel={weekLabel} initial={initial} />}
