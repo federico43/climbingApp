@@ -1,6 +1,7 @@
 import { Body, Mono, Slides, usePaper, type Slide } from "@/components/paper"
 import { scaleSupported } from "@/services/scale"
 import { isEdgeLift } from "@/utils/edgeWarmup"
+import { EXPLORATION_BREATHING_MIN, EXPLORATION_PART_MIN, EXPLORATION_WARMUP_MIN, explorationFocusSlides } from "@/utils/routeExploration"
 import { Ionicons } from "@expo/vector-icons"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { useEffect, useState, useSyncExternalStore } from "react"
@@ -56,9 +57,43 @@ export const SCALE_INTRO: FeatureIntro = {
 ],
 }
 
+// Route exploration, now in every plan once a week (Federico 2026-12-10):
+// what it is, its two "why" slides (utils/routeExploration.ts, also behind
+// the block's "Why start with breathing?") and how it runs. Same seen-flag
+// the block's own first-time slides had, so nobody sees them twice.
+export const EXPLORATION_INTRO: FeatureIntro = {
+  key: "exploration-focus",
+  name: "Route exploration",
+  applies: (blocks) => blocks.some((b) => b?.type === "route_exploration"),
+  slides: [
+    {
+      poster: "New",
+      icon: "sparkles",
+      title: "Something new in your plan",
+      text: "Once a week your workout starts with route exploration: the gym's new routes, before anything else.",
+    },
+    {
+      poster: "Route exploration",
+      icon: "compass",
+      title: "Route exploration",
+      text: "Find the new routes and try each one, three goes at most, without reading it first. The ones that don't go become your projects for part 2.",
+    },
+    // Ionicons names ("eye", "leaf"), typed as plain strings there.
+    ...(explorationFocusSlides({
+      warmup: EXPLORATION_WARMUP_MIN, breathing: EXPLORATION_BREATHING_MIN, flash: EXPLORATION_PART_MIN, project: EXPLORATION_PART_MIN,
+    }) as Slide[]),
+    {
+      poster: "How",
+      icon: "list",
+      title: "How it runs",
+      text: `A ${EXPLORATION_WARMUP_MIN}-minute warm-up, ${EXPLORATION_BREATHING_MIN} minutes of breathing, then part 1 on the new routes and part 2 on the ones that didn't go. The app times each part and tells you what's next.`,
+    },
+  ],
+}
+
 // The Project bouldering redo has no entry: its strategy slides open the
 // workout's first Project block (Federico's design, 2026-12-08).
-export const FEATURE_INTROS: FeatureIntro[] = [SCALE_INTRO]
+export const FEATURE_INTROS: FeatureIntro[] = [SCALE_INTRO, EXPLORATION_INTRO]
 
 // ─── Seen flags ───────────────────────────────────────────────────────────────
 

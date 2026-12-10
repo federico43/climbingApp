@@ -1,8 +1,15 @@
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { GhostButton, Mono, NavBar, Options, PaperBackground, PaperSwitch, SectionHeader, TextField, usePaper, type Option } from "@/components/paper"
+import { paperSheet, useSheet } from "@/theme/paper/legacy"
+import { font } from "@/theme/paper/tokens"
 import { MOVEMENT_TYPES, MOVEMENT_TYPE_COLOR, MOVEMENT_TYPE_LABEL, MovementType, isJointPattern } from "@/utils/movementTypes"
 import {
-  DEFAULT_START_TYPE, EXERCISES_PER_PATTERN, MAIN_CYCLE, PLAN_FOCUSES, PLAN_FOCUS_LABEL, SC_PATTERN_MAX, SC_PATTERN_MIN, scPatternMax,
-  localDateStr, mainTypeFor, mainTypeLabel, planEndFor, type MainType, type PlanFocus, type PlanKind, type ScPattern,
+  CONSTRAINT_LISTS, CONSTRAINT_LIST_LABEL, CYCLE_MAX, CYCLE_MIN, CYCLE_PRESETS, DEFAULT_TRAITS, MAIN_BLOCKS_LABEL, SC_POSITION_LABEL,
+  SESSION_TYPES, TECHNIQUE_DRILLS, TECHNIQUE_LABEL, planTraits, presetFor,
+  type ConstraintList, type MainBlocksMode, type PlanTraits, type ScPosition,
+} from "@/utils/planTraits"
+import {
+  EXERCISES_PER_PATTERN, SC_PATTERN_MAX, SC_PATTERN_MIN, scPatternMax,
+  localDateStr, mainTypeLabel, planEndFor, type MainType, type PlanKind, type ScPattern,
 } from "@/utils/planRotation"
 import { SPECIAL_CASE_EXERCISES } from "@/utils/scPlanBuilder"
 import { FOCUS_LABEL, FOCUSES, type Focus } from "@/utils/scProgression"
@@ -15,19 +22,28 @@ import {
   updateTrainingPlan,
 } from "@/services/BoulderGraphService"
 import DateTimePicker from "@react-native-community/datetimepicker"
-import { useEffect, useMemo, useState } from "react"
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native"
+import { Ionicons } from "@expo/vector-icons"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context"
 
 // Coach-side training plan form (docs/training-plan.md §9): 6-week window,
 // "Conditioning only" for athletes who can't climb (S&C only, no climbing
-// focus — docs/conditioning-plan.md), one focus, and optional S&C — mobility yes/no, 1–4 movement patterns
+// focus — docs/conditioning-plan.md), the plan's traits instead of a focus
+// (coach 2026-12-10, utils/planTraits.ts: the session cycle from a preset or
+// by hand, main blocks, Technique drill, warm-up constraints, route
+// exploration, Mental, where S&C goes), and optional S&C — mobility yes/no, 1–4 movement patterns
 // (none for mobility only), and 1–2 library exercises per pattern (with one,
 // both weekly workouts use it; with a single pattern, both go in every
 // workout, done by sets). Fingers has no picks: it always uses fixed exercises per S&C
 // focus (SPECIAL_CASE_EXERCISES).
+//
+// Layout (Federico 2026-12-10, docs/design-system.md §5 "Forms and coach
+// cards"): a full-screen page with Cancel / Save on top and four sections;
+// each setting is its name, one line of help, then its control.
 
 // Mobility is its own yes/no, not one of the patterns. Joints are listed on
-// their own row.
+// their own row (reps only, like balance).
 const PICKABLE_PATTERNS = MOVEMENT_TYPES.filter((m) => m !== "mobility" && !isJointPattern(m))
 const JOINT_PICKS = MOVEMENT_TYPES.filter((m) => isJointPattern(m))
 const FIXED_PATTERNS = new Set<MovementType>(["carry_grip"])
@@ -49,15 +65,16 @@ interface Props {
 }
 
 export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, onSaved, onDeleted }: Props) {
-  const C = useC()
+  const t = usePaper()
   const s = useSheet(sSheet)
   const [name, setName] = useState("")
   const [windowStart, setWindowStart] = useState(localDateStr(new Date()))
   const [pickerOpen, setPickerOpen] = useState(false)
   const [kind, setKind] = useState<PlanKind>("climbing")
-  const [focus, setFocus] = useState<PlanFocus | null>(null)
-  // Main type of workout 1; strength unless the coach picks another.
-  const [startType, setStartType] = useState<MainType>(DEFAULT_START_TYPE)
+  // The plan's traits: the new defaults for a new plan; an old plan's are
+  // read from its focus (planTraits) and saved as traits.
+  const [traits, setTraits] = useState<PlanTraits>(DEFAULT_TRAITS)
+  const setTrait = (patch: Partial<PlanTraits>) => setTraits((prev) => ({ ...prev, ...patch }))
   const [hasSc, setHasSc] = useState(false)
   const [hasMobility, setHasMobility] = useState(false)
   // Mobility exercises the coach chose; none = the app picks.
@@ -79,8 +96,7 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
       setName(current.name ?? "")
       setWindowStart(current.windowStart)
       setKind(current.kind)
-      setFocus(current.focus)
-      setStartType(current.startType ?? DEFAULT_START_TYPE)
+      setTraits(planTraits(current))
       setHasSc(current.hasSc)
       setHasMobility(current.hasMobility)
       setMobilityIds(current.mobilityIds)
@@ -90,8 +106,7 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
       setName("")
       setWindowStart(localDateStr(new Date()))
       setKind("climbing")
-      setFocus(null)
-      setStartType(DEFAULT_START_TYPE)
+      setTraits(DEFAULT_TRAITS)
       setHasSc(false)
       setHasMobility(false)
       // A new plan starts from the athlete's current mobility picks.
@@ -134,6 +149,14 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
       : FOCUSES.filter((x) => x === f || prev.includes(x))))
   }
 
+  // The cycle: 1 to 4 session types, in order, repeating.
+  function addToCycle(x: MainType) {
+    setTraits((prev) => (prev.cycle.length >= CYCLE_MAX ? prev : { ...prev, cycle: [...prev.cycle, x] }))
+  }
+  function removeFromCycle(i: number) {
+    setTraits((prev) => (prev.cycle.length <= CYCLE_MIN ? prev : { ...prev, cycle: prev.cycle.filter((_, j) => j !== i) }))
+  }
+
   function toggleMobility(id: string) {
     setMobilityIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
@@ -147,31 +170,13 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
     }))
   }
 
-  function patternChip(m: MovementType) {
-    const sel = patterns.some((p) => p.movementType === m)
-    const count = (exercisesByPattern.get(m) ?? []).length
-    const empty = count === 0 && !FIXED_PATTERNS.has(m)
-    const full = !sel && patterns.length >= maxPatterns
-    return (
-      <Pressable
-        key={m}
-        style={[s.chip, sel && { backgroundColor: MOVEMENT_TYPE_COLOR[m], borderColor: MOVEMENT_TYPE_COLOR[m] }, (empty || full) && { opacity: 0.35 }]}
-        onPress={() => togglePattern(m)}
-        disabled={(empty || full) && !sel}
-      >
-        <Text style={[s.chipText, sel && s.chipTextSelected]}>
-          {MOVEMENT_TYPE_LABEL[m]}{empty ? " · none" : ""}
-        </Text>
-      </Pressable>
-    )
-  }
-
-  // What's still missing, in order — the first one is shown under the button.
+  // The preset the cycle matches, if any (else "Custom").
+  const preset = presetFor(traits.cycle)
+  // What's still missing, in order — the first one is shown under the nav bar.
   const conditioning = kind === "conditioning"
   // A conditioning plan is all S&C.
   const withSc = conditioning || hasSc
   const problems: string[] = []
-  if (!conditioning && !focus) problems.push("Pick a focus")
   if (withSc) {
     if (patterns.length < SC_PATTERN_MIN && !hasMobility) problems.push("Pick at least 1 movement pattern, or turn on mobility")
     // Turning Conditioning only off with 5–6 picked.
@@ -192,9 +197,9 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
         windowStart,
         windowEnd,
         kind,
-        focus: conditioning ? null : focus,
-        // Picked once, when the plan starts — editing never changes it.
-        ...(mode === "new" ? { startType } : {}),
+        // No focus any more: the traits say how the plan runs.
+        focus: null,
+        traits,
         hasSc: withSc,
         hasMobility: withSc && hasMobility,
         // Only ids still in the library; kept when mobility is off, for next time.
@@ -240,257 +245,405 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
     )
   }
 
+  // One setting (docs/design-system.md §5 "Forms and coach cards"): its name, one line of
+  // help, then its control, all on the same left edge.
+  const setting = (name: string, help: string | null, control: ReactNode, key?: string) => (
+    <View key={key} style={s.setting}>
+      <Text style={s.settingName} accessibilityRole="header">{name}</Text>
+      {!!help && <Text style={s.help}>{help}</Text>}
+      {!!control && <View style={s.control}>{control}</View>}
+    </View>
+  )
+  // A setting turned on and off: name and help on the left, the switch on
+  // the right edge; what it opens goes under them.
+  const switchSetting = (name: string, help: string, value: boolean, onChange: (on: boolean) => void, more?: ReactNode) => (
+    <View style={s.setting}>
+      <View style={s.switchRow}>
+        <View style={s.switchText}>
+          <Text style={s.settingName}>{name}</Text>
+          <Text style={s.help}>{help}</Text>
+        </View>
+        <PaperSwitch value={value} onValueChange={onChange} label={name} />
+      </View>
+      {!!more && <View style={s.control}>{more}</View>}
+    </View>
+  )
+
+  // A preset's cycle on one mono line: "PE → PE → Power".
+  const shortCycle = (cycle: MainType[]) => cycle.map((x) => (conditioning ? SHORT_SC : SHORT)[x]).join(" → ")
+  const patternOption = (m: MovementType): Option<MovementType> => {
+    const sel = patterns.some((p) => p.movementType === m)
+    const empty = (exercisesByPattern.get(m) ?? []).length === 0 && !FIXED_PATTERNS.has(m)
+    const full = !sel && patterns.length >= maxPatterns
+    return { key: m, label: MOVEMENT_TYPE_LABEL[m], sub: empty ? "None in the library" : undefined, dot: MOVEMENT_TYPE_COLOR[m], disabled: (empty || full) && !sel }
+  }
+  const problem = problems[0] ? `To save: ${problems[0].charAt(0).toLowerCase()}${problems[0].slice(1)}.` : null
+
   return (
-    <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
-      <View style={s.overlay}>
-        <View style={s.card}>
-          <Pressable style={s.closeBtn} onPress={onClose} hitSlop={8}>
-            <Text style={s.closeBtnText}>✕</Text>
-          </Pressable>
-
-          <Text style={s.title}>{mode === "edit" ? "Edit training plan" : "New training plan"}</Text>
-          <Text style={s.sub}>6 weeks · 2 workouts a week</Text>
-
-          <ScrollView showsVerticalScrollIndicator={false}>
-            <Text style={s.label}>Name</Text>
-            <TextInput
-              style={s.input}
-              value={name}
-              onChangeText={setName}
-              placeholder={`${formatDate(windowStart)} – ${formatDate(windowEnd)}`}
-              placeholderTextColor={C.textMuted}
-            />
-
-            <Text style={s.label}>Dates</Text>
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              <Pressable style={[s.input, s.dateInput]} onPress={() => setPickerOpen(true)}>
-                <Text style={s.dateText}>{formatDate(windowStart)}</Text>
-              </Pressable>
-              <Text style={s.toText}>to</Text>
-              <View style={[s.input, s.dateInput, s.dateFixed]}>
-                <Text style={[s.dateText, { color: C.textSecondary }]}>{formatDate(windowEnd)}</Text>
-              </View>
+    // A page of its own (a sheet's native window needs its own safe area).
+    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
+      <SafeAreaProvider>
+        <FormPage>
+          <NavBar
+            title={mode === "edit" ? "Edit training plan" : "New training plan"}
+            status="6 weeks · 2 workouts a week"
+            onCancel={onClose}
+            onSave={handleSubmit}
+            saveLabel={saving ? "Saving…" : mode === "edit" ? "Save" : "Start plan"}
+            saveDisabled={!canSubmit || saving || deleting}
+          />
+          {!!problem && (
+            <View style={s.problem}>
+              <Ionicons name="alert-circle-outline" size={16} color={t.ink} />
+              <Text style={s.problemText}>{problem}</Text>
             </View>
-            {pickerOpen && (
-              <DateTimePicker
-                value={new Date(windowStart + "T12:00:00")}
-                mode="date"
-                display="default"
-                onChange={(_, selected) => {
-                  setPickerOpen(false)
-                  if (selected) setWindowStart(localDateStr(selected))
-                }}
-              />
-            )}
-
-            <View style={s.switchRow}>
-              <Text style={s.switchLabel}>Conditioning only</Text>
-              <Switch
-                value={conditioning}
-                onValueChange={(on) => setKind(on ? "conditioning" : "climbing")}
-                trackColor={{ true: C.green }}
-              />
-            </View>
-            <Text style={[s.sub2, { marginTop: 4 }]}>
-              {conditioning ? "No climbing: every workout is strength & conditioning" : "For athletes who can't climb"}
-            </Text>
-
-            {!conditioning && (
-              <>
-                <Text style={s.label}>Focus</Text>
-                <Text style={s.sub2}>Decides the plan&apos;s constraint warm-ups</Text>
-                <View style={s.chipWrap}>
-                  {PLAN_FOCUSES.map((f) => {
-                    const sel = focus === f
-                    return (
-                      <Pressable key={f} style={[s.chip, sel && s.chipSelected]} onPress={() => setFocus(f)}>
-                        <Text style={[s.chipText, sel && s.chipTextSelected]}>{PLAN_FOCUS_LABEL[f]}</Text>
-                      </Pressable>
-                    )
-                  })}
-                </View>
-              </>
-            )}
-
-            {/* Only when starting a plan: changing it later would reshuffle
-                the rotation under workouts already built. */}
-            {mode === "new" && (
-              <>
-                <Text style={s.label}>First workout</Text>
-                <Text style={s.sub2}>
-                  {MAIN_CYCLE.map((_, i) => mainTypeLabel(mainTypeFor(i + 1, startType), kind)).join(" → ")} → …
-                </Text>
-                <View style={s.chipWrap}>
-                  {MAIN_CYCLE.map((t) => {
-                    const sel = startType === t
-                    return (
-                      <Pressable key={t} style={[s.chip, sel && s.chipSelected]} onPress={() => setStartType(t)}>
-                        <Text style={[s.chipText, sel && s.chipTextSelected]}>{mainTypeLabel(t, kind)}</Text>
-                      </Pressable>
-                    )
-                  })}
-                </View>
-              </>
-            )}
-
-            {!conditioning && (
-              <View style={s.switchRow}>
-                <Text style={s.switchLabel}>Strength & conditioning</Text>
-                <Switch value={hasSc} onValueChange={setHasSc} trackColor={{ true: C.green }} />
-              </View>
-            )}
-
-            {withSc && (
-              <>
-                <Text style={s.label}>S&C focuses</Text>
-                <Text style={s.sub2}>A workout whose focus is off uses the next one on. Core, balance and joints never do explosiveness.</Text>
-                <View style={s.chipWrap}>
-                  {FOCUSES.map((f) => {
-                    const sel = scFocuses.includes(f)
-                    return (
-                      <Pressable key={f} style={[s.chip, sel && s.chipSelected]} onPress={() => toggleFocus(f)}>
-                        <Text style={[s.chipText, sel && s.chipTextSelected]}>{FOCUS_LABEL[f]}</Text>
-                      </Pressable>
-                    )
-                  })}
-                </View>
-                <View style={s.switchRow}>
-                  <Text style={s.switchLabel}>With mobility</Text>
-                  <Switch value={hasMobility} onValueChange={setHasMobility} trackColor={{ true: C.green }} />
-                </View>
-                {hasMobility && (
-                  <View style={s.patternBox}>
-                    <Text style={s.patternTitle}>
-                      Mobility exercises · {mobilityIds.length === 0 ? "app picks" : `${mobilityIds.length} picked`}
-                    </Text>
-                    <Text style={s.sub2}>Only the picked ones are used. None picked: the app picks.</Text>
-                    <View style={s.chipWrap}>
-                      {mobilityLibrary.map((e) => {
-                        const sel = mobilityIds.includes(e.$id)
-                        return (
-                          <Pressable key={e.$id} style={[s.chip, sel && s.chipSelected]} onPress={() => toggleMobility(e.$id)}>
-                            <Text style={[s.chipText, sel && s.chipTextSelected]}>{e.name}</Text>
-                          </Pressable>
-                        )
-                      })}
+          )}
+          <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+            <View style={s.column}>
+              <SectionHeader style={s.firstSection}>The plan</SectionHeader>
+              {setting("Name", null, (
+                <TextField
+                  value={name}
+                  onChangeText={setName}
+                  placeholder={`${formatDate(windowStart)} – ${formatDate(windowEnd)}`}
+                  accessibilityLabel="Name"
+                />
+              ))}
+              {setting("Dates", null, (
+                <>
+                  <View style={s.dateRow}>
+                    <Pressable
+                      style={[s.input, s.dateInput]}
+                      onPress={() => setPickerOpen(true)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Start date, ${formatDate(windowStart)}`}
+                    >
+                      <Text style={s.inputText}>{formatDate(windowStart)}</Text>
+                    </Pressable>
+                    <Mono>to</Mono>
+                    <View style={[s.input, s.dateInput, s.dateFixed]}>
+                      <Text style={[s.inputText, s.inputTextMuted]}>{formatDate(windowEnd)}</Text>
                     </View>
                   </View>
-                )}
+                  {pickerOpen && (
+                    <DateTimePicker
+                      value={new Date(windowStart + "T12:00:00")}
+                      mode="date"
+                      display="default"
+                      onChange={(_, selected) => {
+                        setPickerOpen(false)
+                        if (selected) setWindowStart(localDateStr(selected))
+                      }}
+                    />
+                  )}
+                </>
+              ))}
+              {switchSetting(
+                "Conditioning only",
+                conditioning ? "No climbing: every workout is strength & conditioning." : "For athletes who can't climb.",
+                conditioning,
+                (on) => setKind(on ? "conditioning" : "climbing"),
+              )}
 
-                <Text style={s.label}>Movement patterns · {patterns.length}/{maxPatterns}</Text>
-                <Text style={s.sub2}>
-                  1 to {maxPatterns}{hasMobility ? ", or none for mobility only" : ""}. Squat and hinge are kept in separate blocks
-                </Text>
-                <View style={s.chipWrap}>{PICKABLE_PATTERNS.map(patternChip)}</View>
-                <Text style={s.sub2}>Joints · max force ↔ hypertrophy, no explosiveness</Text>
-                <View style={s.chipWrap}>{JOINT_PICKS.map(patternChip)}</View>
-
-                {patterns.map((p, i) => {
-                  const m = p.movementType
-                  if (FIXED_PATTERNS.has(m)) {
-                    const fixed = SPECIAL_CASE_EXERCISES[m] ?? {}
-                    return (
-                      <View key={m} style={s.patternBox}>
-                        <Text style={s.patternTitle}>{i + 1}. {MOVEMENT_TYPE_LABEL[m]}</Text>
-                        <Text style={s.sub2}>
-                          Fixed by S&C focus: {fixed.max_force} (max force) · {fixed.hypertrophy} (hypertrophy) · {fixed.explosiveness} (power)
-                        </Text>
-                      </View>
-                    )
-                  }
-                  const available = exercisesByPattern.get(m) ?? []
-                  return (
-                    <View key={m} style={s.patternBox}>
-                      <Text style={s.patternTitle}>
-                        {i + 1}. {MOVEMENT_TYPE_LABEL[m]} · {p.exerciseIds.length}/{Math.min(EXERCISES_PER_PATTERN, available.length)} · 1 or 2
-                      </Text>
-                      <View style={s.chipWrap}>
-                        {available.map((e) => {
-                          const pos = p.exerciseIds.indexOf(e.$id)
-                          const sel = pos >= 0
-                          return (
-                            <Pressable key={e.$id} style={[s.chip, sel && s.chipSelected]} onPress={() => toggleExercise(m, e.$id)}>
-                              <Text style={[s.chipText, sel && s.chipTextSelected]}>
-                                {sel ? `${pos + 1} · ` : ""}{e.name}
-                                {e.focuses?.length ? ` · ${e.focuses.map((f) => FOCUS_LABEL[f]).join("/")} only` : ""}
-                              </Text>
+              <SectionHeader>Sessions</SectionHeader>
+              {setting(
+                "Cycle",
+                `Pick a preset or build your own. It repeats from 1.${mode === "edit" ? " Changes only workouts not built yet." : ""}`,
+                (
+                  <>
+                    <Options
+                      label="Cycle presets"
+                      columns={2}
+                      options={CYCLE_PRESETS.map((p) => ({ key: p.key, label: p.label, sub: shortCycle(p.cycle) }))}
+                      value={preset?.key ?? null}
+                      onChange={(k) => {
+                        const p = CYCLE_PRESETS.find((x) => x.key === k)
+                        if (p) setTrait({ cycle: [...p.cycle] })
+                      }}
+                    />
+                    <View style={s.cycleList}>
+                      <Mono style={s.cycleHead}>{preset ? `${preset.label}, in order` : "Custom, in order"}</Mono>
+                      {traits.cycle.map((x, i) => (
+                        <View key={`${i}-${x}`} style={s.cycleRow}>
+                          <Mono style={s.cycleIndex}>{String(i + 1).padStart(2, "0")}</Mono>
+                          <Text style={s.cycleName}>{mainTypeLabel(x, kind)}</Text>
+                          {traits.cycle.length > CYCLE_MIN && (
+                            <Pressable
+                              onPress={() => removeFromCycle(i)}
+                              hitSlop={8}
+                              style={s.removeBtn}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Remove ${mainTypeLabel(x, kind)} from the cycle`}
+                            >
+                              <Ionicons name="close" size={16} color={t.ink} />
                             </Pressable>
-                          )
-                        })}
-                      </View>
+                          )}
+                        </View>
+                      ))}
                     </View>
-                  )
-                })}
-                {patterns.length === 1 && (
-                  <Text style={s.sub2}>
-                    One pattern: both picks go in every workout, by sets — all rounds of one, then all rounds
-                    of the other. 1 goes first in the first workout of the week, 2 in the second.
-                  </Text>
-                )}
-                {patterns.length > 1 && (
-                  <Text style={s.sub2}>
-                    1 = first workout of the week, 2 = second. With only 1, both workouts use it. If a pick
-                    isn&apos;t used for the day&apos;s S&C focus, the other pick is used instead.
-                  </Text>
-                )}
-              </>
-            )}
+                    {traits.cycle.length < CYCLE_MAX && (
+                      <View style={s.addRow}>
+                        <Mono style={s.addLabel}>Add</Mono>
+                        <Options
+                          label="Add a session to the cycle"
+                          style={s.addOptions}
+                          options={SESSION_TYPES.map((x) => ({ key: x, label: `+ ${mainTypeLabel(x, kind)}` }))}
+                          value={null}
+                          onChange={addToCycle}
+                        />
+                      </View>
+                    )}
+                  </>
+                ),
+              )}
+              {!conditioning && setting(
+                "Main blocks",
+                traits.mainBlocks === "fixed" ? "Each session's 3 blocks, once each, always in the same order." : "One main block a day, done twice, as before.",
+                (
+                  <Options
+                    label="Main blocks"
+                    options={(["fixed", "alternate"] as MainBlocksMode[]).map((m) => ({ key: m, label: MAIN_BLOCKS_LABEL[m] }))}
+                    value={traits.mainBlocks}
+                    onChange={(m) => setTrait({ mainBlocks: m })}
+                  />
+                ),
+              )}
+
+              {!conditioning && (
+                <>
+                  <SectionHeader>Warm-up</SectionHeader>
+                  {switchSetting(
+                    "Technique drill",
+                    "15 minutes as the warm-up, not on route exploration days.",
+                    !!traits.technique,
+                    (on) => setTrait({ technique: on ? TECHNIQUE_DRILLS[0] : null }),
+                    traits.technique ? (
+                      <Options
+                        label="Technique drill"
+                        options={TECHNIQUE_DRILLS.map((d) => ({ key: d, label: TECHNIQUE_LABEL[d] }))}
+                        value={traits.technique}
+                        onChange={(d) => setTrait({ technique: d })}
+                      />
+                    ) : undefined,
+                  )}
+                  {!traits.technique && setting(
+                    "Constraints",
+                    traits.constraints === "session"
+                      ? "3 constraints and 1 on 1 off take turns. Strength and PE days use one list, Power days another."
+                      : "3 constraints and 1 on 1 off take turns, all from one list, as before.",
+                    (
+                      <>
+                        <Options
+                          label="Constraint list"
+                          options={[{ key: "session", label: "Follow the session" }, { key: "one", label: "One list" }]}
+                          value={traits.constraints === "session" ? "session" : "one"}
+                          onChange={(k) => setTrait({ constraints: k === "session" ? "session" : traits.constraints === "session" ? ONE_LIST[0] : traits.constraints })}
+                        />
+                        {traits.constraints !== "session" && (
+                          <Options
+                            label="Which list"
+                            columns={2}
+                            options={ONE_LIST.map((l) => ({ key: l, label: CONSTRAINT_LIST_LABEL[l] }))}
+                            value={traits.constraints}
+                            onChange={(l) => setTrait({ constraints: l })}
+                          />
+                        )}
+                      </>
+                    ),
+                  )}
+                  {switchSetting(
+                    "Route exploration",
+                    "Once a week, never on a Monday. That day it is the warm-up and replaces a Project bouldering.",
+                    traits.exploration,
+                    (on) => setTrait({ exploration: on }),
+                  )}
+                  {switchSetting(
+                    "Mental",
+                    "Fall practice, 15 min after the warm-up, not on route exploration days. Athletes can skip it.",
+                    traits.mental,
+                    (on) => setTrait({ mental: on }),
+                  )}
+                </>
+              )}
+
+              <SectionHeader>S&C</SectionHeader>
+              {!conditioning && switchSetting(
+                "Strength & conditioning",
+                "Exercises by movement pattern, 3 rounds a block.",
+                hasSc,
+                setHasSc,
+              )}
+              {withSc && (
+                <>
+                  {!conditioning && setting(
+                    "Where",
+                    traits.scPosition === "after_first" ? "Right after the session's first block." : "First, before the warm-up, as before.",
+                    (
+                      <Options
+                        label="Where S&C goes"
+                        options={(["after_first", "start"] as ScPosition[]).map((pos) => ({ key: pos, label: SC_POSITION_LABEL[pos] }))}
+                        value={traits.scPosition}
+                        onChange={(pos) => setTrait({ scPosition: pos })}
+                      />
+                    ),
+                  )}
+                  {setting(
+                    "Focuses",
+                    "A workout whose focus is off uses the next one on. Core never does explosiveness; balance and joints have no focus.",
+                    <Options label="S&C focuses" multi options={FOCUSES.map((f) => ({ key: f, label: FOCUS_LABEL[f] }))} value={scFocuses} onChange={toggleFocus} />,
+                  )}
+                  {switchSetting(
+                    "With mobility",
+                    !hasMobility
+                      ? "A held stretch in the first two S&C blocks and a mobility block at the end."
+                      : mobilityIds.length === 0 ? "The app picks them. Pick some to use only those." : `Only the ${mobilityIds.length} picked are used.`,
+                    hasMobility,
+                    setHasMobility,
+                    hasMobility && mobilityLibrary.length > 0 ? (
+                      <Options
+                        label="Mobility exercises"
+                        multi
+                        columns={2}
+                        options={mobilityLibrary.map((e) => ({ key: e.$id, label: e.name }))}
+                        value={mobilityIds}
+                        onChange={toggleMobility}
+                      />
+                    ) : undefined,
+                  )}
+                  {setting(
+                    `Movement patterns · ${patterns.length} of ${maxPatterns}`,
+                    `1 to ${maxPatterns}${hasMobility ? ", or none for mobility only" : ""}. 3 share one block, 4 make 2 + 2${maxPatterns > 4 ? ", 5 make 3 + 2, 6 make 3 + 3" : ""}. Squat and hinge can share a block of 3, never a pair.`,
+                    (
+                      <>
+                        <Options label="Movement patterns" multi columns={2} options={PICKABLE_PATTERNS.map(patternOption)} value={patterns.map((p) => p.movementType)} onChange={togglePattern} />
+                        <Mono style={s.subHead}>Joints · reps only, one more each time up to 15</Mono>
+                        <Options label="Joints" multi columns={2} options={JOINT_PICKS.map(patternOption)} value={patterns.map((p) => p.movementType)} onChange={togglePattern} />
+                      </>
+                    ),
+                  )}
+                  {patterns.map((p, i) => {
+                    const m = p.movementType
+                    if (FIXED_PATTERNS.has(m)) {
+                      const fixed = SPECIAL_CASE_EXERCISES[m] ?? {}
+                      return setting(
+                        `${i + 1}. ${MOVEMENT_TYPE_LABEL[m]}`,
+                        `Fixed by the day's focus: ${FOCUSES.map((f) => `${fixed[f]} (${FOCUS_LABEL[f].toLowerCase()})`).join(", ")}.`,
+                        null,
+                        m,
+                      )
+                    }
+                    const available = exercisesByPattern.get(m) ?? []
+                    return setting(
+                      `${i + 1}. ${MOVEMENT_TYPE_LABEL[m]}`,
+                      `Pick 1 or 2 · ${p.exerciseIds.length} picked`,
+                      (
+                        <Options
+                          label={`${MOVEMENT_TYPE_LABEL[m]} exercises`}
+                          multi
+                          columns={2}
+                          options={available.map((e) => {
+                            const pos = p.exerciseIds.indexOf(e.$id)
+                            const tags = [pos >= 0 ? `Pick ${pos + 1}` : "", e.focuses?.length ? `${e.focuses.map((f) => FOCUS_LABEL[f]).join("/")} only` : ""].filter(Boolean)
+                            return { key: e.$id, label: e.name, sub: tags.join(" · ") || undefined }
+                          })}
+                          value={p.exerciseIds}
+                          onChange={(id) => toggleExercise(m, id)}
+                        />
+                      ),
+                      m,
+                    )
+                  })}
+                  {patterns.length === 1 && (
+                    <Text style={[s.help, s.footnote]}>
+                      One pattern: both picks go in every workout, by sets (all rounds of one, then all rounds of the
+                      other). Pick 1 goes first in the week&apos;s first workout, pick 2 in the second.
+                    </Text>
+                  )}
+                  {patterns.length > 1 && (
+                    <Text style={[s.help, s.footnote]}>
+                      Pick 1 is for the week&apos;s first workout, pick 2 for the second. With one pick, both workouts use
+                      it. If a pick isn&apos;t used for the day&apos;s focus, the other one is.
+                    </Text>
+                  )}
+                </>
+              )}
+
+              {mode === "edit" && current && (
+                <GhostButton
+                  label={deleting ? "Deleting…" : "Delete plan"}
+                  icon="trash-outline"
+                  onPress={handleDelete}
+                  disabled={saving || deleting}
+                  style={s.deleteBtn}
+                />
+              )}
+            </View>
           </ScrollView>
-
-          <Pressable
-            style={[s.submitBtn, (!canSubmit || saving || deleting) && { opacity: 0.4 }]}
-            onPress={handleSubmit}
-            disabled={!canSubmit || saving || deleting}
-          >
-            {saving ? <ActivityIndicator color={C.bg} /> : (
-              <Text style={s.submitBtnText}>{mode === "edit" ? "Save" : "Start plan"}</Text>
-            )}
-          </Pressable>
-          {!canSubmit && <Text style={s.error}>{problems[0]}</Text>}
-
-          {mode === "edit" && current && (
-            <Pressable style={[s.deleteBtn, deleting && { opacity: 0.4 }]} onPress={handleDelete} disabled={saving || deleting}>
-              {deleting ? <ActivityIndicator color={C.red} /> : <Text style={s.deleteBtnText}>Delete plan</Text>}
-            </Pressable>
-          )}
-        </View>
-      </View>
+        </FormPage>
+      </SafeAreaProvider>
     </Modal>
   )
 }
 
-const sSheet = paperSheet((C) => StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", alignItems: "center", padding: 24 },
-  card: { backgroundColor: C.surface, borderRadius: 18, padding: 20, width: "100%", maxWidth: 420, maxHeight: "85%", gap: 4 },
-  closeBtn: {
-    position: "absolute", top: 12, right: 12, zIndex: 1,
-    width: 28, height: 28, borderRadius: 14, backgroundColor: C.surfaceHigh, alignItems: "center", justifyContent: "center",
-  },
-  closeBtnText: { fontSize: 13, fontWeight: "700", color: C.textSecondary },
-  title: { fontSize: 18, fontWeight: "800", color: C.textPrimary, textAlign: "center", paddingHorizontal: 30 },
-  sub: { fontSize: 13, color: C.textSecondary, lineHeight: 18, textAlign: "center", marginBottom: 8 },
-  sub2: { fontSize: 12, color: C.textMuted, marginTop: -4, marginBottom: 8 },
-  label: { fontSize: 13, fontWeight: "600", color: C.textSecondary, marginTop: 14, marginBottom: 8 },
+// The form's page: paper, under the status bar and above the home indicator.
+function FormPage({ children }: { children: ReactNode }) {
+  const insets = useSafeAreaInsets()
+  return <PaperBackground style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}>{children}</PaperBackground>
+}
+
+// Short names for the preset cards' mono line.
+const SHORT: Record<MainType, string> = { strength: "Strength", power_endurance: "PE", power: "Power" }
+const SHORT_SC: Record<MainType, string> = { strength: "Max", power_endurance: "Hyper", power: "Explosive" }
+// "One list for the plan" (as before): the lists to pick from.
+const ONE_LIST = CONSTRAINT_LISTS.filter((l): l is Exclude<ConstraintList, "session"> => l !== "session")
+
+// The cycle's numbers and "ADD" share one column, so names and the add
+// options start on the same edge.
+const CYCLE_GUTTER = 30
+
+// The form's type scale (docs/design-system.md §5 "Forms and coach cards"): mono capitals
+// 10.5 for section headers and labels, 13 for help and controls, 17 bold for
+// a setting's name.
+const sSheet = paperSheet((C, P) => StyleSheet.create({
+  scroll: { paddingHorizontal: 16, paddingBottom: 40 },
+  column: { width: "100%", maxWidth: 640, alignSelf: "center" },
+  firstSection: { marginTop: 18 },
+  setting: { marginTop: 22 },
+  settingName: { fontFamily: font.bold, fontSize: 17, color: P?.ink ?? C.textPrimary },
+  help: { fontFamily: font.body, fontSize: 13, lineHeight: 18, color: P?.textMuted ?? C.textSecondary, marginTop: 4 },
+  control: { marginTop: 12, gap: 10 },
+  switchRow: { flexDirection: "row", alignItems: "center", gap: 16 },
+  switchText: { flex: 1 },
   input: {
-    backgroundColor: C.bg, borderWidth: 1, borderColor: C.border, borderRadius: 12,
-    paddingVertical: 12, paddingHorizontal: 14, fontSize: 15, color: C.textPrimary,
+    height: 48, borderRadius: 16, paddingHorizontal: 14, justifyContent: "center",
+    backgroundColor: P?.inputFill ?? C.bg, borderWidth: 1.5, borderColor: P?.inputBorder ?? C.border,
   },
+  inputText: { fontFamily: font.body, fontSize: 15, color: P?.ink ?? C.textPrimary, fontVariant: ["tabular-nums"] },
+  inputTextMuted: { color: P?.textMuted ?? C.textMuted },
+  dateRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   dateInput: { flex: 1 },
-  dateFixed: { backgroundColor: C.surfaceHigh },
-  dateText: { fontSize: 14, color: C.textPrimary, fontVariant: ["tabular-nums"] },
-  toText: { alignSelf: "center", fontSize: 12, color: C.textMuted },
-  error: { fontSize: 12, color: C.red, marginTop: 6, textAlign: "center" },
-  chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 999, backgroundColor: C.bg, borderWidth: 1, borderColor: C.border },
-  chipSelected: { backgroundColor: C.green, borderColor: C.green },
-  chipText: { fontSize: 13, fontWeight: "600", color: C.textSecondary },
-  chipTextSelected: { color: C.bg },
-  switchRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 14 },
-  switchLabel: { fontSize: 14, fontWeight: "600", color: C.textPrimary },
-  patternBox: { backgroundColor: C.surfaceHigh, borderRadius: 12, padding: 12, gap: 8, marginTop: 10 },
-  patternTitle: { fontSize: 13, fontWeight: "700", color: C.textPrimary },
-  submitBtn: { marginTop: 18, backgroundColor: C.green, borderRadius: 16, padding: 16, alignItems: "center" },
-  submitBtnText: { fontSize: 16, fontWeight: "700", color: C.bg },
-  deleteBtn: { marginTop: 10, padding: 10, alignItems: "center" },
-  deleteBtnText: { fontSize: 13, fontWeight: "600", color: C.red },
+  dateFixed: { borderStyle: "dashed" },
+  cycleList: { marginTop: 4 },
+  cycleHead: { marginBottom: 2 },
+  cycleRow: {
+    flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44,
+    borderBottomWidth: 1, borderBottomColor: P?.hairline ?? C.border,
+  },
+  cycleIndex: { width: CYCLE_GUTTER },
+  cycleName: { flex: 1, fontFamily: font.bold, fontSize: 13, color: P?.ink ?? C.textPrimary },
+  removeBtn: {
+    width: 32, height: 32, borderRadius: 16, borderWidth: 1.5, borderColor: P?.outline ?? C.border,
+    alignItems: "center", justifyContent: "center",
+  },
+  addRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  addLabel: { width: CYCLE_GUTTER },
+  addOptions: { flex: 1 },
+  subHead: { marginTop: 6 },
+  footnote: { marginTop: 18 },
+  problem: {
+    flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 10,
+    backgroundColor: P?.inputFill ?? C.surfaceHigh,
+  },
+  problemText: { flex: 1, fontFamily: font.bodyBold, fontSize: 13, color: P?.ink ?? C.textPrimary },
+  deleteBtn: { marginTop: 36 },
 }))

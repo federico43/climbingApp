@@ -3,14 +3,23 @@ import type { MovementType } from "@/utils/movementTypes"
 import { FOCUS_LABEL, type Focus } from "@/utils/scProgression"
 import { pausedDayCount, planClockDate, type PlanPause } from "@/utils/planPauses"
 import { explorationAllowed, hasExplorationBlock } from "@/utils/routeExploration"
+import type { WarmupPillar } from "@/utils/progression/profiles"
+import { constraintPillarFor, planTraits, SESSION_LABEL, type MainBlocksMode, type PlanTraits, type ScPosition } from "@/utils/planTraits"
+import { builtDrill, drillKeyFor, type DrillKey } from "@/utils/planDrills"
 
-// The training plan's fixed rotation (docs/training-plan.md §9): what
-// workout n of a plan is — main type, main block, warm-up kind, S&C focus,
-// which of each pattern's two exercises, and whether the Density test goes
-// in. Pure: the plan, the plan's already-built workouts and today's date in,
-// a spec out. Turning a spec into blocks is utils/planWorkout.ts.
+// The training plan's rotation (docs/training-plan.md §9): what workout n
+// of a plan is — session type, its blocks and their order, warm-up kind,
+// S&C focus and place, which of each pattern's two exercises, and whether
+// the Density test goes in. A plan is a session cycle plus switches
+// (utils/planTraits.ts, Federico 2026-12-10); plans saved before that are
+// read from their focus. Pure: the plan, the plan's already-built workouts
+// and today's date in, a spec out. Turning a spec into blocks is
+// utils/planWorkout.ts.
 
+// A plan's single focus, before traits (2026-12-10): still on old rows, read
+// through planTraits. New plans save none.
 export type PlanFocus = "strength" | "power_endurance" | "power" | "technique" | "fear_management"
+// A workout's session type.
 export type MainType = "strength" | "power_endurance" | "power"
 
 export const PLAN_FOCUSES: PlanFocus[] = ["strength", "power_endurance", "power", "technique", "fear_management"]
@@ -32,12 +41,6 @@ export const DEFAULT_PLAN_KIND: PlanKind = "climbing"
 
 export function isConditioningOnly(plan: { kind?: PlanKind | null }): boolean {
   return plan.kind === "conditioning"
-}
-
-// A plan the rotation can run: conditioning plans have no climbing focus;
-// climbing plans need one (plans made before v2 don't have it).
-export function canRotate(plan: { kind?: PlanKind | null; focus: PlanFocus | null }): boolean {
-  return isConditioningOnly(plan) || !!plan.focus
 }
 
 // S&C patterns per plan: 1 to 4 (coach 2026-10-03: exactly 4; 2026-11-04:
@@ -64,8 +67,12 @@ export interface PlanShape {
   windowEnd: string   // "YYYY-MM-DD"
   // Missing / null = climbing.
   kind?: PlanKind | null
-  // The climbing focus; null only on conditioning plans (see canRotate).
-  focus: PlanFocus | null
+  // The cycle and switches (utils/planTraits.ts). Missing / null on plans
+  // saved before them: read from focus and startType.
+  traits?: PlanTraits | null
+  // Old plans only: the single focus (null on conditioning plans and plans
+  // made before v2).
+  focus?: PlanFocus | null
   hasSc: boolean // always true on conditioning plans
   hasMobility: boolean
   // Mobility exercises the coach chose; missing / empty = the app picks from
@@ -75,8 +82,8 @@ export interface PlanShape {
   // three. A workout whose focus is off uses the next one on (effectiveFocus).
   scFocuses?: Focus[] | null
   scPatterns: ScPattern[]
-  // Main type of workout 1; the cycle carries on from it. Missing / null =
-  // strength, so plans made before it existed keep their rotation.
+  // Old plans only: main type of workout 1; the cycle carried on from it.
+  // Missing / null = strength.
   startType?: MainType | null
   // Weeks the coach paused the plan (utils/planPauses.ts).
   pauses?: PlanPause[]
@@ -93,63 +100,144 @@ export interface LibraryBlockRef { name: string; type: BlockType }
 
 export interface WorkoutSpec {
   index: number // 1-based position in the plan
-  // Still cycles on conditioning plans: it sets the day's S&C focus.
+  // The session type. Still cycles on conditioning plans: it sets the day's
+  // S&C focus.
   mainType: MainType
-  mainBlock: LibraryBlockRef | null // null on conditioning plans (no climbing)
-  // "exploration": route exploration, Fear management plans only — first in
-  // the workout, before S&C (utils/routeExploration.ts). "none":
-  // conditioning plans (the warm-ups are climbing).
+  // "fixed": the session's blocks in their fixed order, each once
+  // (sessionSteps). "alternate" (as before): mainBlock run twice, plus its
+  // companion on Power days.
+  mainBlocks: MainBlocksMode
+  // Alternate: the day's main block. Fixed order: the session's own block
+  // (Max bouldering, 4x4, Power boulders). null on conditioning plans (no
+  // climbing).
+  mainBlock: LibraryBlockRef | null
+  // "exploration": the week's route exploration — the whole warm-up, first
+  // in the workout (utils/routeExploration.ts). "drill": the plan's
+  // Technique drill. "none": conditioning plans (the warm-ups are climbing).
   warmup: WarmupKind
-  scFocus: Focus | null       // null when the plan has no S&C
-  exerciseSlot: 0 | 1         // which of each pattern's two exercises
+  // The list a constraints warm-up uses (kept on other warm-ups too, for a
+  // swap). null on conditioning plans.
+  constraints: WarmupPillar | null
+  drill: DrillKey | null       // the Technique drill, when warmup is "drill"
+  fallPractice: boolean        // Mental: Fall practice right after the warm-up
+  scPosition: ScPosition       // S&C after the first block, or at the start
+  scFocus: Focus | null        // null when the plan has no S&C
+  exerciseSlot: 0 | 1          // which of each pattern's two exercises
   withTest: boolean
 }
 
-export type WarmupKind = "constraints" | "one_on_one_off" | "exploration" | "none"
+export type WarmupKind = "constraints" | "one_on_one_off" | "exploration" | "drill" | "none"
 
 export const PLAN_WEEKS = 6
 export const WORKOUTS_PER_WEEK = 2
 export const PLAN_WORKOUTS = PLAN_WEEKS * WORKOUTS_PER_WEEK
 
+// The default session cycle (the "Balanced" preset), and the order the
+// session types are listed in.
 export const MAIN_CYCLE: MainType[] = ["strength", "power_endurance", "power"]
 export const DEFAULT_START_TYPE: MainType = "strength"
 
-// Library blocks per main type, in the order they alternate. Matched by name
-// AND type ("Base 1" once existed as both a sequence and a free session).
+export const PROJECT_BOULDERING: LibraryBlockRef = { name: "Project Bouldering", type: "project_bouldering" }
+export const MAX_BOULDERING: LibraryBlockRef = { name: "Max bouldering", type: "sequence" }
+export const FOUR_BY_FOUR: LibraryBlockRef = { name: "Power endurance - 4x4", type: "four_by_four" }
+export const BASE_1: LibraryBlockRef = { name: "Base 1", type: "sequence" }
+export const POWER_BOULDERS: LibraryBlockRef = { name: "Power boulders", type: "free_session" }
+export const COORDINATION_BLOCK: LibraryBlockRef = { name: "Coordination boulders", type: "free_session" }
+
+// Alternate (as before): library blocks per session type, in the order
+// they alternate. Matched by name AND type ("Base 1" once existed as both a
+// sequence and a free session).
 export const MAIN_BLOCKS: Record<MainType, LibraryBlockRef[]> = {
-  strength: [
-    { name: "Project Bouldering", type: "project_bouldering" },
-    { name: "Max bouldering", type: "sequence" },
-  ],
-  power_endurance: [
-    { name: "Power endurance - 4x4", type: "four_by_four" },
-    { name: "Base 1", type: "sequence" },
-  ],
-  power: [{ name: "Power boulders", type: "free_session" }],
+  strength: [PROJECT_BOULDERING, MAX_BOULDERING],
+  power_endurance: [FOUR_BY_FOUR, BASE_1],
+  power: [POWER_BOULDERS],
 }
 
-// Every workout runs its main block twice, back to back (coach 2026-10-04).
+// Alternate: every workout runs its main block twice, back to back (coach 2026-10-04).
 export const MAIN_BLOCK_COPIES = 2
 
-// Main blocks that run differently from the × MAIN_BLOCK_COPIES default:
-// Max bouldering is 3 blocks of 15 minutes each (coach 2026-11-10).
+// Alternate: main blocks that run differently from the × MAIN_BLOCK_COPIES
+// default. Max bouldering is 3 blocks of 15 minutes each (coach 2026-11-10).
 export interface MainBlockRun { copies: number; timeLimit?: number }
+// Max bouldering, Power and Coordination boulders: 15 min each (coach 2026-11-12).
+export const CAPPED_BLOCK_MIN = 15
 const MAIN_BLOCK_RUNS: { ref: LibraryBlockRef; run: MainBlockRun }[] = [
-  { ref: { name: "Max bouldering", type: "sequence" }, run: { copies: 3, timeLimit: 15 } },
-  // Power days: Power boulders and Coordination boulders, 15 min each (coach 2026-11-12).
-  { ref: { name: "Power boulders", type: "free_session" }, run: { copies: MAIN_BLOCK_COPIES, timeLimit: 15 } },
-  { ref: { name: "Coordination boulders", type: "free_session" }, run: { copies: MAIN_BLOCK_COPIES, timeLimit: 15 } },
+  { ref: MAX_BOULDERING, run: { copies: 3, timeLimit: CAPPED_BLOCK_MIN } },
+  { ref: POWER_BOULDERS, run: { copies: MAIN_BLOCK_COPIES, timeLimit: CAPPED_BLOCK_MIN } },
+  { ref: COORDINATION_BLOCK, run: { copies: MAIN_BLOCK_COPIES, timeLimit: CAPPED_BLOCK_MIN } },
 ]
 
 export function mainBlockRun(ref: LibraryBlockRef): MainBlockRun {
   return MAIN_BLOCK_RUNS.find((r) => sameRef(r.ref, ref))?.run ?? { copies: MAIN_BLOCK_COPIES }
 }
 
-// A second block that follows the main block's copies, also × MAIN_BLOCK_COPIES:
-// Power days are 2 Power boulders + 2 Coordination boulders (coach 2026-11-09).
-export const COORDINATION_BLOCK: LibraryBlockRef = { name: "Coordination boulders", type: "free_session" }
+// Alternate: a second block that follows the main block's copies, also ×
+// MAIN_BLOCK_COPIES: Power days are 2 Power boulders + 2 Coordination
+// boulders (coach 2026-11-09).
 export const MAIN_COMPANION_BLOCK: Partial<Record<MainType, LibraryBlockRef>> = {
   power: COORDINATION_BLOCK,
+}
+
+// Fixed order (the default, Federico 2026-12-10): each session type's
+// blocks in one order, every block once (Max bouldering 1 × 15 min).
+export interface SessionStep { ref: LibraryBlockRef; copies: number; timeLimit?: number }
+const once = (ref: LibraryBlockRef, timeLimit?: number): SessionStep => (timeLimit ? { ref, copies: 1, timeLimit } : { ref, copies: 1 })
+export const FIXED_SESSIONS: Record<MainType, SessionStep[]> = {
+  strength: [once(PROJECT_BOULDERING), once(MAX_BOULDERING, CAPPED_BLOCK_MIN), once(PROJECT_BOULDERING)],
+  power_endurance: [once(PROJECT_BOULDERING), once(FOUR_BY_FOUR), once(BASE_1)],
+  power: [once(POWER_BOULDERS, CAPPED_BLOCK_MIN), once(COORDINATION_BLOCK, CAPPED_BLOCK_MIN), once(PROJECT_BOULDERING)],
+}
+// A Fixed order session's own block (WorkoutSpec.mainBlock).
+export const FIXED_MAIN_BLOCK: Record<MainType, LibraryBlockRef> = {
+  strength: MAX_BOULDERING,
+  power_endurance: FOUR_BY_FOUR,
+  power: POWER_BOULDERS,
+}
+
+// The climbing blocks of a workout, in order, and how many of them come
+// before S&C when it goes after the first block. Fixed order: the session's
+// blocks; on the route exploration day the exploration takes the first
+// Project bouldering's place (Federico 2026-12-10, option A), and when that
+// was the session's first block S&C goes right after the exploration.
+// Alternate: the main block's copies, then the companion's.
+export function sessionSteps(spec: Pick<WorkoutSpec, "mainType" | "mainBlocks" | "mainBlock" | "warmup">): { steps: SessionStep[]; scAfter: number } {
+  if (!spec.mainBlock) return { steps: [], scAfter: 0 }
+  if (spec.mainBlocks === "alternate") {
+    const steps: SessionStep[] = [{ ref: spec.mainBlock, ...mainBlockRun(spec.mainBlock) }]
+    const companion = MAIN_COMPANION_BLOCK[spec.mainType]
+    if (companion) steps.push({ ref: companion, ...mainBlockRun(companion) })
+    return { steps, scAfter: 1 }
+  }
+  const all = FIXED_SESSIONS[spec.mainType]
+  const project = spec.warmup === "exploration" ? all.findIndex((s) => sameRef(s.ref, PROJECT_BOULDERING)) : -1
+  if (project < 0) return { steps: all, scAfter: 1 }
+  return { steps: [...all.slice(0, project), ...all.slice(project + 1)], scAfter: project === 0 ? 0 : 1 }
+}
+
+// A workout's parts in order (plan doc 2026-12-10): warm-up → Fall practice
+// → block 1 → S&C → the other blocks. S&C at the start (as before) puts it
+// first. On the exploration day the exploration is the whole warm-up and
+// goes first, S&C included (coach 2026-11-05); no Fall practice that day.
+// Conditioning plans: S&C only.
+export type WorkoutPart =
+  | { part: "exploration" }
+  | { part: "warmup" }
+  | { part: "fall_practice" }
+  | { part: "sc" }
+  | ({ part: "block" } & SessionStep)
+
+export function workoutParts(spec: WorkoutSpec): WorkoutPart[] {
+  const sc: WorkoutPart[] = spec.scFocus ? [{ part: "sc" }] : []
+  if (!spec.mainBlock) return sc
+  const { steps, scAfter } = sessionSteps(spec)
+  const blocks: WorkoutPart[] = steps.map((s) => ({ part: "block", ...s }))
+  if (spec.warmup === "exploration") {
+    const at = spec.scPosition === "start" ? 0 : scAfter
+    return [{ part: "exploration" }, ...blocks.slice(0, at), ...sc, ...blocks.slice(at)]
+  }
+  const lead: WorkoutPart[] = [{ part: "warmup" }, ...(spec.fallPractice ? [{ part: "fall_practice" } as WorkoutPart] : [])]
+  if (spec.scPosition === "start") return [...sc, ...lead, ...blocks]
+  return [...lead, ...blocks.slice(0, scAfter), ...sc, ...blocks.slice(scAfter)]
 }
 
 export const WARMUP_INTERVALS_BLOCK: LibraryBlockRef = { name: "1 on 1 off", type: "intervals" }
@@ -169,7 +257,7 @@ export const SC_FOCUS_FOR: Record<MainType, Focus> = {
 // conditioning plan the S&C focus it sets (Max force / Hypertrophy /
 // Explosiveness).
 export function mainTypeLabel(mainType: MainType, kind?: PlanKind | null, scFocuses?: Focus[] | null): string {
-  return kind === "conditioning" ? FOCUS_LABEL[effectiveFocus(SC_FOCUS_FOR[mainType], scFocuses)] : PLAN_FOCUS_LABEL[mainType]
+  return kind === "conditioning" ? FOCUS_LABEL[effectiveFocus(SC_FOCUS_FOR[mainType], scFocuses)] : SESSION_LABEL[mainType]
 }
 
 // Core and the joint patterns never train explosiveness (coach 2026-10-21,
@@ -254,44 +342,64 @@ export function planIsOver(plan: Pick<PlanShape, "windowEnd">, built: BuiltPlanW
   return today > plan.windowEnd || nextPlanIndex(built) > PLAN_WORKOUTS
 }
 
-// Main type of workout `index`: the fixed cycle, starting at the plan's
-// start type (strength unless the coach picked another).
-export function mainTypeFor(index: number, startType?: MainType | null): MainType {
-  const offset = Math.max(0, MAIN_CYCLE.indexOf(startType ?? DEFAULT_START_TYPE))
-  return MAIN_CYCLE[(index - 1 + offset) % MAIN_CYCLE.length]
-}
-
-// First workout index of a main type, given the start type.
-function firstIndexOf(mainType: MainType, startType?: MainType | null): number {
-  const offset = Math.max(0, MAIN_CYCLE.indexOf(startType ?? DEFAULT_START_TYPE))
-  return ((MAIN_CYCLE.indexOf(mainType) - offset + MAIN_CYCLE.length) % MAIN_CYCLE.length) + 1
-}
-
-// Main type of a built plan workout, without its plan: from the main block it
-// uses, else the default cycle (plans that start with strength). Use
-// hasBuiltMainBlock first where a workout without a climbing block (a
-// conditioning plan's) shouldn't get a climbing label.
-export function hasBuiltMainBlock(blocksJson: string | undefined): boolean {
-  return MAIN_CYCLE.some((t) => builtMainBlock(t, blocksJson) !== null)
-}
-
-export function builtMainType(planIndex: number, blocksJson: string | undefined): MainType {
-  for (const t of MAIN_CYCLE) if (builtMainBlock(t, blocksJson)) return t
-  return mainTypeFor(planIndex)
+// Session type of workout `index`: the plan's cycle, repeating (the default
+// cycle when none is given).
+export function mainTypeFor(index: number, cycle?: MainType[] | null): MainType {
+  const c = cycle && cycle.length > 0 ? cycle : MAIN_CYCLE
+  return c[(index - 1) % c.length]
 }
 
 const sameRef = (a: LibraryBlockRef, b: LibraryBlockRef) =>
   a.type === b.type && a.name.trim().toLowerCase() === b.name.trim().toLowerCase()
 
-// The main block a built workout actually uses: its first block matching one
-// of its main type's library blocks (by name + type — "Base 1" is a sequence
+function parseBlocks(blocksJson: string | undefined): any[] {
+  if (!blocksJson) return []
+  try {
+    const parsed = JSON.parse(blocksJson)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+const hasRef = (blocks: any[], refs: LibraryBlockRef[]) => blocks.some((b) =>
+  typeof b?.blockName === "string" && typeof b?.type === "string" && refs.some((r) => sameRef(r, { name: b.blockName, type: b.type })))
+
+// What a built workout's blocks say its session type is. Fixed order
+// sessions all hold Project bouldering, so the other blocks decide first:
+// Max bouldering = Strength, 4x4 or Base 1 = Power endurance, Power or
+// Coordination boulders = Power; Project bouldering alone = Strength. null
+// when it has none of them (a conditioning plan's, or one the coach built
+// by hand).
+const SESSION_MARKERS: { type: MainType; refs: LibraryBlockRef[] }[] = [
+  { type: "strength", refs: [MAX_BOULDERING] },
+  { type: "power_endurance", refs: [FOUR_BY_FOUR, BASE_1] },
+  { type: "power", refs: [POWER_BOULDERS, COORDINATION_BLOCK] },
+  { type: "strength", refs: [PROJECT_BOULDERING] },
+]
+
+export function builtSessionType(blocksJson: string | undefined): MainType | null {
+  const blocks = parseBlocks(blocksJson)
+  return SESSION_MARKERS.find((m) => hasRef(blocks, m.refs))?.type ?? null
+}
+
+// Use hasBuiltMainBlock first where a workout without a climbing block (a
+// conditioning plan's) shouldn't get a climbing label.
+export function hasBuiltMainBlock(blocksJson: string | undefined): boolean {
+  return builtSessionType(blocksJson) !== null
+}
+
+// Session type of a built plan workout, without its plan: from its blocks,
+// else the default cycle.
+export function builtMainType(planIndex: number, blocksJson: string | undefined): MainType {
+  return builtSessionType(blocksJson) ?? mainTypeFor(planIndex)
+}
+
+// The Alternate main block a built workout uses: its first block matching
+// one of the type's library blocks (by name + type — "Base 1" is a sequence
 // AND a free session). null when the coach replaced it with something else.
 export function builtMainBlock(mainType: MainType, blocksJson: string | undefined): LibraryBlockRef | null {
-  if (!blocksJson) return null
-  let blocks: any[] = []
-  try { blocks = JSON.parse(blocksJson) } catch { return null }
-  if (!Array.isArray(blocks)) return null
-  for (const b of blocks) {
+  for (const b of parseBlocks(blocksJson)) {
     if (typeof b?.blockName !== "string" || typeof b?.type !== "string") continue
     const hit = MAIN_BLOCKS[mainType].find((ref) => sameRef(ref, { name: b.blockName, type: b.type }))
     if (hit) return hit
@@ -308,31 +416,49 @@ export function alternateMainBlock(mainType: MainType, current: LibraryBlockRef)
   return blocks[(i + 1) % blocks.length]
 }
 
-// Workout n's main block, from what earlier workouts of its type really used
-// (not its position in the cycle), so a swap — or a block changed by hand in
-// the builder — fixes the rest of the rotation by itself: the block used
-// fewer times so far; on a tie, not the one used last; at the start, the
-// first in MAIN_BLOCKS. Earlier slots not built yet count with the block
-// this same rule gives them.
-function mainBlockFor(index: number, built: BuiltPlanWorkout[], startType?: MainType | null): LibraryBlockRef {
-  const mainType = mainTypeFor(index, startType)
-  const blocks = MAIN_BLOCKS[mainType]
-  // Newest build per slot (a slot can be rebuilt).
+// Newest build per slot (a slot can be rebuilt).
+function newestBySlot(built: BuiltPlanWorkout[]): Map<number, BuiltPlanWorkout> {
   const bySlot = new Map<number, BuiltPlanWorkout>()
   for (const w of built) {
     const prev = bySlot.get(w.planIndex)
     if (!prev || w.createdAt > prev.createdAt) bySlot.set(w.planIndex, w)
   }
+  return bySlot
+}
+
+// The blocks of the workouts built before slot `index`, newest slot first.
+function earlierBlocks(index: number, built: BuiltPlanWorkout[]): (string | undefined)[] {
+  return [...newestBySlot(built).entries()]
+    .filter(([slot]) => slot < index)
+    .sort((a, b) => b[0] - a[0])
+    .map(([, w]) => w.blocks)
+}
+
+// Alternate: workout n's main block, from what earlier workouts of its type
+// really used (not its position in the cycle), so a swap — or a block
+// changed by hand in the builder — fixes the rest of the rotation by
+// itself: the block used fewer times so far; on a tie, not the one used
+// last; at the start, the first in MAIN_BLOCKS. Earlier slots not built yet
+// count with the block this same rule gives them.
+function mainBlockFor(index: number, built: BuiltPlanWorkout[], cycle: MainType[]): LibraryBlockRef {
+  const mainType = mainTypeFor(index, cycle)
+  const blocks = MAIN_BLOCKS[mainType]
+  const bySlot = newestBySlot(built)
   const uses = blocks.map(() => 0)
   let last = -1
   let pick = 0
-  for (let n = firstIndexOf(mainType, startType); n <= index; n += MAIN_CYCLE.length) {
+  for (let n = 1; n <= index; n++) {
+    if (mainTypeFor(n, cycle) !== mainType) continue
     pick = 0
     for (let i = 1; i < blocks.length; i++) {
       if (uses[i] < uses[pick] || (uses[i] === uses[pick] && pick === last)) pick = i
     }
     if (n === index) break
-    const used = builtMainBlock(mainType, bySlot.get(n)?.blocks)
+    const w = bySlot.get(n)
+    // The coach changed this workout's session type: it didn't use a block of this type.
+    const type = builtSessionType(w?.blocks)
+    if (type && type !== mainType) continue
+    const used = builtMainBlock(mainType, w?.blocks)
     const u = used ? blocks.findIndex((b) => sameRef(b, used)) : pick
     uses[u]++
     last = u
@@ -340,33 +466,148 @@ function mainBlockFor(index: number, built: BuiltPlanWorkout[], startType?: Main
   return blocks[pick]
 }
 
-// The warm-up of workout `index`. Constraints and 1 on 1 off alternate
-// (odd, even). Fear management plans swap the constraints for the route
-// exploration (coach 2026-11-05), once a week and never on a Monday — the
-// day the new routes are set: the next workout gets it when allowed today,
-// otherwise 1 on 1 off. Slots further ahead keep the plain alternation.
-function warmupFor(plan: PlanShape, index: number, built: BuiltPlanWorkout[], today: string): WarmupKind {
-  const alternate: WarmupKind = index % 2 === 1 ? "constraints" : "one_on_one_off"
-  if (plan.focus !== "fear_management") return alternate
-  if (index > nextPlanIndex(built)) return alternate === "constraints" ? "exploration" : alternate
+// Alternate: the coach changing one workout's session type by hand, for
+// that workout only (coach 2026-12-06): the main block of the new type is
+// the one the plan's built workouts of that type used least (on a tie, not
+// the one used last; at the start, the first in MAIN_BLOCKS).
+export function mainBlockForType(mainType: MainType, built: BuiltPlanWorkout[]): LibraryBlockRef {
+  const blocks = MAIN_BLOCKS[mainType]
+  const uses = blocks.map(() => 0)
+  let last = -1
+  let lastSlot = 0
+  for (const [slot, w] of newestBySlot(built)) {
+    if (builtSessionType(w.blocks) !== mainType) continue
+    const used = builtMainBlock(mainType, w.blocks)
+    if (!used) continue
+    const u = blocks.findIndex((b) => sameRef(b, used))
+    uses[u]++
+    if (slot > lastSlot) { lastSlot = slot; last = u }
+  }
+  let pick = 0
+  for (let i = 1; i < blocks.length; i++) {
+    if (uses[i] < uses[pick] || (uses[i] === uses[pick] && pick === last)) pick = i
+  }
+  return blocks[pick]
+}
+
+// The coach changing one workout's session type (coach 2026-12-06): its
+// blocks, S&C focus and (when it follows the session) constraint list
+// follow the new type, as they do in the rotation. Back to the rotation's
+// own type, its own spec.
+export function specWithType(
+  rotation: WorkoutSpec,
+  mainType: MainType,
+  plan: Pick<PlanShape, "scFocuses" | "traits" | "focus" | "startType">,
+  built: BuiltPlanWorkout[],
+): Pick<WorkoutSpec, "mainType" | "mainBlock" | "scFocus" | "constraints"> {
+  if (mainType === rotation.mainType) {
+    return { mainType, mainBlock: rotation.mainBlock, scFocus: rotation.scFocus, constraints: rotation.constraints }
+  }
+  // Conditioning plans have no climbing block.
+  const mainBlock = !rotation.mainBlock ? null
+    : rotation.mainBlocks === "fixed" ? FIXED_MAIN_BLOCK[mainType] : mainBlockForType(mainType, built)
+  return {
+    mainType,
+    mainBlock,
+    scFocus: rotation.scFocus ? effectiveFocus(SC_FOCUS_FOR[mainType], plan.scFocuses) : null,
+    constraints: rotation.constraints ? constraintPillarFor(planTraits(plan), mainType) : null,
+  }
+}
+
+// The warm-up kind a built workout ran: route exploration, the Technique
+// drill, constraints or 1 on 1 off. null when none of them.
+export function builtWarmupKind(blocksJson: string | undefined): WarmupKind | null {
+  const blocks = parseBlocks(blocksJson)
+  if (blocks.some((b) => b?.type === "route_exploration")) return "exploration"
+  if (builtDrill(blocksJson)) return "drill"
+  if (blocks.some((b) => b?.type === "constraint_warmup")) return "constraints"
+  if (blocks.some((b) => b?.type === "intervals" && (b.kind === "warmup" || hasRef([b], [WARMUP_INTERVALS_BLOCK])))) return "one_on_one_off"
+  return null
+}
+
+// Is workout `index` the week's route exploration day? Once a week and
+// never on a Monday — the day the new routes are set (coach 2026-11-05):
+// the next workout built gets it when allowed today. Slots further ahead
+// (a preview only) take it every other workout.
+function isExplorationDay(index: number, built: BuiltPlanWorkout[], today: string): boolean {
+  if (index > nextPlanIndex(built)) return index % 2 === 1
   const others = built
     .filter((w) => w.planIndex !== index) // a slot being rebuilt doesn't count against itself
     .map((w) => ({ day: localDateStr(new Date(w.createdAt)), hasExploration: hasExplorationBlock(w.blocks) }))
-  return explorationAllowed(today, others) ? "exploration" : "one_on_one_off"
+  return explorationAllowed(today, others)
+}
+
+// Technique off: 3 constraints and 1 on 1 off take turns (as before) — the
+// other one than the newest earlier workout that had either, so the
+// exploration days in between don't break the turns. With none of them
+// built yet: odd workouts constraints, even ones 1 on 1 off.
+function constraintsTurn(index: number, built: BuiltPlanWorkout[]): WarmupKind {
+  for (const blocks of earlierBlocks(index, built)) {
+    const kind = builtWarmupKind(blocks)
+    if (kind === "constraints") return "one_on_one_off"
+    if (kind === "one_on_one_off") return "constraints"
+  }
+  return index % 2 === 1 ? "constraints" : "one_on_one_off"
+}
+
+// The warm-up of workout `index` (plan doc 2026-12-10): the week's route
+// exploration day, else the plan's Technique drill, else constraints and
+// 1 on 1 off taking turns.
+function warmupFor(traits: PlanTraits, index: number, built: BuiltPlanWorkout[], today: string): WarmupKind {
+  if (traits.exploration && isExplorationDay(index, built, today)) return "exploration"
+  if (traits.technique) return "drill"
+  return constraintsTurn(index, built)
+}
+
+// The warm-ups the coach's ⇄ cycles through on a workout of this plan
+// (for that workout only): the drill while Technique is on, else
+// constraints and 1 on 1 off; plus route exploration when it's on.
+export function warmupKindsFor(plan: Pick<PlanShape, "kind" | "traits" | "focus" | "startType">): WarmupKind[] {
+  if (isConditioningOnly(plan)) return []
+  const traits = planTraits(plan)
+  const kinds: WarmupKind[] = traits.technique ? ["drill"] : ["constraints", "one_on_one_off"]
+  if (traits.exploration) kinds.push("exploration")
+  return kinds
+}
+
+// The coach swapping one workout's warm-up: the drill and Fall practice
+// follow (no Fall practice on an exploration day; Fixed order sessions
+// give a Project bouldering to the exploration, see sessionSteps).
+export function specWithWarmup(
+  rotation: WorkoutSpec,
+  warmup: WarmupKind,
+  plan: Pick<PlanShape, "traits" | "focus" | "startType">,
+  built: BuiltPlanWorkout[],
+): Pick<WorkoutSpec, "warmup" | "drill" | "fallPractice"> {
+  const traits = planTraits(plan)
+  return {
+    warmup,
+    drill: warmup === "drill" && traits.technique ? rotation.drill ?? drillKeyFor(traits.technique, earlierBlocks(rotation.index, built)) : null,
+    fallPractice: traits.mental && warmup !== "exploration" && warmup !== "none",
+  }
 }
 
 export function workoutSpec(plan: PlanShape, index: number, built: BuiltPlanWorkout[], today: string): WorkoutSpec {
-  const mainType = mainTypeFor(index, plan.startType)
+  const traits = planTraits(plan)
+  const mainType = mainTypeFor(index, traits.cycle)
+  const base = {
+    index,
+    mainType,
+    mainBlocks: traits.mainBlocks,
+    scPosition: traits.scPosition,
+    exerciseSlot: ((index - 1) % WORKOUTS_PER_WEEK) as 0 | 1,
+  }
   // No climbing: S&C only, on the same focus cycle (no Density test either,
   // it's a climbing test).
   if (isConditioningOnly(plan)) {
     return {
-      index,
-      mainType,
+      ...base,
       mainBlock: null,
       warmup: "none",
+      constraints: null,
+      drill: null,
+      fallPractice: false,
       scFocus: effectiveFocus(SC_FOCUS_FOR[mainType], plan.scFocuses),
-      exerciseSlot: ((index - 1) % WORKOUTS_PER_WEEK) as 0 | 1,
       withTest: false,
     }
   }
@@ -378,13 +619,15 @@ export function workoutSpec(plan: PlanShape, index: number, built: BuiltPlanWork
   const finalWeekTaken = built.some((w) => weekOf(localDateStr(new Date(w.createdAt))) >= final)
   const withTest = index === 1 || (weekOf(today) >= final && !finalWeekTaken)
 
+  const warmup = warmupFor(traits, index, built, today)
   return {
-    index,
-    mainType,
-    mainBlock: mainBlockFor(index, built, plan.startType),
-    warmup: warmupFor(plan, index, built, today),
+    ...base,
+    mainBlock: traits.mainBlocks === "fixed" ? FIXED_MAIN_BLOCK[mainType] : mainBlockFor(index, built, traits.cycle),
+    warmup,
+    constraints: constraintPillarFor(traits, mainType),
+    drill: warmup === "drill" && traits.technique ? drillKeyFor(traits.technique, earlierBlocks(index, built)) : null,
+    fallPractice: traits.mental && warmup !== "exploration",
     scFocus: plan.hasSc ? effectiveFocus(SC_FOCUS_FOR[mainType], plan.scFocuses) : null,
-    exerciseSlot: ((index - 1) % WORKOUTS_PER_WEEK) as 0 | 1,
     withTest,
   }
 }

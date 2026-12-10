@@ -3,7 +3,7 @@ import { BlockIntro } from "@/components/BlockIntro"
 import { minutesLabel } from "@/utils/blockIntro"
 import CustomButton from "@/components/customButton"
 import { BlockNotes } from "@/components/BlockNotes"
-import { ExplorationFocusSlides, useExplorationFocusFirstTime } from "@/components/ExplorationFocusSlides"
+import { ExplorationFocusSlides } from "@/components/ExplorationFocusSlides"
 import { ConsumeAuth } from "@/components/auth-context"
 import type { Attempt } from "@/hooks/WorkoutHook"
 import { getSessions, getUsers } from "@/services/BoulderGraphService"
@@ -21,7 +21,6 @@ import { Palette, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { clockText } from "@/utils/timerDial"
 import { useBlockSecondsLeft, useBlockTimer } from "@/utils/blockTimer"
 import * as Haptics from "expo-haptics"
-import { usePopupTurn } from "@/utils/popupTurn"
 import React, { useEffect, useRef, useState } from "react"
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
 
@@ -122,20 +121,17 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // The "why" slides: by themselves the first time (waiting their turn if
-  // another pop-up is up), and again from "Why breathe?".
-  const firstTime = useExplorationFocusFirstTime()
-  const [slidesSeen, setSlidesSeen] = useState(false)
+  // The "why" slides, from "Why start with breathing?". The first time,
+  // they show in the workout preview before the workout starts
+  // (components/FeatureIntros.tsx EXPLORATION_INTRO), never as a pop-up here.
   const [slidesOpen, setSlidesOpen] = useState(false)
   const [slidesStart, setSlidesStart] = useState(0)
-  const autoSlides = usePopupTurn(firstTime && !slidesSeen && phase === "intro")
-  const closeSlides = () => { setSlidesSeen(true); setSlidesOpen(false) }
   const slides = (
     <ExplorationFocusSlides
-      visible={autoSlides || slidesOpen}
+      visible={slidesOpen}
       minutes={{ warmup: warmupMin, breathing: breathingMin, flash: flashMin, project: projectMin }}
-      startAt={autoSlides ? 0 : slidesStart}
-      onClose={closeSlides}
+      startAt={slidesStart}
+      onClose={() => setSlidesOpen(false)}
     />
   )
 

@@ -47,6 +47,8 @@ interface BlockRendererProps {
   currentBlockIndex: number
   goToNextBlock: () => void
   goToPreviousBlock: () => void   // always provided by parent; BlockRenderer gates it below
+  // Leaves the block out (marked skipped): a skippable block's "Not today".
+  skipBlock?: () => void
   blockStartTime?: number | null
 }
 
@@ -67,6 +69,7 @@ export function BlockRenderer({
   undoLastAttempt,
   removeAttempt,
   updateLastAttempt,
+  skipBlock,
 }: BlockRendererProps) {
   if (!block) return null
 
@@ -177,6 +180,7 @@ export function BlockRenderer({
           logAttempt={logAttempt}
           goToNextBlock={goToNextBlock}
           goToPreviousBlock={onPrevBlock}
+          skipBlock={skipBlock}
         />
       )
 

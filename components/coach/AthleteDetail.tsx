@@ -29,7 +29,7 @@ import {
   SessionRow,
   TrainingPlanRow,
 } from "@/services/BoulderGraphService"
-import { addDays, localDateStr, PLAN_FOCUS_LABEL, PLAN_WEEKS, planWeek } from "@/utils/planRotation"
+import { addDays, localDateStr, PLAN_WEEKS, planWeek } from "@/utils/planRotation"
 import { pauseOn } from "@/utils/planPauses"
 import { Ionicons } from "@expo/vector-icons"
 import { useRouter } from "expo-router"
@@ -203,7 +203,7 @@ export function AthleteDetail({
           <AthleteWorkoutBuilder
             athlete={athlete}
             roster={roster}
-            focusLabel={plan?.focus ? PLAN_FOCUS_LABEL[plan.focus] : null}
+            focusLabel={null}
             onClose={() => setBuilding(false)}
             onSaved={() => setTemplatesKey((k) => k + 1)}
           />
@@ -423,7 +423,8 @@ const stylesSheet = paperSheet((C, P) => StyleSheet.create({
   },
   pChipText: { fontFamily: font.mono, fontSize: 11, letterSpacing: 0.5, color: P?.ink },
   pActions: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10, marginTop: 16 },
-  pTabsWrap: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10 },
+  // Opaque: sticky over the page, the cards' text showed through it (2026-12-06).
+  pTabsWrap: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10, backgroundColor: P?.paper ?? C.bg },
   pTabs: {
     flexDirection: "row", alignSelf: "flex-start", gap: 2, padding: 5, borderRadius: 999,
     backgroundColor: P?.mode === "dark" ? "rgba(20,17,26,0.92)" : "rgba(251,249,245,0.94)",

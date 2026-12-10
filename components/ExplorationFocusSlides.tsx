@@ -10,26 +10,16 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context"
 // Route exploration's "why" (coach 2026-11-12): full-screen Paper Mint
 // slides, same look as the S&C basics (components/ConditioningBasics.tsx).
 // Exploration needs focus; the 2 min of breathing help the athlete
-// concentrate on each move and not on the thoughts while they climb. Shown
-// by itself the first time an athlete opens a route exploration with the
-// warm-up and breathing; the block's "Why breathe?" link opens it again.
+// concentrate on each move and not on the thoughts while they climb. The
+// block's "Why start with breathing?" link opens it; the first time, the
+// same slides show in the workout preview (FeatureIntros EXPLORATION_INTRO,
+// same seen-flag).
 
 type IconName = React.ComponentProps<typeof Ionicons>["name"]
 
 const SEEN_KEY = "feature-intro-seen:exploration-focus"
 
 export interface ExplorationMinutes { warmup: number; breathing: number; flash: number; project: number }
-
-// Whether this athlete hasn't seen the slides yet on this phone.
-export function useExplorationFocusFirstTime(): boolean {
-  const [first, setFirst] = useState(false)
-  useEffect(() => {
-    let cancelled = false
-    AsyncStorage.getItem(SEEN_KEY).then((v) => { if (!cancelled && v !== "1") setFirst(true) }).catch(() => {})
-    return () => { cancelled = true }
-  }, [])
-  return first
-}
 
 export function ExplorationFocusSlides({ visible, minutes, onClose, startAt = 0 }: { visible: boolean; minutes: ExplorationMinutes; onClose: () => void; startAt?: number }) {
   const t = usePaper()
