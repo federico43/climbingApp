@@ -18,13 +18,15 @@ type PosterProps = {
   wordPerLine?: boolean
   style?: StyleProp<ViewStyle>
   numberOfLines?: number
+  /** With numberOfLines: shrink a little instead of cutting with "…" if it still doesn't fit. */
+  shrink?: boolean
 }
 
 /**
  * The screen's one poster headline: huge, condensed, uppercase, with the
  * chromatic offset (mint copy left-down, blue copy right-up, ink on top).
  */
-export function PosterHeadline({ children, size, wordPerLine = true, style, numberOfLines }: PosterProps) {
+export function PosterHeadline({ children, size, wordPerLine = true, style, numberOfLines, shrink }: PosterProps) {
   const t = usePaper()
   const { width } = useWindowDimensions()
   const text = (wordPerLine ? children.trim().split(/\s+/).join("\n") : children).toUpperCase()
@@ -37,12 +39,14 @@ export function PosterHeadline({ children, size, wordPerLine = true, style, numb
     // Android adds font padding above caps; trim it so lines stack tight.
     includeFontPadding: false,
   }
+  // The three copies get the same box and rules, so they shrink alike.
+  const lines = { numberOfLines, adjustsFontSizeToFit: shrink && !!numberOfLines, minimumFontScale: shrink ? 0.75 : undefined }
   return (
     <View style={style} accessible accessibilityRole="header" accessibilityLabel={children}>
-      <Text style={[base, styles.copy, { color: t.chromaA, transform: [{ translateX: -3 }, { translateY: 1 }] }]} numberOfLines={numberOfLines} importantForAccessibility="no">
+      <Text style={[base, styles.copy, { color: t.chromaA, transform: [{ translateX: -3 }, { translateY: 1 }] }]} {...lines} importantForAccessibility="no">
         {text}
       </Text>
-      <Text style={[base, styles.copy, { color: t.chromaB, transform: [{ translateX: 3 }, { translateY: -1 }] }]} numberOfLines={numberOfLines} importantForAccessibility="no">
+      <Text style={[base, styles.copy, { color: t.chromaB, transform: [{ translateX: 3 }, { translateY: -1 }] }]} {...lines} importantForAccessibility="no">
         {text}
       </Text>
       <Text
@@ -51,7 +55,7 @@ export function PosterHeadline({ children, size, wordPerLine = true, style, numb
           { color: t.ink },
           t.glow ? { textShadowColor: "rgba(138,214,162,0.35)", textShadowRadius: 28, textShadowOffset: { width: 0, height: 0 } } : null,
         ]}
-        numberOfLines={numberOfLines}
+        {...lines}
       >
         {text}
       </Text>
