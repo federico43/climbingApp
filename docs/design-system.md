@@ -64,10 +64,10 @@ The look: a poster on paper, inspired by grainy, gradient-heavy illustration. Hu
 
 ## 4. Texture & gradient
 
-- **Grain:** greyscale fractal-noise tile (~220px). Light: multiply @ 4.5%. Dark: overlay @ 3% (halved 2026-11-11, halved again 2026-12-05). On Home it sits behind the cards. On top of everything, never intercepts touches.
+- **Grain:** greyscale fractal-noise tile (~220px). Light: multiply @ 4.5%. Dark: overlay @ 3% (halved 2026-11-11, halved again 2026-12-05). On top of everything, never intercepts touches.
 - **Melt:** two tall rounded pills (≈120×300, radius 60) in mint and blue, rotated ±8–12°, starting just under the headline, flowing into a wide pool (mint left, blue right, violet bottom). Blur 26–30px. Dark mode: opacity .85 so it glows.
 - Lower content sits on plain paper; don't repeat the melt further down.
-- **Home exception (2026-12-05):** the two Home slides use a full-height melt (`PaperScreen fullMelt`): mint on the left, blue and violet on the right, running to the bottom of the screen and fixed behind the scrolling content. Light paper is a neutral off-white (`#F2F1F0`), no longer khaki.
+- **Home (2026-12-10, Federico):** plain paper, no melt or gradient behind it (the full-height melt of 2026-12-05 is gone). Light paper is a neutral off-white (`#F2F1F0`), no longer khaki. The weekday at the top is plain ink; the green/blue colour edge belongs to the workout's name (see Home workout below).
 
 ---
 
@@ -117,7 +117,9 @@ The look: a poster on paper, inspired by grainy, gradient-heavy illustration. Hu
 - Progress line: 6px track, mintDeep fill (dark: mint + glow).
 - "Week 1 of 6" pill: ink background + mint text (dark: `#1D3527` + mint).
 
-**Tab bar:** 88 tall, frosted, hairline top. Tabs: Home, Plan, Classes, Design. Active tab has an ink label and its icon sits on a mint rounded square (icon `#121014` in both modes).
+**No tab bar (2026-12-10, Federico):** the bottom tab bar is gone for everyone. Home is Plan (with a plan) or Home (without one). The initial at the top right of home opens Settings, whose first rows are Classes (the coach's class calendar; an athlete's week of classes), Design (coaches) and New sequence (the home's old "+ Sequence"). Classes and Design have a Back button at the top left (`hooks/useGoBack.ts`: back to where they were opened from, home if nothing). Only the minimised workout bar stays at the bottom, above the safe area.
+
+**Home workout (2026-12-10, Federico, from the Athlete Plan screen canvas):** straight on the paper, no card box. Mono "Workout 2 of 12" with the minutes on the right, then the workout's name as the poster with the colour edge, as big as fits in two lines (40–82pt, `utils/posterFit.ts`, never "…"). Under it the workout as one column split by time: a 14pt bar per part with 6pt gaps, as tall as its minutes (3pt a minute, the column capped at 340, never under 44), the part's name at the foot of its bar (first part Archivo 800 21pt ink, the rest 17pt `#5E5866`) and its detail right-aligned on the right edge in 10pt mono (first part: its description; the rest: minutes). Bar colours are the block type's colour (`utils/adaptations.ts`) toned to a tinted grey: the first part dark (HSL S .22 L .38), the rest light (S .18 L .72); on dark paper it flips (`utils/timeColumn.ts`). Then the Also today S&C row, the New-feature row and the Start bar ("N blocks · M min"). Homework sits under the workout.
 
 **Scroll rail (scroll hint on long screens):** fixed to the right edge, inside the 16px gutter, from just below the headline to just above the tab bar.
 - Parts, top to bottom: the vertical mono label "SCROLL" (9px, tracked .32em), a 1.5px track (ink @28%, dark white @25%), and a small down chevron.
@@ -134,7 +136,7 @@ The look: a poster on paper, inspired by grainy, gradient-heavy illustration. Hu
 ## 6. Layout
 
 - Base frame 390×844 pt, side gutters 16–22, status bar 54. Screens scroll vertically.
-- Content above a fixed tab bar / add bar gets 110–130px bottom padding.
+- Content above a fixed add bar or footer gets 110–130px bottom padding.
 - Screen order: status → top bar (greeting or nav + icon buttons) → mono eyebrow + poster headline → specs row → floating cards → section headers + more cards.
 - Leave 40–64px between the headline and the first card so the melt shows through.
 
@@ -221,7 +223,7 @@ Since 2026-11-13 the whole app runs inside one `<PaperScope>` (app/_layout.tsx),
 - Home (athletes without a plan) is a `PaperScreen` like Plan: greeting row, "Your next workout" + the workout's name as poster, cards, pinned Primary CTA.
 - Coach tab: outlined icon tools, "Your athletes · N" + COACH poster. The athlete detail, its timeline and the block review follow the theme (no more forced dark).
 - Always dark (`PaperDark`): the class calendar (calTheme) and the media screens: video player, coach feedback recorder, feedback viewer, spray wall photo editor.
-- Tab bar and the minimised workout bar follow the theme on every screen except the class calendar.
+- The minimised workout bar follows the theme on every screen except the class calendar (no tab bar since 2026-12-10).
 - **No red or yellow anywhere** (2026-11-22, Federico): inside the scope the old `C.red` reads as ink and `C.yellow` as the muted label colour (big yellow numbers as ink). Old red/yellow fills (time's up, fell, stop) become the neutral alert chip `C.alertFill` (#CFC7DA, ink outline, dark text). Homework counts are pink: filled = overdue, outline = pending. Only exceptions: the spray wall's own hold colours (start / finish) and route colour chips (the gym's boulder colours on a running screen's notes, e.g. Blue · Green · Yellow · Red).
 - The melt sits behind the headline only; on list screens it is clipped to the header so lists sit on plain paper.
 

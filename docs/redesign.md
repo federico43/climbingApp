@@ -11,22 +11,24 @@ built, phase by phase.
 The athlete opens the app to **today's workout**. Everything else is one tap
 away but out of the way.
 
-- **No training plan** → bottom bar **Home · Plan** (coaches also
-  **Design**). Home = the most recently built workout, full screen.
-- **Active training plan** → the **Plan page is the app's home**: no Home
-  tab, and athletes get **no tab bar** at all (coaches: Plan · Design).
-- **Settings** is not a tab: gear icon top-right, the hub for everything
-  else (incl. the version / update status).
+- **No training plan** → Home = the most recently built workout, full
+  screen, then this week's classes and cardio.
+- **Active training plan** → the **Plan page is the app's home**.
+- **No tab bar for anyone** (Federico 2026-12-10). **Settings** opens from
+  the initial / gear top-right and is the hub for everything else (incl.
+  the version / update status). Its first rows: **Classes** (coaches: the
+  class calendar; athletes: their week of classes), **Design** (coaches)
+  and **New sequence** (the old "＋ Sequence" button of the home header).
+  Classes and Design have a Back button.
 - Removed from Home: calendar + consistency stats (→ Settings › Past
   workouts), the ✓ "record workout" button, the workout / library lists.
-- Kept: **create sequence** ("＋ Sequence" in the header).
 
 ## 2. Before vs. after
 
 | Before | After |
 | --- | --- |
-| Tabs: Home · Library · Design (coach) · Settings | No plan: Home · Plan (+ Design for coaches). With a plan: no tab bar for athletes; Plan · Design for coaches |
-| Home header: "Hi, name" + version/update status | "Hi, name" · ＋ Sequence · ⚙︎ |
+| Tabs: Home · Library · Design (coach) · Settings | No tab bar (2026-12-10): Home or Plan is home; Classes, Design and New sequence are Settings' first rows |
+| Home header: "Hi, name" + version/update status | "Hi, name" · ⚙︎ |
 | Home: My workouts, My sequences, From the library, calendar, stats, ✓ FAB | One workout, full screen + Start |
 | Settings tab: account, check-in, welcome page, sign out | Settings screen (pushed): §5 |
 | Library tab (videos) | Settings › Videos |
@@ -40,14 +42,17 @@ Settings › About.
 
 `app/(tabs)/(buttonTabs)/index.tsx`. With a plan it redirects to Plan.
 
-- Header: "Hi, name" · **＋ Sequence** (`NewSequenceButton`) · ⚙︎.
+- Header: "Hi, name" · ⚙︎ (New sequence is in Settings since 2026-12-10).
 - **`LatestWorkoutCard`** filling the screen: the most recently built coach
   workout (newest `$createdAt`, `source !== "library"`, not a split-off
   S&C). Kicker "Today's workout" (plan workout) or "Latest workout"; plan
   chip "Workout 5 of 12 · Power endurance"; name; block list (icon, type,
   name, short detail); split-off S&C (`planPart: "sc"`, same plan slot) as
   "Also today" with its own Start.
-- **Start workout** pinned above the tab bar; the list scrolls under it.
+- **Start workout** pinned at the bottom; the list scrolls under it.
+- Under the workout: the **This week** classes card and **cardio** (they
+  were the Plan tab's for athletes without a plan; no tab bar since
+  2026-12-10).
 - Empty: "No workout yet" + link to the workout library.
 - **`LaunchExtras`**: hero intro (once per launch), daily check-in (once
   per day, after the intro), failing overdue projects (on focus).
@@ -146,7 +151,7 @@ and Spray wall (coach tool, in Design).
 
 | File | Role |
 | --- | --- |
-| `app/(tabs)/(buttonTabs)/_layout.tsx` | Tabs; hides Home / the tab bar with a plan |
+| `app/(tabs)/(buttonTabs)/_layout.tsx` | Tabs without a tab bar (only the minimised workout bar); hides Home with a plan |
 | `app/(tabs)/(buttonTabs)/index.tsx` | Home (no plan) |
 | `app/(tabs)/(buttonTabs)/plan.tsx` | Plan page |
 | `app/(tabs)/(buttonTabs)/settings.tsx` | Settings hub |
@@ -154,7 +159,7 @@ and Spray wall (coach tool, in Design).
 | `contexts/ActivePlanContext.tsx` | Active plan for the layout |
 | `components/LatestWorkoutCard.tsx` | Latest built workout card (Home + Plan) |
 | `components/LaunchExtras.tsx` | Hero intro, daily check-in, project auto-fail |
-| `components/NewSequenceButton.tsx` | ＋ Sequence |
+| `components/NewSequenceSheet.tsx` | Settings › New sequence |
 | `components/SettingsButton.tsx`, `SubScreenHeader.tsx` | Gear; back + title for Settings screens |
 | `utils/planProgress.ts` | Done workouts, days, pace (pure) |
 | `utils/workoutSummary.ts` | Phases + duration (pure) |
