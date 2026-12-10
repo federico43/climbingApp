@@ -54,7 +54,7 @@ function paletteFor(t: PaperTheme): Palette {
     bg: t.paper,
     // Solid (not frosted): these also back modal sheets over a dim backdrop.
     surface: light ? "#F6F2EB" : "#18151E",
-    surfaceHigh: light ? "rgba(18,16,20,0.07)" : "rgba(255,255,255,0.07)",
+    surfaceHigh: light ? "rgba(29,20,48,0.07)" : "rgba(255,255,255,0.07)",
     border: t.hairline,
     textPrimary: t.ink,
     textSecondary: t.textMuted,
@@ -180,8 +180,8 @@ function tint(c: string, light: boolean): string {
   const out = (v: string, alpha: number) => `rgba(${v},${Math.min(1, Math.round(alpha * 100) / 100)})`
   if (rgb === OLD_GREEN || rgb === "98,201,154") return out("138,214,162", a * k)
   // Old yellow / red tints → a neutral ink (light) or paper (dark) wash.
-  if (rgb === OLD_YELLOW || rgb === OLD_RED) return out(light ? "18,16,20" : "241,236,228", a * (light ? 0.6 : 1))
-  if (light && rgb === "255,255,255" && a < 0.6) return out("18,16,20", a * 0.6)
+  if (rgb === OLD_YELLOW || rgb === OLD_RED) return out(light ? "29,20,48" : "241,236,228", a * (light ? 0.6 : 1))
+  if (light && rgb === "255,255,255" && a < 0.6) return out("29,20,48", a * 0.6)
   return c
 }
 

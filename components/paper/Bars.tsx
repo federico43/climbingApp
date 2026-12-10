@@ -94,7 +94,7 @@ export function PaperTabBar({ state, descriptors, navigation }: BottomTabBarProp
         if (itemStyle?.display === "none") return null
         const focused = state.index === i
         const label = typeof options.title === "string" ? options.title : route.name
-        const icon = options.tabBarIcon?.({ focused, color: focused ? "#121014" : t.label, size: 20 })
+        const icon = options.tabBarIcon?.({ focused, color: focused ? "#1D1430" : t.label, size: 20 })
         const onPress = () => {
           const e = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true })
           if (!focused && !e.defaultPrevented) navigation.navigate(route.name, route.params)
