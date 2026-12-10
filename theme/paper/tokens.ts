@@ -1,5 +1,5 @@
 // Paper Send · Mint — design tokens (docs/design-system.md §2, §3, §9).
-// Mint is the only action colour; pink is homework only.
+// Ink is a purplish black; mint means progress and play; pink is homework only.
 
 export type PaperMode = "light" | "dark"
 
@@ -7,34 +7,43 @@ const light = {
   mode: "light" as PaperMode,
   paper: "#F2F1F0",
   paperGlow: null as string | null, // dark mode only: radial glow at the top
-  ink: "#121014",
+  ink: "#1D1430", // purplish black (canvas "Athlete Plan Screen", 2026-12-10)
   mint: "#8AD6A2",
   mintDeep: "#2F9E63",
   mintText: "#2A7A4E", // mintDeep when used as text on paper
-  onMint: "#121014",
+  onMint: "#1D1430",
   pink: "#C93D72",
   blockBlue: "#4B6BFF",
   textMuted: "#3D3644",
   label: "#4A3F55",
-  hairline: "rgba(18,16,20,0.12)",
+  hairline: "rgba(29,20,48,0.12)",
   card: "rgba(250,250,252,0.84)",
   cardBorder: "rgba(255,255,255,0.75)",
-  iconCircle: "#121014",
+  iconCircle: "#1D1430",
   tabBar: "rgba(242,241,240,0.94)",
   grainOpacity: 0.045,
   meltOpacity: 1,
   // Component-level derived colours
-  ghostBorder: "rgba(18,16,20,0.35)",
-  inputFill: "rgba(18,16,20,0.06)",
-  inputBorder: "rgba(18,16,20,0.18)",
-  navRule: "#121014",
-  ringIdle: "rgba(18,16,20,0.30)",
-  weekPill: "#121014",
+  ghostBorder: "rgba(29,20,48,0.35)",
+  inputFill: "rgba(29,20,48,0.06)",
+  inputBorder: "rgba(29,20,48,0.18)",
+  navRule: "#1D1430",
+  ringIdle: "rgba(29,20,48,0.30)",
+  weekPill: "#1D1430",
   addBarFill: "rgba(138,214,162,0.16)",
   addBarBorder: "#2A7A4E",
   chromaA: "rgba(47,158,99,0.90)", // left copy of the poster headline
   chromaB: "rgba(43,60,255,0.85)", // right copy
   glow: null as string | null, // hard offset shadows in light, glows in dark
+  // Home (docs/design-system.md §2, 2026-12-10)
+  violet: "#3A1572",     // now / next: the next day on the rail, "In 2 days"
+  muted: "#5E5866",      // later parts, mono lines
+  rail: "rgba(29,20,48,0.14)",
+  railDot: "rgba(29,20,48,0.25)", // a day with nothing planned
+  outline: "rgba(29,20,48,0.25)", // secondary outlined buttons
+  dim: "rgba(29,20,48,0.4)",      // behind a sheet
+  heroInk: "#1C1430",    // the level-1 name's letters
+  meltRim: "#9CD9B2",    // the melt's rim and the name's outline
 }
 
 export type PaperTheme = typeof light
@@ -47,7 +56,7 @@ const dark: PaperTheme = {
   mint: "#8AD6A2",
   mintDeep: "#8AD6A2",
   mintText: "#8AD6A2",
-  onMint: "#121014",
+  onMint: "#1D1430",
   pink: "#FF7AA8",
   blockBlue: "#4B6BFF",
   textMuted: "#CFC7DA",
@@ -70,6 +79,14 @@ const dark: PaperTheme = {
   chromaA: "rgba(138,214,162,0.85)",
   chromaB: "rgba(80,96,255,0.90)",
   glow: "#8AD6A2",
+  violet: "#C3A8FF",
+  muted: "#B9B0C6",
+  rail: "rgba(255,255,255,0.14)",
+  railDot: "rgba(255,255,255,0.28)",
+  outline: "rgba(255,255,255,0.28)",
+  dim: "rgba(0,0,0,0.55)",
+  heroInk: "#F1ECE4",
+  meltRim: "#9CD9B2",
 }
 
 export const paperThemes = { light, dark }
@@ -90,6 +107,9 @@ export const font = {
   bold: "Archivo-ExtraBold",
   mono: "JetBrainsMono-SemiBold",
   monoItalic: "JetBrainsMono-SemiBoldItalic",
+  // Home (2026-12-10 type scale, docs/design-system.md §3): normal width.
+  black: "Archivo-Black", // level 1: the name on screen, big numbers
+  light: "Archivo-Light", // level 2: thin spaced caps (when / where)
 }
 
 export const fontFiles = {
@@ -100,6 +120,8 @@ export const fontFiles = {
   [font.bold]: require("@/assets/fonts/Archivo-ExtraBold.ttf"),
   [font.mono]: require("@/assets/fonts/JetBrainsMono-SemiBold.ttf"),
   [font.monoItalic]: require("@/assets/fonts/JetBrainsMono-SemiBoldItalic.ttf"),
+  [font.black]: require("@/assets/fonts/Archivo-Black.ttf"),
+  [font.light]: require("@/assets/fonts/Archivo-Light.ttf"),
 }
 
 // Shared text styles (sizes in pt). Letter-spacing in RN is absolute, so the

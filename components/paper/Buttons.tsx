@@ -46,7 +46,7 @@ export function PrimaryCTA({ label, icon = "play", style, disabled, ...rest }: B
             ]}
           >
             {icon && (
-              <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: "#121014", alignItems: "center", justifyContent: "center" }}>
+              <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: "#1D1430", alignItems: "center", justifyContent: "center" }}>
                 <Ionicons name={icon} size={15} color={t.mint} style={icon === "play" ? { marginLeft: 2 } : undefined} />
               </View>
             )}
