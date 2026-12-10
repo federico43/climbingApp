@@ -45,6 +45,9 @@ export interface PlanWorkout {
   plannedDate?: string | null
   plannedClassStart?: number | null
   place?: string | null
+  // The class row it's for (coach's "Add to a class"). When set, it's matched
+  // by this, so it follows the class however it moves; else by date + start.
+  classId?: string | null
   scheduledFor?: string | null
   homeworkStatus?: string | null
 }
@@ -57,7 +60,7 @@ export interface AthleteClass {
   pending: boolean    // a move or an extra class the coach hasn't answered yet
   // The class it replaces when the athlete moved it (its date and start), so
   // a workout planned for the old time follows it.
-  from?: { date: string; start: number }
+  from?: { id?: string; date: string; start: number }
 }
 
 export interface DayItem<W extends PlanWorkout = PlanWorkout> {
@@ -142,7 +145,7 @@ export function classesOfWeek(week: WeekInput): AthleteClass[] {
         date: addDays(week.weekStart, e.cls.day),
         start: e.cls.start,
         pending: e.state === "pending",
-        ...(old && old.id !== e.cls.id ? { from: { date: addDays(week.weekStart, old.day), start: old.start } } : {}),
+        ...(old && old.id !== e.cls.id ? { from: { id: old.id, date: addDays(week.weekStart, old.day), start: old.start } } : {}),
       }
     })
 }
@@ -198,10 +201,12 @@ export function dayItems<W extends PlanWorkout>({ workouts, classes, doneIds, lo
 
   // Their classes, each with the workout planned for it (or for the time it replaced).
   for (const c of classes) {
-    const forThis = planned.filter((w) => !used.has(w.$id) && w.plannedClassStart != null && (
-      (w.plannedDate === c.date && sameStart(w.plannedClassStart, c.start)) ||
-      (!!c.from && w.plannedDate === c.from.date && sameStart(w.plannedClassStart, c.from.start))
-    ))
+    const forThis = planned.filter((w) => !used.has(w.$id) && (w.classId
+      ? w.classId === c.id || (!!c.from?.id && w.classId === c.from.id)
+      : w.plannedClassStart != null && (
+        (w.plannedDate === c.date && sameStart(w.plannedClassStart, c.start)) ||
+        (!!c.from && w.plannedDate === c.from.date && sameStart(w.plannedClassStart, c.from.start))
+      )))
     forThis.forEach((w) => used.add(w.$id))
     const [first, ...more] = forThis
     items.push(item(first ?? null, c.date, c.start, true, "gym", false, `class:${c.id}@${c.date}`))

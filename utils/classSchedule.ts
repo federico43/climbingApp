@@ -9,6 +9,7 @@ export interface GymClass {
   start: number     // hours from midnight, half-hour steps (9.5 = 9:30)
   roster: string[]  // usernames signed up, not counting the athlete using the app
   ids?: string[]    // the same people as user ids (coach screens only)
+  athleteIds?: string[]  // the same, on a week shown read-only (athleteView), for the class's workouts
 }
 
 // A time the coach can't teach. `all` blocks the whole day.
@@ -315,7 +316,10 @@ export function athleteView(
     if (r.kind === "extra" && r.toClassId) extra = { to: r.toClassId, approved: false }
   }
   return {
-    classes: classes.map((c) => ({ ...c, roster: c.roster.filter((u) => u !== me).map((u) => names[u] ?? "athlete") })),
+    classes: classes.map((c) => {
+      const others = c.roster.filter((u) => u !== me)
+      return { ...c, roster: others.map((u) => names[u] ?? "athlete"), athleteIds: others }
+    }),
     mine,
     changes,
     extra,
