@@ -25,7 +25,6 @@ import { PlanTimelineCard } from "@/components/PlanTimelineCard"
 import { currentOrNextPause, pauseOn, type PlanPause } from "@/utils/planPauses"
 import { ThisWeekCard } from "@/components/schedule/ThisWeekCard"
 import { CardioSection } from "@/components/cardio/CardioSection"
-import { NewSequenceButton } from "@/components/NewSequenceButton"
 import { useActivePlan } from "@/contexts/ActivePlanContext"
 import { refreshClassSchedule } from "@/utils/classScheduleStore"
 import { useWorkoutContext } from "@/contexts/WorkoutContext"
@@ -292,20 +291,15 @@ function PlanBody({
     </View>
   )
 
-  // Slide 2: homework and the workout, then the rest of the plan.
+  // Slide 2: the workout, then homework under it (Federico 2026-12-10), then
+  // the rest of the plan. "+ Sequence" lives in Settings now (the F).
   const slide2 = (
     <View style={{ gap: 14, paddingTop: 4 }}>
-      {homework.length > 0 && (
-        <HomeworkSection compact homework={homework} sessions={sessions} onStart={onStart} onChanged={onChanged} />
-      )}
       {pause && (pausedNow || pauseSoon) ? (
         <PauseCard pause={pause} now={pausedNow} />
       ) : latest && (
         <View>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10, minHeight: 34 }}>
-            <Mono color={t.ink} size={12}>Active workout</Mono>
-            <NewSequenceButton paper />
-          </View>
+          <Mono color={t.ink} size={12} style={{ marginBottom: 12 }}>Active workout</Mono>
           <HomeWorkoutCard
             workout={latest}
             scPart={scPart}
@@ -314,6 +308,9 @@ function PlanBody({
             onStartSc={() => scPart && onStart(scPart)}
           />
         </View>
+      )}
+      {homework.length > 0 && (
+        <HomeworkSection compact homework={homework} sessions={sessions} onStart={onStart} onChanged={onChanged} />
       )}
       <TasksCardWithEditor />
       <ThisWeekCard />

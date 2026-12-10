@@ -3,7 +3,6 @@ import { ConsumeAuth } from "@/components/auth-context"
 import Animated, { FadeInDown } from "react-native-reanimated"
 import { introAlreadyPlayed, LaunchExtras } from "@/components/LaunchExtras"
 import { LatestWorkoutCard, pickLatestWorkout, startWorkout } from "@/components/LatestWorkoutCard"
-import { NewSequenceButton } from "@/components/NewSequenceButton"
 import { HomeworkSection } from "@/components/HomeworkSection"
 import { SettingsButton } from "@/components/SettingsButton"
 import { useActivePlan } from "@/contexts/ActivePlanContext"
@@ -101,7 +100,6 @@ function HomeContent() {
               {userName ? `Hi, ${userName}` : "Home"}
             </Body>
             <View style={styles.headerActions}>
-              <NewSequenceButton paper />
               <SettingsButton paper />
             </View>
           </View>

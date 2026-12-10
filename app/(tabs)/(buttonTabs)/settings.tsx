@@ -4,6 +4,7 @@ import { ScreenEntry } from "@/components/ScreenEntry"
 import { ScreenGradient } from "@/components/ScreenGradient"
 import { useAuth } from "@/components/auth-context"
 import { DailyCheckInModal } from "@/components/DailyCheckInModal"
+import { NewSequenceSheet } from "@/components/NewSequenceSheet"
 import { VersionFooter } from "@/components/VersionFooter"
 import { CheckinRow, getCheckinForToday } from "@/services/BoulderGraphService"
 import { usePaperPreference, type PaperPreference } from "@/theme/paper/PaperThemeProvider"
@@ -35,6 +36,8 @@ export default function SettingsScreen() {
 
   const [todayCheckin, setTodayCheckin] = useState<CheckinRow | null>(null)
   const [checkinVisible, setCheckinVisible] = useState(false)
+  // "+ Sequence" moved here from the home screen (Federico 2026-12-10).
+  const [sequenceOpen, setSequenceOpen] = useState(false)
 
   useEffect(() => {
     if (!User) return
@@ -106,6 +109,14 @@ export default function SettingsScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>Training</Text>
           <View style={styles.card}>
+            <Pressable
+              style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}
+              onPress={() => setSequenceOpen(true)}
+              accessibilityRole="button"
+            >
+              <Text style={styles.rowLabel}>New sequence</Text>
+              <Text style={styles.rowValue}>＋</Text>
+            </Pressable>
             {TRAINING_ROWS.map((r, i) => (
               <Pressable
                 key={r.route}
@@ -185,6 +196,8 @@ export default function SettingsScreen() {
         </View>
       </ScrollView>
       </ScreenEntry>
+
+      <NewSequenceSheet visible={sequenceOpen} onClose={() => setSequenceOpen(false)} />
 
       <DailyCheckInModal
         visible={checkinVisible}

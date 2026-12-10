@@ -101,12 +101,12 @@ export function AthleteHomePreview({
         <ClassesCard pkg={classes.left[athlete.$id] ?? null} />
       </Frame>
       <Frame label="Slide 2" header={header}>
-        <HomeworkPreview homework={homework} sessions={sessions} />
         {workout ? (
           <HomeWorkoutCard workout={workout} scPart={scPart} history={history} onStart={noop} onStartSc={noop} />
         ) : (
           <Mono italic>No workout on their home yet</Mono>
         )}
+        <HomeworkPreview homework={homework} sessions={sessions} />
       </Frame>
       <Frame label="Slide 3" header={header}>
         <SectionHeader style={{ marginTop: 4, marginBottom: 0 }}>Your training plan</SectionHeader>
