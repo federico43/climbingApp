@@ -1,11 +1,13 @@
 import { ConsumeAuth } from "@/components/auth-context"
 import { CardioSection } from "@/components/cardio/CardioSection"
 import { ConditioningBasics, ConditioningBasicsCard } from "@/components/ConditioningBasics"
+import { DayActions, DayResult } from "@/components/home/DayActions"
 import { HomeworkSection } from "@/components/HomeworkSection"
 import { LaunchExtras } from "@/components/LaunchExtras"
 import { parseBlocks, pickLatestWorkout, startWorkout } from "@/components/LatestWorkoutCard"
 import { PaperBackground, usePaper } from "@/components/paper"
 import { useActivePlan } from "@/contexts/ActivePlanContext"
+import { tasksAllowedFor } from "@/utils/sessionTasks"
 import { useSessionTasks } from "@/contexts/SessionTasksContext"
 import { useWorkoutContext } from "@/contexts/WorkoutContext"
 import {
@@ -14,11 +16,13 @@ import {
   getUsers,
   listAthleteTemplates,
   listPlanWorkouts,
+  sessionLinkFor,
   type ProtocolRow,
   type SessionRow,
   type TrainingPlanRow,
 } from "@/services/BoulderGraphService"
 import { takeServerProjects, useProjects } from "@/services/projects"
+import { dayStatusFor, parseDayStatus, shortVersion, type DayStatusEntry } from "@/utils/dayStatus"
 import { refreshClassSchedule, useClassSchedule } from "@/utils/classScheduleStore"
 import { alsoRows, columnParts, comingUpModel, todayModel, type WorkoutInfo } from "@/utils/dayHome"
 import { classesOfWeek, dayItems, followsDays, todayView, weekView, type DayItem, type PlanWorkout } from "@/utils/dayPlan"
@@ -69,6 +73,8 @@ export function DayHome() {
   const schedule = useClassSchedule()
   const [data, setData] = useState<HomeData | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  // What the athlete told their coach: "I can't today" / "Short on time" (users.dayStatus, docs/day-status.md).
+  const [dayEntries, setDayEntries] = useState<DayStatusEntry[]>([])
   const [sheet, setSheet] = useState<DayItem<ProtocolRow> | null>(null)
   const goTo = useRef<((page: number) => void) | null>(null)
 
@@ -92,6 +98,7 @@ export function DayHome() {
     if (!!plan !== !!planRef.current.plan) planRef.current.refresh()
     const planWorkouts = plan ? await listPlanWorkouts(plan.$id).catch(() => [] as ProtocolRow[]) : []
     const row = userRow as any
+    setDayEntries(parseDayStatus(row?.dayStatus))
     takeServerTasks(row?.nextTasks)
     if (row) takeServerProjects(userId, row.project)
     setData({
@@ -180,14 +187,34 @@ export function DayHome() {
   const inProgress = workoutCtx.workoutActive && workoutCtx.workoutMinimized
   const noWorkouts = !templates.some((w) => w.source !== "library")
 
+  const mainEntry = main ? dayStatusFor(dayEntries, today, main.$id) : null
+  const todayActions = main ? (
+    <>
+      {mainEntry && (
+        <View style={{ marginBottom: 12 }}>
+          <DayResult workout={main} blocks={mainBlocks} history={history} day={today} today={today} entry={mainEntry} onEntries={setDayEntries} />
+        </View>
+      )}
+      <DayActions workout={main} blocks={mainBlocks} history={history} day={today} today={today} entries={dayEntries} onEntries={setDayEntries} />
+    </>
+  ) : undefined
+
   const todayPage = useTodayPage({
     model,
     parts,
     also: alsoRows(view, info),
     featureBlocks,
     inProgress,
+    actions: todayActions,
     today,
-    onStart: () => main && startWorkout(workoutCtx, main),
+    // "Short on time" runs only the kept blocks.
+    onStart: () => {
+      if (!main) return
+      if (mainEntry?.status === "short") {
+        const kept = shortVersion(mainBlocks, history, mainEntry.minutes ?? 0).blocks
+        workoutCtx.openWorkout(kept, main.name, sessionLinkFor(main), { tasks: tasksAllowedFor(main) })
+      } else startWorkout(workoutCtx, main)
+    },
     onStartAlso: (w) => startWorkout(workoutCtx, w as ProtocolRow),
     onResume: workoutCtx.expand,
     onComingUp: () => goTo.current?.(1),
@@ -235,6 +262,20 @@ export function DayHome() {
     [sheet, history],
   )
 
+  const sheetWorkout = sheet?.workout as ProtocolRow | null | undefined
+  const sheetBlocks = useMemo(() => (sheetWorkout ? parseBlocks(sheetWorkout) : []), [sheetWorkout])
+  const sheetEntry = sheetWorkout && sheet ? dayStatusFor(dayEntries, sheet.date, sheetWorkout.$id) : null
+  const sheetActions = sheetWorkout && sheet && sheet.date >= today ? (
+    <>
+      {sheetEntry && (
+        <View style={{ marginBottom: 12 }}>
+          <DayResult workout={sheetWorkout} blocks={sheetBlocks} history={history} day={sheet.date} today={today} entry={sheetEntry} onEntries={setDayEntries} />
+        </View>
+      )}
+      <DayActions workout={sheetWorkout} blocks={sheetBlocks} history={history} day={sheet.date} today={today} entries={dayEntries} onEntries={setDayEntries} />
+    </>
+  ) : undefined
+
   const initial = (userName || User?.email || "?").trim().charAt(0).toUpperCase() || "?"
 
   return (
@@ -245,7 +286,7 @@ export function DayHome() {
         <ActivityIndicator style={{ marginTop: insets.top + 120 }} color={t.mintDeep} />
       )}
       <InitialButton initial={initial} style={{ position: "absolute", right: 22, top: insets.top + 8 }} />
-      <DaySheet item={sheet} parts={sheetParts} today={today} onClose={() => setSheet(null)} />
+      <DaySheet item={sheet} parts={sheetParts} today={today} actions={sheetActions} onClose={() => setSheet(null)} />
       {plan?.hasSc && <ConditioningBasics gymDays={gymDays} ready={!homeworkPrompt} />}
       <LaunchExtras />
     </PaperBackground>
