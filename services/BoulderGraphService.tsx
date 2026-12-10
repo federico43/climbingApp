@@ -882,6 +882,8 @@ export async function createProtocol(
   input: {
     name: string; blocks: any[]; athleteId?: string; source?: "coach" | "library"
     planId?: string; planIndex?: number; planPart?: "sc" | "homework"; dueBy?: string
+    // The day it's for (utils/assignWorkout.ts); needs scripts/day-plan/create-columns.mjs.
+    planned?: { plannedDate: string; plannedClassStart: number | null; place: string }
   },
   rowId?: string,
 ): Promise<ProtocolRow> {
@@ -894,6 +896,7 @@ export async function createProtocol(
   }
   if (input.planPart) data.planPart = input.planPart
   if (input.dueBy) data.dueBy = input.dueBy
+  if (input.planned) Object.assign(data, input.planned)
   const response = await tablesDB.createRow({
     databaseId: DATABASE_ID, tableId: PROTOCOLS_TABLE, rowId: rowId ?? ID.unique(), data,
   })
@@ -995,6 +998,31 @@ export async function updateProtocol(
     databaseId: DATABASE_ID, tableId: PROTOCOLS_TABLE, rowId: id, data,
   })
   return response as unknown as ProtocolRow
+}
+
+// Puts a workout on a day (a class, or on their own at a place), or takes
+// it off (null). The columns come from scripts/day-plan/create-columns.mjs.
+export async function setProtocolPlanned(
+  id: string,
+  planned: { plannedDate: string; plannedClassStart: number | null; place: string } | null,
+): Promise<ProtocolRow> {
+  const data = planned ?? { plannedDate: null, plannedClassStart: null, place: null }
+  const response = await tablesDB.updateRow({ databaseId: DATABASE_ID, tableId: PROTOCOLS_TABLE, rowId: id, data })
+  return response as unknown as ProtocolRow
+}
+
+// The athlete's workouts that have a day, from `fromDate` on (soonest first).
+// Before the columns exist there are none, rather than the panel failing.
+export async function listDatedWorkouts(athleteId: string, fromDate: string): Promise<ProtocolRow[]> {
+  try {
+    return await listAllRows<ProtocolRow>(PROTOCOLS_TABLE, [
+      Query.equal("athleteId", athleteId),
+      Query.greaterThanEqual("plannedDate", fromDate),
+      Query.orderAsc("plannedDate"),
+    ])
+  } catch {
+    return []
+  }
 }
 
 export async function deleteProtocol(id: string): Promise<void> {
