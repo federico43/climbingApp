@@ -178,8 +178,11 @@ a workout matters more to a coach than logging a past class. No ⋮ menu.
 Kept as-is functionally: plan name, dates, the plan's summary line (it had
 the focus; since 2026-12-10 the session preset and switches, see
 docs/training-plan.md §8), S&C pattern chips,
-"n of 12 built", **Next: workout n · week w** with its lines in workout
-order (S&C exercises as chips per block), **⇄ Swap** on each line,
+"n of 12 built", **Next: workout n · week w** with its steps in workout
+order (Paper, 2026-12-10: Session options under the headline, numbered
+steps, ⇄ Swap on the step it changes, actions stacked on a phone; see
+docs/training-plan.md §8 and docs/design-system.md §5 "Forms and coach
+cards"),
 **Edit details** (opens `AthleteWorkoutBuilder` with the draft; was Build),
 **Create** (saves the draft as is — the athlete sees it right away),
 Edit / Start a plan / Start a new plan (`TrainingPlanModal`). Adds "n of 12 done · this week n of 2"

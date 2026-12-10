@@ -488,23 +488,35 @@ skips those runs and the session detail still shows them. History:
 - **Training plan card** (2026-12-10): name, dates, a summary line
   (`traitsSummary`: the preset or the cycle, then what's on, then any
   as-before option, e.g. "Endurance · Feet use · Mental · Exploration"),
-  S&C patterns (+ mobility), "n of 12 workouts built", and the **next
-  workout in its real order**: S&C first when it goes at the start, the
-  warm-up ("First · Route exploration (new routes)", "Warm-up · Technique ·
-  Feet use · 15 min", "Warm-up · 3 … constraints", "Warm-up · 1 on 1 off"),
-  "Mental · Fall practice · 15 min", the **Session** row (Strength / Power
-  endurance / Power, from draft PR #139: changes that workout only; its
-  blocks, S&C focus and constraint list follow, `specWithType`), the session
-  line with its blocks in order and "S&C" where it goes ("Strength ·
-  Project Bouldering → S&C → Max bouldering 15 min → Project Bouldering"),
-  then S&C, then the tests. Under the S&C line, each S&C block's exercises
-  as dark chips (and the 3 constraint names under a constraints warm-up).
-  **⇄ Swap**, for that workout only: S&C focus cycles Max force →
+  S&C patterns (+ mobility), "n of 12 workouts built".
+- **Next workout card** (Paper, reworked for the phone 2026-12-10, rules in
+  docs/design-system.md §5 "Forms and coach cards"): "Workout 2 · Power
+  endurance", "WEEK 1 OF 6", then the **Session** options (Strength / Power
+  endurance / Power, equal widths, from draft PR #139: changes that workout
+  only; its blocks, S&C focus and constraint list follow, `specWithType`),
+  then the workout as **numbered steps in the order the athlete does them**
+  (`workoutParts`): 01 the warm-up ("Feet use · Warm-up · technique drill ·
+  15 min", "3 constraints · Warm-up · <their names>", "1 on 1 off", or
+  "Route exploration · The warm-up today"), "Fall practice · Mental · 15 min",
+  each climbing block ("Max bouldering · 15 min"), "S&C · Hypertrophy" with
+  its exercises, and "+ Tests as homework" last. **⇄ Swap** sits on the step
+  it changes, for that workout only: the S&C focus cycles Max force →
   Hypertrophy → Explosiveness; the warm-up cycles what the plan allows (§6);
-  the main block switches to the type's other block only on Alternate plans
-  (Project ↔ Max, 4×4 ↔ Base 1), and the rotation then balances (§5). The
-  same Session row and Swaps show in **Edit details** ("From the plan"
-  panel), where a change rebuilds only that part (`replacePlanParts`).
+  the main block (the first block step) switches to the type's other block
+  only on Alternate plans (Project ↔ Max, 4×4 ↔ Base 1), and the rotation
+  then balances (§5). On a phone the actions stack: "Create workout n" at
+  full width, Edit details and Add to a class in halves under it. The same
+  Session options and steps show in **Edit details** ("From the plan"
+  panel), where a change rebuilds only that part (`replacePlanParts`). The
+  old (non-Paper) card keeps its one-line-per-part list.
+- **Plan form** (`TrainingPlanModal`, 2026-12-10): a full-screen page (its
+  own safe area), Cancel · "New/Edit training plan" · Save/Start plan at the
+  top, "To save: …" under it while something is missing, then four
+  sections: THE PLAN (name, dates, Conditioning only), SESSIONS (cycle
+  presets in a 2 × 2 grid, the cycle as a numbered list, ADD options, Main
+  blocks), WARM-UP (Technique drill, Constraints when no drill, Route
+  exploration, Mental), S&C (switch, where, focuses, mobility, movement
+  patterns and their picks in 2 columns). Delete plan sits at the bottom.
 - **Homework section**: each homework's deadline, workout and status, with
   the athlete's message if they can't attend. Tap one to **set a new
   deadline** (the athlete is pushed and picks a day again) or **cancel**

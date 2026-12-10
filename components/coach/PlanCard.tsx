@@ -1,6 +1,6 @@
-import { onInk, PaperScope, paperSheet, useC, usePaperScope, useSheet, type Palette } from "@/theme/paper/legacy"
+import { PaperScope, paperSheet, useC, usePaperScope, useSheet, type Palette } from "@/theme/paper/legacy"
 import { font, type PaperTheme } from "@/theme/paper/tokens"
-import { PaperThemeOverride } from "@/components/paper"
+import { Mono, Options, PaperThemeOverride } from "@/components/paper"
 import { AthleteWorkoutBuilder } from "@/components/AthleteWorkoutBuilder"
 import { TrainingPlanModal } from "@/components/TrainingPlanModal"
 import { ExtraSessionRow } from "@/components/coach/ExtraSessionRow"
@@ -13,7 +13,7 @@ import { donePlanWorkouts, doneThisWeek } from "@/utils/planProgress"
 import { pauseOn } from "@/utils/planPauses"
 import {
   alternateMainBlock, isConditioningOnly, localDateStr, MAIN_CYCLE, mainTypeLabel, nextPlanIndex, planIsOver, planWeek, sessionSteps,
-  specWithType, specWithWarmup, warmupKindsFor, workoutSpec,
+  specWithType, specWithWarmup, warmupKindsFor, workoutParts, workoutSpec,
   PLAN_WEEKS, PLAN_WORKOUTS, WORKOUTS_PER_WEEK,
   type BuiltPlanWorkout, type MainType, type PlanShape, type WarmupKind, type WorkoutSpec,
 } from "@/utils/planRotation"
@@ -46,7 +46,7 @@ import { AssignPanel } from "@/components/coach/AssignPanel"
 import { assignError, finishAssign, type AssignChoice } from "@/services/assignWorkout"
 import { plannedLabel, type Planned } from "@/utils/assignWorkout"
 import { useEffect, useState } from "react"
-import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, View } from "react-native"
+import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import { freshReads } from "@/utils/readCache"
 
 // What Edit details / Create generate from: fresh reads of both libraries,
@@ -63,6 +63,9 @@ type SpecSwaps = { index: number } & SpecChange
 type OnChange = (change: SpecChange, parts: PlanPart[]) => void
 // What the builder lets the plan's panel change (Edit details).
 type BuilderEdit = { setBlocks: (f: (prev: Block[]) => Block[]) => void; setName: (f: (prev: string) => string) => void }
+// One step of the next workout on the Paper card: what it is, one line
+// about it, and the Swap that changes it.
+type Step = { name: string; detail?: string; onSwap?: () => void }
 
 // S&C focus swap: Max force → Hypertrophy → Explosiveness → Max force.
 // The coach's manual swap only cycles through the focuses the plan has on.
@@ -110,6 +113,8 @@ export function PlanCard({
   const card = useSheet(cardSheet)
   const styles = useSheet(stylesSheet)
   const look: Look = { C, P, card, styles }
+  // Phone width: the actions stack (Create full width, the other two halves).
+  const narrow = useWindowDimensions().width < 600
   // Which of Edit details / Create is generating or saving the next workout.
   const [busy, setBusy] = useState<"edit" | "create" | null>(null)
   // The plan workout Create just saved, for the "sent" line.
@@ -435,21 +440,54 @@ export function PlanCard({
     return `${mainTypeLabel(spec.mainType)} · ${names.join(" → ")}`
   }
 
+  // Paper card: the next workout as numbered steps in the order the athlete
+  // does them (docs/design-system.md §5 "Forms and coach cards"), each Swap on the
+  // step it changes.
+  const mobilityOnly = !!plan && plan.scPatterns.length === 0 && plan.hasMobility
+  const warmupStep = (spec: WorkoutSpec): Step => {
+    switch (spec.warmup) {
+      case "drill": return { name: spec.drill ? PLAN_BLOCK_TEXT[spec.drill].name : "Technique drill", detail: `Warm-up · technique drill · ${PLAN_BLOCK_MINUTES} min` }
+      case "constraints": return {
+        name: "3 constraints",
+        detail: preview?.warmup.length
+          ? `Warm-up · ${preview.warmup.join(" · ")}`
+          : `Warm-up${spec.constraints ? ` · ${WARMUP_PILLAR_LABEL[spec.constraints]} list` : ""}`,
+      }
+      case "one_on_one_off": return { name: "1 on 1 off", detail: "Warm-up" }
+      default: return { name: "Warm-up" }
+    }
+  }
+  const stepsOf = (spec: WorkoutSpec, swapsFor: { warmup?: () => void; focus?: () => void; main?: () => void }): Step[] => {
+    const parts = workoutParts(spec)
+    const mainAt = parts.findIndex((x) => x.part === "block")
+    return parts.map((x, i): Step => {
+      switch (x.part) {
+        case "exploration": return { name: "Route exploration", detail: "The warm-up today · new routes", onSwap: swapsFor.warmup }
+        case "warmup": return { ...warmupStep(spec), onSwap: swapsFor.warmup }
+        case "fall_practice": return { name: PLAN_BLOCK_TEXT.fall_practice.name, detail: `Mental · ${PLAN_BLOCK_MINUTES} min · they can skip it` }
+        case "sc": return mobilityOnly || !spec.scFocus
+          ? { name: "S&C · Mobility only" }
+          : { name: `S&C · ${FOCUS_LABEL[spec.scFocus]}`, detail: preview?.sc.flat().join(" · "), onSwap: swapsFor.focus }
+        case "block": return {
+          name: `${x.ref.name}${x.copies > 1 ? ` × ${x.copies}` : ""}`,
+          detail: x.timeLimit ? `${x.timeLimit} min${x.copies > 1 ? " each" : ""}` : undefined,
+          onSwap: i === mainAt ? swapsFor.main : undefined,
+        }
+      }
+    })
+  }
+
   const nextRows = (t: Look, change: OnChange) => plan && nextSpec && rotationSpec && (() => {
     const scFirst = !!nextSpec.scFocus && (conditioning || nextSpec.scPosition === "start")
+    const swapFocus = nextSpec.scFocus && !mobilityOnly
+      ? () => change({ scFocus: nextFocus(nextSpec.scFocus!, plan.scFocuses) }, ["sc"])
+      : undefined
     const scRows = nextSpec.scFocus && (
       <>
-        {plan.scPatterns.length === 0 && plan.hasMobility
+        {mobilityOnly
           ? <PickRow color={ADAPTATION_COLOR.conditioning} text="S&C · Mobility only" />
-          : (
-            <PickRow
-              color={ADAPTATION_COLOR.conditioning}
-              text={`S&C · ${FOCUS_LABEL[nextSpec.scFocus]}`}
-              detail={P ? preview?.sc.flat().join(" · ") : undefined}
-              onSwap={() => change({ scFocus: nextFocus(nextSpec.scFocus!, plan.scFocuses) }, ["sc"])}
-            />
-          )}
-        {!P && preview?.sc.map((names, i) => <ExerciseChips key={i} names={names} />)}
+          : <PickRow color={ADAPTATION_COLOR.conditioning} text={`S&C · ${FOCUS_LABEL[nextSpec.scFocus]}`} onSwap={swapFocus} />}
+        {preview?.sc.map((names, i) => <ExerciseChips key={i} names={names} />)}
       </>
     )
     // The ⇄ goes to the plan's next warm-up kind. To or from the
@@ -461,63 +499,82 @@ export function PlanCard({
       const touchesSession = nextSpec.mainBlocks === "fixed" && (nextWarmup === "exploration" || nextSpec.warmup === "exploration")
       change(specWithWarmup(rotationSpec, nextWarmup, plan, builtWorkouts), touchesSession ? ["warmup", "main"] : ["warmup"])
     } : undefined
+    // The session type (#139): changes this workout only; its blocks, S&C
+    // focus and constraint list follow.
+    const changeType = (type: MainType) => {
+      const typed = specWithType(rotationSpec, type, plan, builtWorkouts)
+      const listChanged = nextSpec.warmup === "constraints" && typed.constraints !== nextSpec.constraints
+      change(typed, listChanged ? ["warmup", "main", "sc"] : ["main", "sc"])
+    }
+    const swapMain = swapTo ? () => change({ mainBlock: swapTo }, ["main"]) : undefined
+    const testText = nextSpec.index === 1 || !benchmark ? "Density test + Benchmark (new sequence)" : "Density test + Benchmark (same sequence again)"
+    if (t.P) {
+      return (
+        <>
+          {!conditioning && nextSpec.mainBlock && <FocusRow value={nextSpec.mainType} planned={rotationSpec.mainType} onChange={changeType} />}
+          <View style={t.styles.steps}>
+            {stepsOf(nextSpec, { warmup: swapWarmup, focus: swapFocus, main: swapMain }).map((st, i) => (
+              <StepRow key={i} index={String(i + 1).padStart(2, "0")} {...st} />
+            ))}
+            {nextSpec.withTest && <StepRow index="+" name="Tests as homework" detail={testText} />}
+          </View>
+        </>
+      )
+    }
     return (
       <>
         {scFirst && scRows}
         {!conditioning && (
           <>
-            <PickRow
-              color={t.C.textMuted}
-              text={warmupText(nextSpec)}
-              detail={P && nextSpec.warmup === "constraints" ? preview?.warmup.join(" · ") : undefined}
-              onSwap={swapWarmup}
-            />
-            {!P && nextSpec.warmup === "constraints" && !!preview?.warmup.length && <ExerciseChips names={preview.warmup} />}
+            <PickRow color={t.C.textMuted} text={warmupText(nextSpec)} onSwap={swapWarmup} />
+            {nextSpec.warmup === "constraints" && !!preview?.warmup.length && <ExerciseChips names={preview.warmup} />}
             {nextSpec.fallPractice && (
               <PickRow color={ADAPTATION_COLOR.fear_management} text={`Mental · ${PLAN_BLOCK_TEXT.fall_practice.name} · ${PLAN_BLOCK_MINUTES} min`} />
             )}
           </>
         )}
-        {/* The session type (#139): changes this workout only; its blocks,
-            S&C focus and constraint list follow. */}
         {!conditioning && nextSpec.mainBlock && (
           <>
-            <FocusRow
-              value={nextSpec.mainType}
-              planned={rotationSpec.mainType}
-              onChange={(type) => {
-                const typed = specWithType(rotationSpec, type, plan, builtWorkouts)
-                const listChanged = nextSpec.warmup === "constraints" && typed.constraints !== nextSpec.constraints
-                change(typed, listChanged ? ["warmup", "main", "sc"] : ["main", "sc"])
-              }}
-            />
-            <PickRow
-              color={ADAPTATION_COLOR[nextSpec.mainType]}
-              text={sessionText(nextSpec)}
-              onSwap={swapTo ? () => change({ mainBlock: swapTo }, ["main"]) : undefined}
-            />
+            <FocusRow value={nextSpec.mainType} planned={rotationSpec.mainType} onChange={changeType} />
+            <PickRow color={ADAPTATION_COLOR[nextSpec.mainType]} text={sessionText(nextSpec)} onSwap={swapMain} />
           </>
         )}
         {!scFirst && scRows}
-        {nextSpec.withTest && <PickRow color={ADAPTATION_COLOR.test} text={nextSpec.index === 1 || !benchmark ? "+ Tests as homework: Density test + Benchmark (new sequence)" : "+ Tests as homework: Density test + Benchmark (same sequence again)"} />}
+        {nextSpec.withTest && <PickRow color={ADAPTATION_COLOR.test} text={`+ Tests as homework: ${testText}`} />}
       </>
     )
   })()
 
   const showNext = !!plan && !loading && !planEnded && !!planShape && !!nextSpec
-  const nextActions = (t: Look) => (
-    <View style={t.styles.actions}>
-      <Pressable style={t.card.outlineBtn} onPress={handleEditDetails} disabled={busy !== null}>
+  const nextActions = (t: Look) => {
+    // On a phone (Paper): Create on its own line at full width, Edit details
+    // and Add to a class in equal halves under it. Wider: one row.
+    const stacked = !!t.P && narrow
+    const edit = (
+      <Pressable style={[t.card.outlineBtn, stacked && t.styles.actionHalf]} onPress={handleEditDetails} disabled={busy !== null} accessibilityRole="button">
         <Text style={t.card.outlineBtnText}>{busy === "edit" ? "…" : "Edit details"}</Text>
       </Pressable>
-      <Pressable style={t.card.outlineBtn} onPress={() => setAssignOpen(true)} disabled={busy !== null} accessibilityRole="button">
+    )
+    const assign = (
+      <Pressable style={[t.card.outlineBtn, stacked && t.styles.actionHalf]} onPress={() => setAssignOpen(true)} disabled={busy !== null} accessibilityRole="button">
         <Text style={t.card.outlineBtnText}>Add to a class</Text>
       </Pressable>
-      <Pressable style={[t.card.primaryBtn, { alignSelf: "auto" }]} onPress={() => handleCreate()} disabled={busy !== null}>
-        <Text style={t.card.primaryBtnText}>{busy === "create" ? "Creating…" : P && nextSpec ? `Create workout ${nextSpec.index}` : "Create"}</Text>
+    )
+    const create = (
+      <Pressable style={[t.card.primaryBtn, stacked ? t.styles.actionFull : { alignSelf: "auto" }]} onPress={() => handleCreate()} disabled={busy !== null} accessibilityRole="button">
+        <Text style={t.card.primaryBtnText}>{busy === "create" ? "Creating…" : t.P && nextSpec ? `Create workout ${nextSpec.index}` : "Create"}</Text>
       </Pressable>
-    </View>
-  )
+    )
+    if (stacked) {
+      return (
+        <View style={t.styles.actionsStacked}>
+          {create}
+          <View style={t.styles.actionPair}>{edit}{assign}</View>
+        </View>
+      )
+    }
+    return <View style={t.styles.actions}>{edit}{assign}{create}</View>
+  }
   const nextStatus = (t: Look) => nextSpec && (
     <>
       {created === nextSpec.index - 1 && (
@@ -617,8 +674,8 @@ export function PlanCard({
               <Text style={styles.planEyebrow}>Week {Math.max(1, planWeek(plan!.windowStart, today, plan!.pauses))} of {PLAN_WEEKS}</Text>
             </View>
             {nextStatus(look)}
-            <View style={styles.nextRows}>{nextRows(look, changeOnCard)}</View>
-            <Text style={card.sub}>Session and Swap only change this workout. Create sends it to {athlete.username || "the athlete"} as it is; Add to a class puts it on a day.</Text>
+            <View>{nextRows(look, changeOnCard)}</View>
+            <Text style={styles.note}>Session and Swap only change this workout. Create sends it to {athlete.username || "the athlete"} as it is; Add to a class puts it on a day.</Text>
             {nextActions(look)}
           </View>
         )}
@@ -686,30 +743,10 @@ function Stat({ value, label }: { value: string; label: string }) {
   )
 }
 
-function PickRow({ color, text, detail, onSwap }: { color: string; text: string; detail?: string; onSwap?: () => void }) {
+// A line of the next workout on the old (non-Paper) card.
+function PickRow({ color, text, onSwap }: { color: string; text: string; onSwap?: () => void }) {
   const styles = useSheet(stylesSheet)
   const card = useSheet(cardSheet)
-  const P = usePaperScope()
-  if (P) {
-    // Paper: mono category, the block on its own line, a Swap pill.
-    const cut = text.indexOf(" · ")
-    const label = cut > 0 ? text.slice(0, cut) : ""
-    const title = cut > 0 ? text.slice(cut + 3) : text
-    return (
-      <View style={styles.nextRow}>
-        <View style={{ flex: 1, gap: 3 }}>
-          {!!label && <Text style={styles.nextRowLabel}>{label}</Text>}
-          <Text style={styles.nextRowTitle}>{title}</Text>
-          {!!detail && <Text style={card.sub}>{detail}</Text>}
-        </View>
-        {onSwap && (
-          <Pressable onPress={onSwap} hitSlop={6} style={styles.swapBtn} accessibilityLabel={`Swap ${title}`}>
-            <Text style={styles.swapText}>⇄ Swap</Text>
-          </Pressable>
-        )}
-      </View>
-    )
-  }
   return (
     <View style={styles.pickRow}>
       <View style={[styles.dot, { backgroundColor: color }]} />
@@ -717,6 +754,26 @@ function PickRow({ color, text, detail, onSwap }: { color: string; text: string;
       {onSwap && (
         <Pressable onPress={onSwap} hitSlop={8}>
           <Text style={card.link}>⇄ Swap</Text>
+        </Pressable>
+      )}
+    </View>
+  )
+}
+
+// A step of the next workout (Paper): mono number, the name (17/800), one
+// line about it (13 muted), the Swap pill on the right edge.
+function StepRow({ index, name, detail, onSwap }: Step & { index: string }) {
+  const styles = useSheet(stylesSheet)
+  return (
+    <View style={styles.step}>
+      <Text style={styles.stepIndex}>{index}</Text>
+      <View style={styles.stepText}>
+        <Text style={styles.stepName}>{name}</Text>
+        {!!detail && <Text style={styles.stepDetail}>{detail}</Text>}
+      </View>
+      {onSwap && (
+        <Pressable onPress={onSwap} hitSlop={6} style={styles.swapBtn} accessibilityRole="button" accessibilityLabel={`Swap ${name}`}>
+          <Text style={styles.swapText}>⇄ Swap</Text>
         </Pressable>
       )}
     </View>
@@ -731,13 +788,27 @@ function FocusRow({ value, planned, onChange }: { value: MainType; planned: Main
   const card = useSheet(cardSheet)
   const C = useC()
   const P = usePaperScope()
+  if (P) {
+    // Under the headline: three equal options in one row.
+    return (
+      <View style={styles.sessionRow}>
+        <Mono>Session</Mono>
+        <Options
+          label="Session"
+          options={MAIN_CYCLE.map((type) => ({ key: type, label: SESSION_LABEL[type] }))}
+          value={value}
+          onChange={(type) => { if (type !== value) onChange(type) }}
+        />
+        {value !== planned && <Text style={styles.stepDetail}>The plan had {SESSION_LABEL[planned]} here.</Text>}
+      </View>
+    )
+  }
   // Same as the page's selected tab (text on an ink pill).
-  const onText = P ? onInk(P) : C.bg
+  const onText = C.bg
   return (
-    // Label on top, the pills on a line of their own under it (phone width).
-    <View style={P ? styles.focusRow : styles.focusRowLegacy}>
+    <View style={styles.focusRowLegacy}>
       <View style={{ gap: 3 }}>
-        <Text style={P ? styles.nextRowLabel : styles.pickText}>Session</Text>
+        <Text style={styles.pickText}>Session</Text>
         {value !== planned && <Text style={card.sub}>The plan had {SESSION_LABEL[planned]} here.</Text>}
       </View>
       <View style={styles.focusPills}>
@@ -771,8 +842,8 @@ function BuilderPlanPanel({ children }: { children: React.ReactNode }) {
   return (
     <View style={styles.builderPanel}>
       <Text style={[card.title, P && { color: P.mintText }]}>From the plan</Text>
-      <View style={styles.nextRows}>{children}</View>
-      <Text style={card.sub}>Session and Swap rebuild only that part. Your other changes stay.</Text>
+      <View style={P ? undefined : styles.nextRows}>{children}</View>
+      <Text style={P ? styles.note : card.sub}>Session and Swap rebuild only that part. Your other changes stay.</Text>
     </View>
   )
 }
@@ -803,12 +874,18 @@ const stylesSheet = paperSheet((C, P) => StyleSheet.create({
   editLink: P ? { fontSize: 13, fontWeight: "800", color: P.ink, textDecorationLine: "underline" } : { fontSize: 13, fontWeight: "700", color: C.green },
   nextHeadline: P ? { fontFamily: font.title, fontSize: 30, letterSpacing: -0.3, color: P.ink } : {},
   nextRows: { borderTopWidth: 1, borderTopColor: C.border },
-  nextRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.border },
-  nextRowLabel: { fontSize: 10.5, fontWeight: "600", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 1.3 },
-  nextRowTitle: { fontSize: 16, fontWeight: "800", color: C.textPrimary },
-  swapBtn: P ? { borderWidth: 1.5, borderColor: P.ink, borderRadius: 999, paddingHorizontal: 12, minHeight: 34, justifyContent: "center" } : {},
-  swapText: { fontSize: 13, fontWeight: "800", color: C.textPrimary },
-  focusRow: { gap: 8, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.border },
+  // Paper next workout (docs/design-system.md §5 "Forms and coach cards"): mono
+  // numbers 10.5, names 17/800, details and notes 13 muted.
+  sessionRow: { gap: 8, marginBottom: 14 },
+  steps: { borderTopWidth: 1, borderTopColor: C.border },
+  step: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.border },
+  stepIndex: { width: 22, marginTop: 5, fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.2, color: P?.label ?? C.textMuted },
+  stepText: { flex: 1, gap: 2 },
+  stepName: { fontFamily: font.bold, fontSize: 17, lineHeight: 22, color: P?.ink ?? C.textPrimary },
+  stepDetail: { fontFamily: font.body, fontSize: 13, lineHeight: 18, color: P?.textMuted ?? C.textSecondary },
+  note: { fontFamily: font.body, fontSize: 13, lineHeight: 18, color: P?.textMuted ?? C.textSecondary },
+  swapBtn: P ? { alignSelf: "center", borderWidth: 1.5, borderColor: P.ink, borderRadius: 999, paddingHorizontal: 12, minHeight: 34, justifyContent: "center" } : {},
+  swapText: { fontFamily: font.bold, fontSize: 13, color: P?.ink ?? C.textPrimary },
   focusRowLegacy: { gap: 6 },
   focusPills: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   focusPill: P
@@ -840,9 +917,13 @@ const stylesSheet = paperSheet((C, P) => StyleSheet.create({
   box: { backgroundColor: C.surfaceHigh, borderRadius: 12, padding: 12, gap: 8 },
   boxText: { fontSize: 13, fontWeight: "600", color: C.textPrimary },
   nextTitle: { fontSize: 13.5, fontWeight: "700", color: C.textPrimary },
-  sent: { fontSize: 12.5, fontWeight: "600", color: C.green },
-  pausedLine: { fontSize: 12.5, fontWeight: "600", color: C.textSecondary },
+  sent: { fontSize: P ? 13 : 12.5, fontWeight: "600", color: C.green },
+  pausedLine: { fontSize: P ? 13 : 12.5, fontWeight: "600", color: C.textSecondary },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, marginTop: 4 },
+  actionsStacked: { gap: 8, marginTop: 4 },
+  actionPair: { flexDirection: "row", gap: 8 },
+  actionFull: { alignSelf: "stretch", minHeight: 48 },
+  actionHalf: { flex: 1, minHeight: 44 },
   pickRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   dot: { width: 10, height: 10, borderRadius: 5 },
   // The plan's pattern chips, a shade darker than the box they sit in;
