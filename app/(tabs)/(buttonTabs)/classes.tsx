@@ -6,6 +6,7 @@ import { IntroButton } from "@/components/schedule/FeatureIntro"
 import { SpotlightTour, TourSpot } from "@/components/schedule/SpotlightTour"
 import { GridBlock, HOUR_HEIGHT, WeekGrid } from "@/components/schedule/WeekGrid"
 import { SettingsButton } from "@/components/SettingsButton"
+import { useGoBack } from "@/hooks/useGoBack"
 import { CalendarHeader, DetailRow, Legend, OpenSpot, PersonRow, longDay, monthName } from "@/components/schedule/CalendarBits"
 import {
   BlockedTime, CAPACITY, CHANGE_DEADLINE_H, GymClass, LOW_SESSIONS, CLASS_HOURS, CLASSES_PER_DAY, GRID_END, GRID_START, MAX_BIG_DAYS, MAX_CLASSES_PER_DAY, WEEK_DAYS,
@@ -68,6 +69,8 @@ export default function ClassesScreen() {
 function ClassesScreenBody() {
   // The calendar is dark-only (calTheme): light status bar text in both themes.
   usePaperStatusBar({ dark: true })
+  // No tab bar any more: Back returns to where Classes was opened from.
+  const goBack = useGoBack()
   const st = useClassSchedule()
   useFocusEffect(useCallback(() => { refreshClassSchedule() }, []))
   // Next week from Saturday, when the coach is reminded to plan it.
@@ -332,6 +335,7 @@ function ClassesScreenBody() {
           week={week}
           canNext
           onWeek={goWeek}
+          onBack={goBack}
           back={st.pastBack}
           maxBack={MAX_BACK}
           onPast={goPast}

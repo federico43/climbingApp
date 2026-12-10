@@ -5,6 +5,8 @@ import { introAlreadyPlayed, LaunchExtras } from "@/components/LaunchExtras"
 import { LatestWorkoutCard, pickLatestWorkout, startWorkout } from "@/components/LatestWorkoutCard"
 import { HomeworkSection } from "@/components/HomeworkSection"
 import { SettingsButton } from "@/components/SettingsButton"
+import { ThisWeekCard } from "@/components/schedule/ThisWeekCard"
+import { CardioSection } from "@/components/cardio/CardioSection"
 import { useActivePlan } from "@/contexts/ActivePlanContext"
 import { Body, Card, CardTitle, GhostButton, Melt, Mono, PaperScreen, PosterHeadline, posterSize, PrimaryCTA, StickyFooter, usePaper } from "@/components/paper"
 import { useWorkoutContext } from "@/contexts/WorkoutContext"
@@ -24,9 +26,9 @@ import {
 } from "react-native"
 import { freshReads } from "@/utils/readCache"
 
-// Home = the most recently built workout, full screen, ready to start.
-// Only for athletes without a training plan — with one, the Plan tab is
-// home (docs/redesign.md §9). Everything else is in Settings.
+// Home = the most recently built workout, full screen, ready to start, then
+// this week's classes and cardio. Only for athletes without a training plan;
+// with one, Plan is home (docs/redesign.md §9). Everything else is in Settings.
 export default function HomeScreen() {
   const { plan } = useActivePlan()
   if (plan) return <Redirect href={"/(tabs)/(buttonTabs)/plan" as any} />
@@ -173,6 +175,12 @@ function HomeContent() {
                 </Card>
               </Animated.View>
             )}
+            {/* The Plan tab's cards for athletes without a plan: there's no tab
+                bar to reach Plan any more (Federico 2026-12-10). */}
+            <View style={{ gap: 12, marginTop: 16 }}>
+              <ThisWeekCard />
+              <CardioSection />
+            </View>
           </>
         )}
       </PaperScreen>

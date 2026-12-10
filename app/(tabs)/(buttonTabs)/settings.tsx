@@ -20,8 +20,17 @@ const APPEARANCE: { value: PaperPreference; label: string }[] = [
   { value: "dark", label: "Dark" },
 ]
 
+// The bottom bar's screens (Federico 2026-12-10: no tab bar, they live in the
+// F now), first in Settings. An athlete's Classes is their week of classes.
+const COACH_GO = [
+  { label: "Classes", route: "/(tabs)/(buttonTabs)/classes" },
+  { label: "Design", route: "/(tabs)/(buttonTabs)/design" },
+]
+const ATHLETE_GO = [{ label: "Classes", route: "/(tabs)/(buttonTabs)/schedule" }]
+
 const TRAINING_ROWS = [
-  { label: "My week", route: "/(tabs)/(buttonTabs)/schedule" },
+  // A coach's own week of classes; athletes have it as Classes at the top.
+  { label: "My week", route: "/(tabs)/(buttonTabs)/schedule", coachOnly: true },
   { label: "My workouts", route: "/(tabs)/(buttonTabs)/my-workouts" },
   { label: "My sequences", route: "/(tabs)/(buttonTabs)/my-sequences" },
   { label: "Past workouts", route: "/(tabs)/(buttonTabs)/past-workouts" },
@@ -38,6 +47,8 @@ export default function SettingsScreen() {
   const [checkinVisible, setCheckinVisible] = useState(false)
   // "+ Sequence" moved here from the home screen (Federico 2026-12-10).
   const [sequenceOpen, setSequenceOpen] = useState(false)
+  const goRows = role === "coach" ? COACH_GO : ATHLETE_GO
+  const trainingRows = TRAINING_ROWS.filter((r) => !r.coachOnly || role === "coach")
 
   useEffect(() => {
     if (!User) return
@@ -51,6 +62,32 @@ export default function SettingsScreen() {
       <SubScreenHeader title="Settings" subtitle="Account & preferences" />
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {/* First: Classes (+ Design for coaches) and New sequence. The tab
+            bar and the home's "+ Sequence" are gone (Federico 2026-12-10). */}
+        <View style={styles.section}>
+          <View style={styles.card}>
+            {goRows.map((r) => (
+              <Pressable
+                key={r.route}
+                style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}
+                onPress={() => router.push(r.route as any)}
+                accessibilityRole="button"
+              >
+                <Text style={styles.rowLabel}>{r.label}</Text>
+                <Text style={styles.rowValue}>›</Text>
+              </Pressable>
+            ))}
+            <Pressable
+              style={({ pressed }) => [styles.row, styles.rowLast, pressed && { opacity: 0.6 }]}
+              onPress={() => setSequenceOpen(true)}
+              accessibilityRole="button"
+            >
+              <Text style={styles.rowLabel}>New sequence</Text>
+              <Text style={styles.rowValue}>＋</Text>
+            </Pressable>
+          </View>
+        </View>
+
         {/* Profile section */}
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>Account</Text>
@@ -109,20 +146,12 @@ export default function SettingsScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>Training</Text>
           <View style={styles.card}>
-            <Pressable
-              style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}
-              onPress={() => setSequenceOpen(true)}
-              accessibilityRole="button"
-            >
-              <Text style={styles.rowLabel}>New sequence</Text>
-              <Text style={styles.rowValue}>＋</Text>
-            </Pressable>
-            {TRAINING_ROWS.map((r, i) => (
+            {trainingRows.map((r, i) => (
               <Pressable
                 key={r.route}
                 style={({ pressed }) => [
                   styles.row,
-                  i === TRAINING_ROWS.length - 1 && styles.rowLast,
+                  i === trainingRows.length - 1 && styles.rowLast,
                   pressed && { opacity: 0.6 },
                 ]}
                 onPress={() => router.push(r.route as any)}

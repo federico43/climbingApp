@@ -10,8 +10,7 @@ import { StatusBar } from "expo-status-bar"
 import { ActivePlanProvider, useActivePlan } from "@/contexts/ActivePlanContext"
 import { WorkoutProvider, useWorkoutContext } from "@/contexts/WorkoutContext"
 import { SessionTasksProvider } from "@/contexts/SessionTasksContext"
-import type { BottomTabBarProps } from "@react-navigation/bottom-tabs"
-import { PaperBackground, PaperTabBar, PaperThemeOverride, usePaper as usePaperTheme } from "@/components/paper"
+import { PaperBackground, PaperThemeOverride, usePaper as usePaperTheme } from "@/components/paper"
 import { Ionicons } from "@expo/vector-icons"
 import { font } from "@/theme/paper/tokens"
 import { Tabs } from "expo-router"
@@ -40,18 +39,15 @@ export default function TabsLayout() {
 function TabsWithPlan() {
   const { role } = useAuth()
   const { plan, loading: loadingPlan } = useActivePlan()
-  // Inset folded into the bar's own height/padding so icons sit just above the
-  // home indicator / nav bar — no dead space below them.
-  const insets = useSafeAreaInsets()
   const paper = usePaperTheme()
 
   // Wait for the plan so Home doesn't flash before redirecting to Plan.
   if (loadingPlan) return null
 
-  // With a plan, Plan is home: no Home tab — and athletes, left with one
-  // tab, get no tab bar at all (docs/redesign.md §9).
+  // With a plan, Plan is home; without one, Home is (docs/redesign.md §9).
+  // No tab bar for anyone (Federico 2026-12-10): Classes, Design and New
+  // sequence open from the initial button at the top of home (Settings).
   const hasPlan = !!plan
-  const hideBar = hasPlan && role !== "coach"
 
   return (
     <SessionTasksProvider>
@@ -61,68 +57,24 @@ function TabsWithPlan() {
       <PaperScope>
       <TabsStatusBar />
       <Tabs
-        tabBar={(props) => <CustomTabBar tabBarProps={props} hideBar={hideBar} />}
-        // Hidden screens (Settings, Videos, …) are pushed like a stack, so
-        // back should return to where they were opened from, not to Home.
+        tabBar={(props) => <BottomBar route={props.state.routes[props.state.index]?.name} />}
+        // Every screen is pushed like a stack now (no tab bar), so back
+        // returns to where it was opened from.
         backBehavior="history"
         screenOptions={{
           headerShown: false,
           sceneStyle: { backgroundColor: paper.paper },
-          tabBarStyle: {
-            backgroundColor: paper.paper,
-            borderTopColor: paper.hairline,
-            borderTopWidth: 1,
-            height: 60 + insets.bottom,
-            paddingBottom: insets.bottom,
-            paddingTop: 8,
-          },
-          tabBarActiveTintColor: paper.mintText,
-          tabBarInactiveTintColor: paper.label,
         }}
       >
-        {/* ── Visible tabs ───────────────────────────────────────────── */}
-        <Tabs.Screen
-          name="index"
-          options={{
-            title: "Home",
-            href: hasPlan ? null : undefined,
-            tabBarIcon: ({ focused, color }) => (
-              <Ionicons name={focused ? "home" : "home-outline"} size={22} color={color} />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="plan"
-          options={{
-            title: "Plan",
-            tabBarIcon: ({ focused, color }) => (
-              <Ionicons name={focused ? "calendar" : "calendar-outline"} size={22} color={color} />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="classes"
-          options={{
-            title: "Classes",
-            href: role === "coach" ? undefined : null,
-            tabBarIcon: ({ focused, color }) => (
-              <Ionicons name={focused ? "people" : "people-outline"} size={22} color={color} />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="design"
-          options={{
-            title: "Design",
-            href: role === "coach" ? undefined : null,
-            tabBarIcon: ({ focused, color }) => (
-              <Ionicons name={focused ? "create" : "create-outline"} size={22} color={color} />
-            ),
-          }}
-        />
+        {/* ── Home: Plan with a plan, Home without one ───────────────── */}
+        <Tabs.Screen name="index" options={{ title: "Home", href: hasPlan ? null : undefined }} />
+        <Tabs.Screen name="plan" options={{ title: "Plan" }} />
+        {/* Coach only: the class calendar and the athletes (Design). */}
+        <Tabs.Screen name="classes" options={{ title: "Classes", href: role === "coach" ? undefined : null }} />
+        <Tabs.Screen name="design" options={{ title: "Design", href: role === "coach" ? undefined : null }} />
 
-        {/* ── Hidden screens (pushed via router.push) ────────────────── */}
-        {/* Settings opens from the gear top-right (SettingsButton); Videos from Settings. */}
+        {/* ── Screens pushed via router.push ─────────────────────────── */}
+        {/* Settings opens from the initial top-right; Classes, Design, Videos… from Settings. */}
         <Tabs.Screen name="settings" options={{ href: null }} />
         <Tabs.Screen name="library" options={{ href: null }} />
         <Tabs.Screen name="my-workouts" options={{ href: null }} />
@@ -156,18 +108,17 @@ function TabsWithPlan() {
   )
 }
 
-// ─── Custom tab bar — adds MinimizedWorkoutBar above the default ──────────────
+// ─── Bottom: the minimised workout bar (no tab bar any more) ──────────────────
 
-// Every screen is Paper Mint now, so the bar follows the Paper light/dark
+// Every screen is Paper Mint now, so the mini bar follows the Paper light/dark
 // everywhere — except the class calendar, which is dark-only (calTheme).
 const DARK_ROUTES = new Set(["classes", "schedule"])
 
-function CustomTabBar({ tabBarProps, hideBar }: { tabBarProps: BottomTabBarProps; hideBar: boolean }) {
-  const route = tabBarProps.state.routes[tabBarProps.state.index]?.name
-  if (!DARK_ROUTES.has(route)) return <TabBarBody tabBarProps={tabBarProps} hideBar={hideBar} />
+function BottomBar({ route }: { route?: string }) {
+  if (!route || !DARK_ROUTES.has(route)) return <BottomBarBody />
   return (
     <PaperThemeOverride mode="dark">
-      <TabBarBody tabBarProps={tabBarProps} hideBar={hideBar} />
+      <BottomBarBody />
     </PaperThemeOverride>
   )
 }
@@ -179,7 +130,7 @@ function TabsStatusBar() {
   return <StatusBar style={t.mode === "dark" ? "light" : "dark"} />
 }
 
-function TabBarBody({ tabBarProps, hideBar }: { tabBarProps: BottomTabBarProps; hideBar: boolean }) {
+function BottomBarBody() {
   const ctx = useWorkoutContext()
   const insets = useSafeAreaInsets()
   const t = usePaperTheme()
@@ -200,12 +151,8 @@ function TabBarBody({ tabBarProps, hideBar }: { tabBarProps: BottomTabBarProps; 
           }}
         />
       )}
-      {hideBar ? (
-        // No tabs to show — keep only the safe-area spacing (under the mini bar, if any).
-        <View style={{ height: insets.bottom }} />
-      ) : (
-        <PaperTabBar {...tabBarProps} />
-      )}
+      {/* The safe-area spacing above the home indicator / nav bar (under the mini bar, if any). */}
+      <View style={{ height: insets.bottom }} />
     </View>
   )
 }

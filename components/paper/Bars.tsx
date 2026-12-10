@@ -1,11 +1,9 @@
 import { usePaper } from "@/theme/paper/PaperThemeProvider"
 import { font, radius, space } from "@/theme/paper/tokens"
 import { Ionicons } from "@expo/vector-icons"
-import type { BottomTabBarProps } from "@react-navigation/bottom-tabs"
 import { LinearGradient } from "expo-linear-gradient"
 import React from "react"
 import { Pressable, StyleProp, Text, View, ViewStyle } from "react-native"
-import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { MintButton, TextButton } from "./Buttons"
 import { Mono } from "./Type"
 
@@ -69,52 +67,6 @@ export function StickyFooter({ children, bottom = 16 }: { children: React.ReactN
     <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: space.gutter, paddingBottom: bottom }}>
       <LinearGradient pointerEvents="none" colors={[t.paper + "00", t.paper]} locations={[0, 0.55]} style={{ position: "absolute", left: 0, right: 0, bottom: 0, top: -40 }} />
       {children}
-    </View>
-  )
-}
-
-/**
- * Frosted tab bar for expo-router <Tabs tabBar={(p) => <PaperTabBar {...p} />}>.
- * Active tab: ink label, icon on a mint rounded square. Hidden routes
- * (href: null) are skipped.
- */
-export function PaperTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
-  const t = usePaper()
-  const insets = useSafeAreaInsets()
-  return (
-    <View
-      style={{
-        flexDirection: "row", backgroundColor: t.tabBar, borderTopWidth: 1, borderTopColor: t.hairline,
-        paddingTop: 8, paddingBottom: Math.max(insets.bottom, 10), minHeight: 54 + insets.bottom,
-      }}
-    >
-      {state.routes.map((route, i) => {
-        const { options } = descriptors[route.key]
-        const itemStyle = options.tabBarItemStyle as ViewStyle | undefined
-        if (itemStyle?.display === "none") return null
-        const focused = state.index === i
-        const label = typeof options.title === "string" ? options.title : route.name
-        const icon = options.tabBarIcon?.({ focused, color: focused ? "#121014" : t.label, size: 20 })
-        const onPress = () => {
-          const e = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true })
-          if (!focused && !e.defaultPrevented) navigation.navigate(route.name, route.params)
-        }
-        return (
-          <Pressable
-            key={route.key}
-            onPress={onPress}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: focused }}
-            accessibilityLabel={label}
-            style={{ flex: 1, alignItems: "center", gap: 4 }}
-          >
-            <View style={{ width: 40, height: 30, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: focused ? t.mint : "transparent" }}>
-              {icon}
-            </View>
-            <Text style={{ fontFamily: focused ? font.bold : font.body, fontSize: 11, color: focused ? t.ink : t.label }}>{label}</Text>
-          </Pressable>
-        )
-      })}
     </View>
   )
 }

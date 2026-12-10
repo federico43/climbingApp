@@ -1,5 +1,5 @@
 import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
-import { Melt, Mono, PosterHeadline } from "@/components/paper"
+import { IconButton, Melt, Mono, PosterHeadline } from "@/components/paper"
 import { ScalePressable } from "@/components/ScalePressable"
 import { ScreenEntry } from "@/components/ScreenEntry"
 import { ScreenGradient } from "@/components/ScreenGradient"
@@ -7,6 +7,7 @@ import { SettingsButton } from "@/components/SettingsButton"
 import { AthleteDetail } from "@/components/coach/AthleteDetail"
 import { RosterList } from "@/components/coach/RosterList"
 import { useCoachRoster } from "@/hooks/useCoachRoster"
+import { useGoBack } from "@/hooks/useGoBack"
 import { filterRoster, INACTIVE_STEPS, type RosterFilter } from "@/utils/coachRoster"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { Ionicons } from "@expo/vector-icons"
@@ -36,6 +37,8 @@ export default function DesignScreen() {
   const P = usePaperScope()
   const styles = useSheet(stylesSheet)
   const router = useRouter()
+  // No tab bar any more: Back returns to where Design was opened from.
+  const goBack = useGoBack()
   const { width } = useWindowDimensions()
   const isWide = width >= WIDE
   const split = width >= SPLIT
@@ -129,6 +132,8 @@ export default function DesignScreen() {
   // on wide Paper layouts (design chat 2026-11-22).
   const toolButtons = (
     <View style={styles.tools}>
+      {/* Wide layouts have no top bar of their own: Back rides with the tools. */}
+      {isWide && <IconButton icon="chevron-back" label="Back" onPress={goBack} />}
       {TOOLS.map((t) => (
         <ScalePressable
           key={t.key}
@@ -181,6 +186,7 @@ export default function DesignScreen() {
                 </View>
               )}
               <View style={styles.topBar}>
+                {!isWide && <IconButton icon="chevron-back" label="Back" onPress={goBack} />}
                 {!P && <Text style={styles.title}>Coach</Text>}
                 {P && <View style={{ flex: 1 }} />}
                 {toolButtons}
