@@ -1,3 +1,4 @@
+// (Dec 1 removed 2026-12-11: that workout was done Nov 30 during the class and only saved Dec 1.)
 // Federico 2026-12-10: Paula Cadena trained these days in the gym but the
 // classes were never on the calendar (so the app counted 7 of her 13 sessions
 // and her 11-pack expired by date with "4 left"). This puts her on the roster
@@ -11,7 +12,7 @@
 import { CLASS_HOURS, WEEK_DAYS, addDays, classMs, formatTime, gymNow, mondayOfYmd } from "../../functions/aiProtocol/src/classRules.js"
 const TZ = "America/Bogota"
 const ATHLETE = "6a05bb5f001093ac29f6" // Paula Cadena
-const DAYS = ["2026-11-04", "2026-11-07", "2026-11-09", "2026-11-12", "2026-11-14", "2026-12-01"]
+const DAYS = ["2026-11-04", "2026-11-07", "2026-11-09", "2026-11-12", "2026-11-14"]
 const APPLY = process.argv.includes("--apply")
 const START = Number(process.argv.find((a) => a.startsWith("--start="))?.slice(8) ?? 9)
 const { APPWRITE_ENDPOINT: E, APPWRITE_PROJECT_ID: P, APPWRITE_API_KEY: K, APPWRITE_DATABASE_ID: DB } = process.env

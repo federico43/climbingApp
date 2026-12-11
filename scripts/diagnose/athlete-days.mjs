@@ -34,7 +34,10 @@ for (const s of sessions) {
   const blocks = parse(s.protocol)
   const att = parse(s.attempts)
   const extra = Object.entries(s).filter(([k, v]) => /place|location|gym|where|home|name|source/i.test(k) && typeof v === "string" && v.length < 60).map(([k, v]) => `${k}=${v}`).join(" ")
-  day(ymdOf(s.$createdAt)).w.push(`${ymdOf(s.$createdAt)} ${gymNow(new Date(s.$createdAt), TZ).hour.toFixed(1)}h blocks[${(Array.isArray(blocks) ? blocks : []).map((b) => b?.type ?? "?").join(",")}] attempts ${att.length} ${extra}`.trim())
+  // Day = when it was DONE (first attempt), not when it was saved (can be a day later, 2026-12-11).
+  const firstTs = att.map((a) => a?.timestamp).filter(Boolean).map((t) => new Date(t).getTime()).sort((a, b) => a - b)[0]
+  const doneOn = firstTs ? gymNow(new Date(firstTs), TZ).ymd : ymdOf(s.$createdAt)
+  day(doneOn).w.push(`${doneOn}${doneOn !== ymdOf(s.$createdAt) ? ` (saved ${ymdOf(s.$createdAt)})` : ""} ${gymNow(new Date(s.$createdAt), TZ).hour.toFixed(1)}h blocks[${(Array.isArray(blocks) ? blocks : []).map((b) => b?.type ?? "?").join(",")}] attempts ${att.length} ${extra}`.trim())
 }
 for (const c of classes) day(addDays(c.weekStart, c.day)).c.push(`${WEEK_DAYS[c.day]} ${formatTime(c.start)}${classMs(c, CLASS_HOURS) > at.ms ? " (upcoming)" : ""}`)
 for (const v of virtual) day(v.date).v.push("virtual")
