@@ -1,4 +1,6 @@
-import { PosterHeadline, usePaper } from "@/components/paper"
+import { Options, StartBar, usePaper } from "@/components/paper"
+import { SettingHelp, SettingName } from "@/components/paper/PaperRows"
+import { PartHero } from "@/components/workout/WorkoutHero"
 import { font } from "@/theme/paper/tokens"
 import {
   COLOURS, colourName, exactName, findProject, MAX_NAME, projectRows, wallName, WALLS, type ProjectList, type ProjectPick,
@@ -8,7 +10,7 @@ import {
   KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { ColourDot, InkBar, StrokeIcon, WallDrawing } from "./CoachParts"
+import { ColourDot, StrokeIcon, WallDrawing } from "./CoachParts"
 
 // "Choose your project" (Federico's design 2026-12-08, Main.dc.html): the
 // project's name (picked from the athlete's projects or a new one, in the
@@ -21,99 +23,79 @@ export function ChooseProject({ list, initial, onStart }: {
   onStart: (pick: ProjectPick) => void
 }) {
   const t = usePaper()
-  const dark = t.mode === "dark"
   const [pick, setPick] = useState<ProjectPick>(initial)
   const [sheet, setSheet] = useState(false)
   const hasName = !!pick.name.trim()
   const existing = (pick.pid ? findProject(list, pick.pid) : null) ?? (hasName ? exactName(list, pick.name) : null)
   const summary = `${colourName(pick.colour)} · ${wallName(pick.wall)}`
-  const cardStyle = {
-    borderRadius: 26, borderWidth: 1, gap: 10,
-    backgroundColor: dark ? t.card : "rgba(255,255,255,0.88)", borderColor: dark ? t.cardBorder : "rgba(18,16,20,0.06)",
-  }
-  const line = dark ? "rgba(241,236,228,0.25)" : "rgba(18,16,20,0.22)"
 
+  // Restyle canvas (board "Choose your project", Federico 2026-12-12): the
+  // screen's purpose as the big name, then the §5 settings on the paper:
+  // the project's name as a field, its colour as equal boxes with the hold
+  // dot, the wall angle as three drawn boxes; the ink bar.
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
-        {/* On the left like every other screen's title (Federico 2026-12-08). */}
-        <PosterHeadline size={82}>Project</PosterHeadline>
+      <PartHero title="Choose your project" l2="Project bouldering" />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 22, paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
+        <SettingName>Project name</SettingName>
+        <SettingHelp>Choose a project or name a new one.</SettingHelp>
+        <Pressable
+          onPress={() => setSheet(true)}
+          accessibilityRole="button"
+          accessibilityLabel={hasName ? `Project name, ${pick.name}` : "Project name, choose a project or name a new one"}
+          accessibilityHint="Opens your projects"
+          style={({ pressed }) => ({
+            marginTop: 10, height: 50, paddingHorizontal: 14, borderRadius: 14,
+            backgroundColor: t.inputFill, flexDirection: "row", alignItems: "center", gap: 10, opacity: pressed ? 0.8 : 1,
+          })}
+        >
+          <Text numberOfLines={1} style={{ flex: 1, fontFamily: hasName ? font.bold : font.body, fontSize: hasName ? 16 : 15, color: hasName ? t.ink : t.muted }}>
+            {hasName ? pick.name : "Choose a project or name a new one"}
+          </Text>
+          <StrokeIcon name="down" size={18} color={t.muted} />
+        </Pressable>
 
-        <View style={[cardStyle, { marginTop: 20, padding: 18 }]}>
-          <Text style={[styles.label, { color: t.label }]}>Project name</Text>
-          <Pressable
-            onPress={() => setSheet(true)}
-            accessibilityRole="button"
-            accessibilityLabel={hasName ? `Project name, ${pick.name}` : "Project name, choose a project or name a new one"}
-            accessibilityHint="Opens your projects"
-            style={({ pressed }) => ({
-              height: 52, paddingLeft: 16, paddingRight: 14, borderRadius: 16, borderWidth: 2, borderColor: line,
-              backgroundColor: dark ? t.inputFill : "#FFFFFF", flexDirection: "row", alignItems: "center", gap: 10, opacity: pressed ? 0.8 : 1,
-            })}
-          >
-            <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.bold, fontSize: 16, color: hasName ? t.ink : t.textMuted }}>
-              {hasName ? pick.name : "Choose a project or name a new one"}
-            </Text>
-            <StrokeIcon name="down" size={20} color={t.ink} />
-          </Pressable>
-        </View>
+        <SettingName style={{ marginTop: 22 }}>Colour</SettingName>
+        <Options
+          columns={3}
+          label="Colour"
+          options={COLOURS.map((c) => ({ key: c.id, label: c.label, dot: c.hex }))}
+          value={pick.colour}
+          onChange={(id) => setPick((p) => ({ ...p, colour: id }))}
+          style={{ marginTop: 10 }}
+        />
 
-        <View style={[cardStyle, { marginTop: 12, paddingVertical: 20, paddingHorizontal: 18, gap: 12 }]}>
-          <Text style={[styles.label, { color: t.label }]}>Colour</Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {COLOURS.map((c) => {
-              const on = pick.colour === c.id
-              return (
-                <Pressable
-                  key={c.id}
-                  onPress={() => setPick((p) => ({ ...p, colour: c.id }))}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: on }}
-                  accessibilityLabel={c.label}
-                  style={{
-                    height: 44, paddingHorizontal: 16, borderRadius: 22, borderWidth: 2, flexDirection: "row", alignItems: "center", gap: 8,
-                    borderColor: on ? t.mint : line, backgroundColor: on ? t.mint : "transparent",
-                  }}
-                >
-                  <ColourDot hex={c.hex} />
-                  <Text style={{ fontFamily: font.bold, fontSize: 15, color: on ? "#121014" : t.ink }}>{c.label}</Text>
-                </Pressable>
-              )
-            })}
-          </View>
-
-          <Text style={[styles.label, { color: t.label, marginTop: 8 }]}>Wall angle</Text>
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            {WALLS.map((w) => {
-              const on = pick.wall === w.id
-              return (
-                <Pressable
-                  key={w.id}
-                  onPress={() => setPick((p) => ({ ...p, wall: w.id }))}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: on }}
-                  accessibilityLabel={w.label}
-                  style={{
-                    flex: 1, height: 92, borderRadius: 18, borderWidth: 2, alignItems: "center", justifyContent: "center", gap: 6,
-                    borderColor: on ? t.mint : line, backgroundColor: on ? t.mint : "transparent",
-                  }}
-                >
-                  <WallDrawing wall={w.id} color={on ? "#121014" : undefined} />
-                  <Text style={[styles.label, { fontFamily: font.mono, color: on ? "#121014" : t.ink }]}>{w.label}</Text>
-                </Pressable>
-              )
-            })}
-          </View>
+        <SettingName style={{ marginTop: 22 }}>Wall angle</SettingName>
+        <View accessibilityRole="radiogroup" accessibilityLabel="Wall angle" style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+          {WALLS.map((w) => {
+            const on = pick.wall === w.id
+            return (
+              <Pressable
+                key={w.id}
+                onPress={() => setPick((p) => ({ ...p, wall: w.id }))}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={w.label}
+                style={{
+                  flex: 1, height: 74, borderRadius: 14, borderWidth: 1.5, alignItems: "center", justifyContent: "center", gap: 5,
+                  borderColor: on ? t.ink : t.outline, backgroundColor: on ? t.ink : "transparent",
+                }}
+              >
+                <WallDrawing wall={w.id} color={on ? t.paper : t.ink} />
+                <Text style={{ fontFamily: font.bold, fontSize: 13, color: on ? t.paper : t.ink }}>{w.label}</Text>
+              </Pressable>
+            )
+          })}
         </View>
       </ScrollView>
 
-      <InkBar
-        label={hasName && existing ? "Continue project" : "Start project"}
-        sub={summary}
-        icon="play"
-        onPress={() => (hasName ? onStart({ ...pick, pid: existing?.id ?? null, name: pick.name.trim() }) : setSheet(true))}
-        style={{ position: "absolute", left: 16, right: 16, bottom: 16 }}
-      />
+      <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
+        <StartBar
+          label={hasName && existing ? "Continue project" : "Start project"}
+          sub={summary}
+          onPress={() => (hasName ? onStart({ ...pick, pid: existing?.id ?? null, name: pick.name.trim() }) : setSheet(true))}
+        />
+      </View>
 
       <ProjectSheet
         visible={sheet}

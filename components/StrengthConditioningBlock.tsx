@@ -888,6 +888,8 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     return (
       <ScIntro
         title={blockTitle}
+        l2={(block as any).timeLimit ? `${(block as any).timeLimit} min` : `${block.exercises.length} exercise${block.exercises.length === 1 ? "" : "s"}`}
+        startSub={`${block.rounds} round${block.rounds === 1 ? "" : "s"}`}
         rows={block.exercises.map((_, i) => introRow(i))}
         note={block.description}
         startLabel={prefillReady ? "Start" : "Loading…"}
