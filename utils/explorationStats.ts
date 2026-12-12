@@ -1,10 +1,12 @@
 // Route exploration stats (the coach's Stats tab, and the old Home card):
 // the points of each exploration session, plus the last one's tops, hardest
-// colour and walls. Pure: no React Native imports.
+// colour and walls, and what the athlete noticed after part 1 (the chips of
+// the two questions). Pure: no React Native imports.
 
-import { EXPLORATION_BLOCK_TYPE, routePoints, wallLabel, WALLS } from "@/utils/routeExploration"
+import { EXPLORATION_BLOCK_TYPE, routePoints, wallLabel, WALLS, WENT_WELL } from "@/utils/routeExploration"
 import { BoulderLevelOptions, colourIndex, colourLabel } from "@/utils/boulderColours"
 import type { Voice } from "@/utils/homeStatus"
+import { FALL_REASONS } from "@/utils/progression/projectBouldering"
 
 export interface ExplorationSessionInput {
   $createdAt: string
@@ -179,4 +181,100 @@ export function wallInsight(rows: WallRow[], voice: Voice = "athlete"): string {
   const top = withTops.filter((r) => colourIndex(r.hardest) === highest)
   if (top.length === 1 && withTops.length > 1) out.push(`${coach ? "Their" : "Your"} hardest top is on ${wallLabel(top[0].wall)}.`)
   return out.join(" ")
+}
+
+// ── What they noticed after part 1 (coach Stats, Federico 2026-12-12) ──
+
+export interface ChipCount {
+  key: string
+  count: number // sessions it was picked in
+}
+
+export interface AnswerNote {
+  text: string
+  day: string // local "YYYY-MM-DD"
+}
+
+export interface ExplorationAnswers {
+  // Explorations with the questions answered (saved when part 2 ends), the
+  // newest `limit`; several the same day count as one.
+  sessions: number
+  // Each chip picked at least once, with how many of those sessions it came
+  // up in: most picked first, the questions' own order on a tie.
+  wrong: ChipCount[]
+  well: ChipCount[]
+  // How many of those sessions were asked "what went well" (sessions from
+  // before that question weren't), and the first of them when it's fewer
+  // than `sessions`.
+  wellSessions: number
+  wellSince: string | null
+  // The latest "Anything else?" note of each question, if any.
+  wrongNote: AnswerNote | null
+  wellNote: AnswerNote | null
+}
+
+interface AnsweredDay {
+  day: string
+  wrong: Set<string>
+  well: Set<string> | null // null: not asked
+  wrongNote: { text: string; at: number } | null
+  wellNote: { text: string; at: number } | null
+}
+
+function countChips(sets: Set<string>[], order: readonly { key: string }[]): ChipCount[] {
+  const counts = new Map<string, number>()
+  for (const set of sets) for (const k of set) counts.set(k, (counts.get(k) ?? 0) + 1)
+  const rank = (k: string) => { const i = order.findIndex((o) => o.key === k); return i < 0 ? order.length : i }
+  return [...counts.entries()]
+    .map(([key, count]) => ({ key, count }))
+    .sort((a, b) => b.count - a.count || rank(a.key) - rank(b.key))
+}
+
+const keysOf = (v: unknown): string[] => (Array.isArray(v) ? v.filter((k): k is string => typeof k === "string" && !!k) : [])
+
+// The chips the athlete picked after part 1 over their last `limit`
+// answered explorations: what went wrong and what went well, counted once
+// per session, plus their latest notes.
+export function explorationAnswers(sessions: ExplorationSessionInput[], limit = 5): ExplorationAnswers {
+  const days = new Map<string, AnsweredDay>()
+  for (const s of sessions) {
+    let arr: any[] = []
+    try { arr = JSON.parse(s.attempts || "[]") } catch { continue }
+    if (!Array.isArray(arr)) continue
+    const ex = arr.filter((a) => a?.type === EXPLORATION_BLOCK_TYPE)
+    const answer = ex.find((a) => a.part === 2)
+    if (!answer) continue
+    const first = ex.find((a) => typeof a.timestamp === "number")
+    const at = typeof answer.timestamp === "number" ? answer.timestamp : first ? first.timestamp : new Date(s.$createdAt).getTime()
+    const day = localDay(first ? first.timestamp : new Date(s.$createdAt).getTime())
+    const d = days.get(day) ?? { day, wrong: new Set<string>(), well: null, wrongNote: null, wellNote: null }
+    for (const k of keysOf(answer.fallReasons)) d.wrong.add(k)
+    if (Array.isArray(answer.wentWell)) {
+      d.well = d.well ?? new Set<string>()
+      for (const k of keysOf(answer.wentWell)) d.well.add(k)
+    }
+    const note = typeof answer.notes === "string" ? answer.notes.trim() : ""
+    if (note && (!d.wrongNote || at >= d.wrongNote.at)) d.wrongNote = { text: note, at }
+    const wellNote = typeof answer.wellNotes === "string" ? answer.wellNotes.trim() : ""
+    if (wellNote && (!d.wellNote || at >= d.wellNote.at)) d.wellNote = { text: wellNote, at }
+    days.set(day, d)
+  }
+  const recent = [...days.values()].sort((a, b) => a.day.localeCompare(b.day)).slice(-limit)
+  const asked = recent.filter((d) => d.well != null)
+  const latest = (pick: (d: AnsweredDay) => { text: string } | null): AnswerNote | null => {
+    for (let i = recent.length - 1; i >= 0; i--) {
+      const n = pick(recent[i])
+      if (n) return { text: n.text, day: recent[i].day }
+    }
+    return null
+  }
+  return {
+    sessions: recent.length,
+    wrong: countChips(recent.map((d) => d.wrong), FALL_REASONS),
+    well: countChips(asked.map((d) => d.well as Set<string>), WENT_WELL),
+    wellSessions: asked.length,
+    wellSince: asked.length > 0 && asked.length < recent.length ? asked[0].day : null,
+    wrongNote: latest((d) => d.wrongNote),
+    wellNote: latest((d) => d.wellNote),
+  }
 }

@@ -10,7 +10,7 @@ import { VideoPlayerModal } from "@/components/VideoPlayerModal"
 import { getVideoById, type VideoRow } from "@/services/videoStorage"
 import { fallReasonLabel, PROJECT_V2 } from "@/utils/progression/projectBouldering"
 import { colourLabel } from "@/utils/boulderColours"
-import { formatPoints, routePoints, summarizeExploration, wallLabel } from "@/utils/routeExploration"
+import { formatPoints, routePoints, summarizeExploration, wallLabel, wentWellLabel } from "@/utils/routeExploration"
 import { parseVariations, variationHolds, type RouteVariations, type VariationKey } from "@/utils/sequenceVariations"
 import { Ionicons } from "@expo/vector-icons"
 import React, { useEffect, useMemo, useState } from "react"
@@ -273,7 +273,8 @@ function CoachBlockView({ attempts, canGiveFeedback }: { attempts: any[]; canGiv
 // ─── Route exploration view ───────────────────────────────────────────────────
 
 // Part 1: goes and sent / tried per colour, each route with its wall and go.
-// Part 2: what they realised they did wrong in part 1, and their note.
+// Part 2: what they realised they did wrong in part 1 and what went well
+// (sessions from before that question have only the first), with their notes.
 function ExplorationBlockView({ attempts }: { attempts: any[] }) {
   const C = useC()
   const styles = useSheet(stylesSheet)
@@ -298,6 +299,12 @@ function ExplorationBlockView({ attempts }: { attempts: any[] }) {
         Part 2 · did wrong: {!sum.answered ? "not answered" : sum.reasons.map(fallReasonLabel).join(", ") || "nothing picked"}
       </Text>
       {!!sum.notes && <Text style={styles.attemptLabel}>“{sum.notes}”</Text>}
+      {sum.wellAsked && (
+        <Text style={styles.blockStats}>
+          Part 2 · went well: {sum.wentWell.map(wentWellLabel).join(", ") || "nothing picked"}
+        </Text>
+      )}
+      {!!sum.wellNotes && <Text style={styles.attemptLabel}>“{sum.wellNotes}”</Text>}
     </View>
   )
 }

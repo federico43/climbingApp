@@ -6,8 +6,9 @@ import assert from "node:assert/strict"
 import {
   EXPLORATION_DEFAULT_DESCRIPTION, explorationDescription, explorationNotes, explorationAllowed, explorationGoes, explorationStartColour, hasExplorationBlock, isMonday, mondayOf,
   nextExplorationColour, notSentColours, summarizeExploration, routePoints, explorationPoints, formatPoints, lastExploration,
-  breathAt, explorationFocusSlides, warmupColours,
+  breathAt, explorationFocusSlides, warmupColours, WENT_WELL, wentWellLabel,
 } from "@/utils/routeExploration"
+import { FALL_REASONS } from "@/utils/progression/projectBouldering"
 import { planEndFor, workoutSpec, type BuiltPlanWorkout, type PlanShape } from "@/utils/planRotation"
 import { buildPlanWorkout } from "@/utils/planWorkout"
 import { summarizeSpec } from "@/utils/workoutSummary"
@@ -52,6 +53,23 @@ assert.equal(sum.topSent, "blue")
 assert.equal(sum.answered, true)
 assert.deepEqual(sum.reasons, ["beta"])
 assert.equal(summarizeExploration([{ success: false, level: "blue", part: 1 }]).answered, false)
+// Saved before "what went well" existed: not asked.
+assert.equal(sum.wellAsked, false)
+assert.deepEqual(sum.wentWell, [])
+// Both questions answered; an empty pick still counts as asked.
+{
+  const both = summarizeExploration([
+    { success: true, level: "blue", wall: "slab", tries: 1, part: 1 },
+    { success: false, part: 2, fallReasons: ["commitment"], notes: "scared up top", wentWell: ["beta", "feet"], wellNotes: "breathing helped" },
+  ])
+  assert.deepEqual([both.reasons, both.wentWell, both.wellAsked, both.notes, both.wellNotes], [["commitment"], ["beta", "feet"], true, "scared up top", "breathing helped"])
+  assert.equal(summarizeExploration([{ success: false, part: 2, fallReasons: [], wentWell: [] }]).wellAsked, true)
+}
+// One "went well" chip per "went wrong" chip, same order.
+assert.deepEqual(WENT_WELL.map((w) => w.label), ["Good beta", "Clean execution", "Precise feet", "Felt fresh", "Committed"])
+assert.equal(WENT_WELL.length, FALL_REASONS.length)
+assert.equal(wentWellLabel("fresh"), "Felt fresh")
+assert.equal(wentWellLabel("unknown"), "unknown")
 
 assert.equal(explorationNotes("at *{colour}*. Every {colour}?", "green"), "at *Green*. Every Green?")
 assert.equal(explorationNotes("at {colour}", "black"), "at Black")

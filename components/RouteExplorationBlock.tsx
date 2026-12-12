@@ -15,7 +15,7 @@ import {
   BREATH_IN_MS, BREATH_OUT_MS, EXPLORATION_BREATHING_MIN, EXPLORATION_BREATHING_NOTES,
   EXPLORATION_INTRO_NOTES, EXPLORATION_MAX_TRIES, EXPLORATION_PART_MIN, EXPLORATION_PROJECT_NOTES, EXPLORATION_WARMUP_MIN, EXPLORATION_WARMUP_NOTES,
   explorationDescription, explorationNotes, explorationStartColour, formatPoints, lastExploration,
-  routePoints, summarizeExploration, wallLabel, WALLS, warmupColours, type ExplorationSummary,
+  routePoints, summarizeExploration, wallLabel, WALLS, WENT_WELL, warmupColours, type ExplorationSummary,
 } from "@/utils/routeExploration"
 import { Palette, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { clockText } from "@/utils/timerDial"
@@ -29,8 +29,8 @@ import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, V
 // test (ExplorationSessionBlock). Part 1 Explore: pick colour, wall and go,
 // then "+ Log route"; the athlete moves up a colour on their own, and
 // "Finish early" ends the part. Right after it (review, then "what did you
-// realise you did wrong"), Part 2 Project: a timer on the routes that
-// didn't go. Routes live in the logged attempts, so a resumed workout picks
+// realise you did wrong", then "what went well"), Part 2 Project: a timer
+// on the routes that didn't go. Routes live in the logged attempts, so a resumed workout picks
 // up where it was.
 // Each screen shows only the instructions for its own step (audit
 // 2026-11-26): the intro the four parts, Part 1's coach notes on its intro,
@@ -40,7 +40,7 @@ import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, V
 // first time, slides explain why (components/ExplorationFocusSlides.tsx).
 
 // review = part 1's points vs last time, before part 2 (coach 2026-11-05).
-type Phase = "intro" | "warmup" | "breathingIntro" | "breathing" | "flashIntro" | "flash" | "review" | "question" | "projectIntro" | "project" | "done"
+type Phase = "intro" | "warmup" | "breathingIntro" | "breathing" | "flashIntro" | "flash" | "review" | "question" | "questionWell" | "projectIntro" | "project" | "done"
 
 const RESULTS = [
   { label: "1st go", tries: 1, sent: true },
@@ -94,6 +94,8 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
   const [result, setResult] = useState(0)
   const [reasons, setReasons] = useState<string[]>([])
   const [notes, setNotes] = useState("")
+  const [wentWell, setWentWell] = useState<string[]>([])
+  const [wellNotes, setWellNotes] = useState("")
   // The previous exploration, for the review (undefined = still loading).
   const [last, setLast] = useState<{ date: string; summary: ExplorationSummary } | null | undefined>(undefined)
 
@@ -177,7 +179,14 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
   }
 
   function save() {
-    logAttempt({ success: false, part: 2, fallReasons: reasons, notes: notes.trim() || undefined })
+    logAttempt({
+      success: false,
+      part: 2,
+      fallReasons: reasons,
+      notes: notes.trim() || undefined,
+      wentWell,
+      wellNotes: wellNotes.trim() || undefined,
+    })
     setPhase("done")
     goToNextBlock()
   }
@@ -445,21 +454,42 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
     )
   }
 
-  // ── Question, right after part 1 ───────────────────────────────────────────
-  // What they realised is kept with the part 2 attempt, saved when part 2
-  // ends (a block with that attempt counts as finished).
-  if (phase === "question") {
-    const toggle = (key: string) => setReasons((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]))
+  // ── Two questions, right after part 1 ──────────────────────────────────────
+  // What went wrong, then what went well (board 8B, Federico 2026-12-12):
+  // the same screen with its own chips and note. The answers are kept with
+  // the part 2 attempt, saved when part 2 ends (a block with that attempt
+  // counts as finished). Back goes one step back: the review, then the
+  // first question.
+  const chipQuestion = (q: {
+    title: string
+    question: string
+    options: readonly { key: string; label: string }[]
+    picked: string[]
+    setPicked: (update: (prev: string[]) => string[]) => void
+    well: boolean
+    note: string
+    setNote: (text: string) => void
+    onBack: () => void
+    next: string
+    onNext: () => void
+  }) => {
+    const toggle = (key: string) => q.setPicked((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]))
     return (
       <View style={shared_styles.screen}>
-        <TopBar title="Part 1 · What went wrong" />
+        <TopBar title={q.title} onBack={q.onBack} />
         <ScrollView contentContainerStyle={styles.questionContent} keyboardShouldPersistTaps="handled">
-          <Text style={styles.question}>What did you realise you did wrong in the first {flashMin} minutes?</Text>
+          <Text style={styles.question}>{q.question}</Text>
           <View style={styles.chipRow}>
-            {FALL_REASONS.map((r) => {
-              const on = reasons.includes(r.key)
+            {q.options.map((r) => {
+              const on = q.picked.includes(r.key)
               return (
-                <Pressable key={r.key} onPress={() => toggle(r.key)} style={[styles.reasonChip, on && styles.reasonChipOn]}>
+                <Pressable
+                  key={r.key}
+                  onPress={() => toggle(r.key)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: on }}
+                  style={[styles.reasonChip, on && (q.well ? styles.wellChipOn : styles.reasonChipOn)]}
+                >
                   <Text style={[styles.reasonChipText, on && styles.reasonChipTextOn]}>{r.label}</Text>
                 </Pressable>
               )
@@ -467,18 +497,50 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
           </View>
           <TextInput
             style={styles.input}
-            value={notes}
-            onChangeText={setNotes}
+            value={q.note}
+            onChangeText={q.setNote}
             placeholder="Anything else? (optional)"
             placeholderTextColor={C.textMuted}
             multiline
           />
         </ScrollView>
         <View style={shared_styles.footer}>
-          <CustomButton title="Go to part 2" onPress={() => setPhase("projectIntro")} />
+          <CustomButton title={q.next} onPress={q.onNext} />
         </View>
       </View>
     )
+  }
+
+  if (phase === "question") {
+    return chipQuestion({
+      title: "Part 1 · What went wrong",
+      question: `What did you realise you did wrong in the first ${flashMin} minutes?`,
+      options: FALL_REASONS,
+      picked: reasons,
+      setPicked: setReasons,
+      well: false,
+      note: notes,
+      setNote: setNotes,
+      onBack: () => setPhase("review"),
+      next: "Next · What went well",
+      onNext: () => setPhase("questionWell"),
+    })
+  }
+
+  if (phase === "questionWell") {
+    return chipQuestion({
+      title: "Part 1 · What went well",
+      question: `What went well in the first ${flashMin} minutes?`,
+      options: WENT_WELL,
+      picked: wentWell,
+      setPicked: setWentWell,
+      well: true,
+      note: wellNotes,
+      setNote: setWellNotes,
+      onBack: () => setPhase("question"),
+      next: "Go to part 2",
+      onNext: () => setPhase("projectIntro"),
+    })
   }
 
   // ── Review (after part 1) / Done ─────────────────────────────────────────────
@@ -552,7 +614,7 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
           style={[styles.startButton, { width: "100%" }]}
           onPress={phase === "review" ? () => setPhase("question") : goToNextBlock}
         >
-          <Text style={styles.startButtonText}>{phase === "review" ? "Next · one question" : nextLabel}</Text>
+          <Text style={styles.startButtonText}>{phase === "review" ? "Next · two questions" : nextLabel}</Text>
         </Pressable>
       </ScrollView>
     </View>
@@ -663,6 +725,7 @@ const sheet = paperSheet((C) => StyleSheet.create({
   question: { fontSize: 18, fontWeight: "700", color: C.textPrimary, lineHeight: 24 },
   reasonChip: { paddingHorizontal: 16, paddingVertical: 12, borderRadius: 22, borderWidth: 1.5, borderColor: C.border, backgroundColor: C.surface },
   reasonChipOn: { backgroundColor: C.red, borderColor: C.red },
+  wellChipOn: { backgroundColor: C.green, borderColor: C.green },
   reasonChipText: { fontSize: 15, fontWeight: "600", color: C.textPrimary },
   reasonChipTextOn: { color: C.onAccent, fontWeight: "800" },
   input: { minHeight: 80, backgroundColor: C.surface, borderRadius: 12, padding: 12, color: C.textPrimary, fontSize: 15, textAlignVertical: "top" },
