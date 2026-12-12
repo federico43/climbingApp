@@ -11,9 +11,10 @@ import { BoulderLevelOptions, colourIndex, colourLabel } from "@/utils/boulderCo
 //   on, or "not sent". All sent at a colour → the next colour; any not sent
 //   once the colour is tried → straight to part 2. After moving up, the
 //   athlete tries every route of the new colour until time runs out.
+//   Between the parts, two quick questions: what went wrong in part 1 (the
+//   project bouldering fall reasons) and what went well (WENT_WELL, below).
 //   Part 2, Project (25 min): the routes that didn't go, worked with more
-//   rest. At the end: did you work something out, and what did you notice
-//   (the project bouldering fall reasons).
+//   rest. The answers are saved with part 2.
 // Only for Fear management plans, where it takes the constraint warm-up's
 // place (utils/planRotation.ts). Pure: no React Native imports.
 
@@ -246,11 +247,32 @@ export function formatPoints(n: number): string {
   return n % 1 === 0 ? String(n) : n.toFixed(1)
 }
 
+// ─── After part 1: what went well ────────────────────────────────────────────
+
+// The second question after part 1 (Federico 2026-12-12, board 8B): one chip
+// for each "what went wrong" chip (FALL_REASONS), in the same order, so the
+// coach can read the two side by side: Wrong beta / Good beta, Poor
+// execution / Clean execution, Slipped / Precise feet, Pumped / tired /
+// Felt fresh, Didn't commit / Committed.
+export const WENT_WELL = [
+  { key: "beta", label: "Good beta" },
+  { key: "execution", label: "Clean execution" },
+  { key: "feet", label: "Precise feet" },
+  { key: "fresh", label: "Felt fresh" },
+  { key: "commitment", label: "Committed" },
+] as const
+
+export function wentWellLabel(key: string): string {
+  return WENT_WELL.find((w) => w.key === key)?.label ?? key
+}
+
 // ─── Saved attempts ──────────────────────────────────────────────────────────
 
 // What the block logs: one attempt per route in part 1 (part 1, level =
-// colour, wall, tries, success = sent) and one for part 2 (part 2, what
-// they realised they did wrong in part 1: fallReasons, notes).
+// colour, wall, tries, success = sent) and one for part 2 (part 2) with the
+// answers to the two questions after part 1: what went wrong (fallReasons,
+// notes) and what went well (wentWell, wellNotes). wentWell is always saved,
+// empty when nothing was picked; sessions from before the question have none.
 export interface ExplorationAttemptLike {
   success: boolean
   level?: string
@@ -259,6 +281,8 @@ export interface ExplorationAttemptLike {
   part?: number
   fallReasons?: string[]
   notes?: string
+  wentWell?: string[]
+  wellNotes?: string
 }
 
 export interface ExplorationSummary {
@@ -270,10 +294,15 @@ export interface ExplorationSummary {
   // Same per wall, in WALLS order.
   byWall: { wall: string; sent: number; tried: number; points: number }[]
   topSent: string | null
-  // Part 2's question answered (what they realised they did wrong).
+  // The questions after part 1 answered (saved with part 2): what went
+  // wrong (reasons, notes) and what went well (wentWell, wellNotes;
+  // wellAsked is false on sessions from before that question).
   answered: boolean
   reasons: string[]
   notes: string
+  wellAsked: boolean
+  wentWell: string[]
+  wellNotes: string
 }
 
 export function summarizeExploration(attempts: ExplorationAttemptLike[]): ExplorationSummary {
@@ -299,6 +328,9 @@ export function summarizeExploration(attempts: ExplorationAttemptLike[]): Explor
     answered: !!part2,
     reasons: part2?.fallReasons ?? [],
     notes: part2?.notes ?? "",
+    wellAsked: Array.isArray(part2?.wentWell),
+    wentWell: part2?.wentWell ?? [],
+    wellNotes: part2?.wellNotes ?? "",
   }
 }
 
