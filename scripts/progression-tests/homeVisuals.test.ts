@@ -50,6 +50,10 @@ import { ADAPTATION_COLOR } from "@/utils/adaptations"
   assert.ok(bars[0].height > bars[1].height && bars[1].height > bars[2].height)
   assert.equal(bars[0].now, true)
   assert.equal(bars[1].now, false)
+  // A past session: every part dark.
+  const done = columnBars(parts.map((p) => ({ ...p, now: true })), 294)
+  assert.ok(done.every((b) => b.now))
+  assert.equal(done[2].tone, barTone(ADAPTATION_COLOR.conditioning, true))
   // Tiny parts keep room for their name.
   const tiny = columnBars([
     { title: "Warm-up", detail: "", minutes: 2, color: "#4FA3E0" },

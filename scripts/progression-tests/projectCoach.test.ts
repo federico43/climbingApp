@@ -10,7 +10,7 @@ import {
 } from "@/utils/projectCoach"
 import {
   coachRun, dayNumber, EMPTY_LIST, homeProjects, listAfterRuns, listAfterSession, MAX_PROJECTS, MAX_SESSIONS, parseProjectList,
-  projectMessages, projectRows, projectStart, serializeProjectList, type ProjectList,
+  projectDetail, projectGroups, projectMessages, projectRows, projectStart, serializeProjectList, type ProjectList,
 } from "@/utils/projects"
 
 const say = (s: Sentence) => `${s.pre}${s.hi}${s.post}`.replace(/ /g, " ")
@@ -371,6 +371,20 @@ const sessionLog: Entry[] = [
   l = listAfterSession(l, other, [{ k: "topped" }], 0, NOW + 3 * DAY)
   assert.deepEqual(homeProjects(l).map((c) => c.name), ["Techo negro"])
   assert.ok(projectRows(l, "").find((r) => r.name === "La rampa")?.meta.endsWith("Topped"))
+
+  // Settings › Projects: not topped, then topped (no "Topped" tag there).
+  const groups = projectGroups(l)
+  assert.deepEqual(groups.open.map((r) => r.name), ["Techo negro"])
+  assert.deepEqual(groups.topped.map((r) => [r.name, r.meta.endsWith("Topped")]), [["La rampa", false]])
+  const techo = l.projects.find((x) => x.name === "Techo negro")!
+  const rampa = l.projects.find((x) => x.name === "La rampa")!
+  const detail = projectDetail(techo)
+  assert.equal(detail.chip, "Black · Overhang · 2 sessions")
+  assert.equal(detail.holds, "Black holds · Overhang")
+  assert.match(detail.since, /^2 sessions · since \d{1,2} [A-Z][a-z]{2}$/)
+  assert.deepEqual(detail.days.map((d) => d.label), ["Session 2", "Session 1 · new"])
+  assert.match(detail.days[0].day, /^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}$/)
+  assert.equal(say(projectDetail(rampa).next).startsWith("Topped on "), true)
 
   // Round trip; an unknown or old shape is empty.
   assert.deepEqual(parseProjectList(serializeProjectList(l)), l)

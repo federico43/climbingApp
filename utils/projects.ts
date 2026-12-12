@@ -6,7 +6,7 @@
 // scripts/project-guide/create-column.mjs) and on the phone
 // (services/projects.ts). Pure: the Node tests read it too.
 
-import { BoulderLevelOptions } from "./boulderColours"
+import { BoulderLevelOptions } from "@/utils/boulderColours"
 import {
   ADJUSTS_BEFORE_BETA, isCoachEvent, keysText, nextTimeSentence, replay, summarize,
   type CoachEvent, type Entry, type KeyId, type LastTime, type PlanId, type ProjectStart, type Sentence,
@@ -295,6 +295,60 @@ export function projectRows(l: ProjectList, query: string): ProjectRow[] {
         p.topped != null ? "Topped" : null,
       ].filter(Boolean).join(" · "),
     }))
+}
+
+// ─── Settings › Projects (restyle canvas, boards "Projects" and "Project") ────
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+// "Mon 7 Dec"
+export function weekdayLabel(d: number): string {
+  const x = new Date(d * 86400000)
+  return `${WEEKDAYS[x.getUTCDay()]} ${dayLabel(d)}`
+}
+
+// The list: not topped yet (last worked on first), then topped.
+export function projectGroups(l: ProjectList): { open: ProjectRow[]; topped: ProjectRow[] } {
+  const rows = projectRows(l, "").map((r) => ({ ...r, meta: r.meta.replace(/ · Topped$/, "") }))
+  return { open: rows.filter((r) => !r.topped), topped: rows.filter((r) => r.topped) }
+}
+
+export interface ProjectDetail {
+  id: string
+  name: string
+  hex: string
+  chip: string            // "Black · Overhang · 5 sessions"
+  holds: string           // "Black holds · Overhang"
+  since: string           // "5 sessions · since 24 Nov"
+  next: Sentence
+  keys: string | null
+  clips: number
+  topped: boolean
+  days: { key: string; day: string; label: string }[]   // newest first: "Mon 7 Dec" · "Session 5"
+}
+
+// One project: how the last session ended, its keys and its days.
+export function projectDetail(p: Project): ProjectDetail {
+  const keys = projectKeys(p)
+  const n = `${p.count} ${p.count === 1 ? "session" : "sessions"}`
+  const days = [...p.sessions].reverse().map(([d], i) => {
+    const number = p.count - i
+    return { key: `${d}-${i}`, day: weekdayLabel(d), label: number === 1 ? "Session 1 · new" : `Session ${number}` }
+  })
+  return {
+    id: p.id,
+    name: p.name,
+    hex: colourHex(p.colour),
+    chip: `${colourName(p.colour)} · ${wallName(p.wall)} · ${n}`,
+    holds: `${colourName(p.colour)} holds · ${wallName(p.wall)}`,
+    since: `${n} · since ${dayLabel(dayNumber(p.created))}`,
+    next: p.topped != null
+      ? { pre: "", hi: `Topped on ${dayLabel(dayNumber(p.topped))}`, post: "." }
+      : p.last ? nextTimeSentence(p.last) : { pre: "Next time, ", hi: "film your first go", post: "." },
+    keys: keys.length ? keysText(keys) : null,
+    clips: p.clips,
+    topped: p.topped != null,
+    days,
+  }
 }
 
 export const exactName = (l: ProjectList, name: string) =>

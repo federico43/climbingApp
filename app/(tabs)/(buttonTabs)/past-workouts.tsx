@@ -1,35 +1,43 @@
-import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
+import { paperSheet, useSheet } from "@/theme/paper/legacy"
 import { font } from "@/theme/paper/tokens"
 import { ConsumeAuth } from "@/components/auth-context"
 import { ScreenGradient } from "@/components/ScreenGradient"
 import { SessionDetailModal } from "@/components/SessionDetailModal"
 import { SubScreenHeader } from "@/components/SubScreenHeader"
 import { useWorkoutContext } from "@/contexts/WorkoutContext"
-import { getSessions, SessionRow } from "@/services/BoulderGraphService"
+import { getSessions, listAthleteTemplates, SessionRow } from "@/services/BoulderGraphService"
 import { useSessionSyncState } from "@/services/sessionSyncQueue"
 import {
   countSessionsInMonth,
   countUniqueDaysInRange,
   getMondayOfWeek,
   sessionDateStr,
+  toDateStr,
 } from "@/utils/sessionDates"
+import { MonoText } from "@/components/home/day/parts"
+import { usePaper } from "@/components/paper"
+import { MonthGrid } from "@/components/paper/MonthGrid"
+import { Facts } from "@/components/paper/PaperRows"
+import { MONTH_NAMES, shiftMonth } from "@/utils/monthGrid"
 import { useFocusEffect } from "@react-navigation/native"
-import { LinearGradient } from "expo-linear-gradient"
 import { useCallback, useEffect, useState } from "react"
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native"
-import { Calendar } from "react-native-calendars"
-import { SafeAreaView } from "react-native-safe-area-context"
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text } from "react-native"
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { freshReads } from "@/utils/readCache"
 
 // Settings › Past workouts — training-consistency calendar (tap a trained
 // day for its sessions) and weekly / monthly counts. Moved here from Home.
+// Home style (restyle canvas, board "Past workouts"): the month's sessions
+// are the big name, the calendar sits on the paper (trained days in ink),
+// the weeks as two facts.
 export default function PastWorkoutsScreen() {
-  const C = useC()
-  const P = usePaperScope()
+  const t = usePaper()
+  const insets = useSafeAreaInsets()
   const styles = useSheet(stylesSheet)
   const { User } = ConsumeAuth()
   const workoutCtx = useWorkoutContext()
   const [sessions, setSessions] = useState<SessionRow[]>([])
+  const [names, setNames] = useState<Map<string, string>>(new Map())
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
@@ -38,13 +46,18 @@ export default function PastWorkoutsScreen() {
 
   const load = useCallback(async () => {
     try {
-      setSessions(await getSessions())
+      const [rows, workouts] = await Promise.all([
+        getSessions(),
+        User ? listAthleteTemplates(User.$id, { migrate: false }).catch(() => []) : [],
+      ])
+      setSessions(rows)
+      setNames(new Map(workouts.map((w) => [w.$id, w.name])))
     } catch (e) {
       console.error(e)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [User])
 
   useFocusEffect(
     useCallback(() => {
@@ -59,13 +72,13 @@ export default function PastWorkoutsScreen() {
   }, [User, load, workoutCtx.refreshKey])
 
 
-  const trainedDays: Record<string, any> = {}
-  for (const s of sessions) {
-    trainedDays[sessionDateStr(s)] = { marked: true, dotColor: C.textSecondary }
-  }
+  const trained = new Set(sessions.map(sessionDateStr))
 
   const today = new Date()
-  const sessionsThisMonth = countSessionsInMonth(sessions, today.getFullYear(), today.getMonth())
+  const todayKey = toDateStr(today)
+  const [shown, setShown] = useState({ year: today.getFullYear(), month: today.getMonth() })
+  const thisMonth = shown.year === today.getFullYear() && shown.month === today.getMonth()
+  const sessionsShown = countSessionsInMonth(sessions, shown.year, shown.month)
   const weekStart = getMondayOfWeek(today, 0)
   const weekEnd = new Date(weekStart); weekEnd.setDate(weekEnd.getDate() + 6)
   const lastWeekStart = getMondayOfWeek(today, -1)
@@ -73,21 +86,24 @@ export default function PastWorkoutsScreen() {
   const daysThisWeek = countUniqueDaysInRange(sessions, weekStart, weekEnd)
   const daysLastWeek = countUniqueDaysInRange(sessions, lastWeekStart, lastWeekEnd)
 
+  // The workouts' names for a tapped day (the same cached read as Home).
+  const nameOf = (session: SessionRow) => (session.protocolId ? names.get(session.protocolId) ?? null : null)
+
   return (
     <ScreenGradient>
       <SafeAreaView style={styles.safe} edges={["top"]}>
         <SubScreenHeader
           title="Past workouts"
-          subtitle={pending > 0
-            ? `${pending} workout${pending !== 1 ? "s" : ""} saved on this phone — shows up here once you're online`
-            : "Tap a marked day to see its sessions"}
+          name="Past workouts"
+          hero={loading ? "Past workouts" : `${sessionsShown} session${sessionsShown === 1 ? "" : "s"}`}
+          l2={thisMonth ? `This month · ${MONTH_NAMES[shown.month]}` : `${MONTH_NAMES[shown.month]} ${shown.year}`}
         />
 
         {loading ? (
-          <ActivityIndicator style={{ marginTop: 40 }} color={C.green} />
+          <ActivityIndicator style={{ marginTop: 40 }} color={t.ink} />
         ) : (
           <ScrollView
-            contentContainerStyle={styles.scroll}
+            contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 40 }]}
             showsVerticalScrollIndicator={false}
             refreshControl={
               <RefreshControl
@@ -98,58 +114,34 @@ export default function PastWorkoutsScreen() {
                   try { await load() }
                   finally { setRefreshing(false) }
                 }}
-                tintColor={C.green}
-                colors={[C.green]}
+                tintColor={t.ink}
+                colors={[t.mint]}
               />
             }
           >
-            <View style={styles.section}>
-              <View style={styles.calendarWrap}>
-                {!P && <LinearGradient colors={["#1B2420", "#242325", "#242325"]} style={StyleSheet.absoluteFill} />}
-                <Calendar
-                  markedDates={trainedDays}
-                  maxDate={today.toISOString().slice(0, 10)}
-                  onDayPress={(day) => {
-                    if (trainedDays[day.dateString]) setSelectedDate(day.dateString)
-                  }}
-                  theme={{
-                    backgroundColor: "transparent",
-                    calendarBackground: "transparent",
-                    selectedDayBackgroundColor: C.surfaceHigh,
-                    selectedDayTextColor: C.textPrimary,
-                    todayTextColor: C.green,
-                    dayTextColor: C.textPrimary,
-                    textDisabledColor: C.textMuted,
-                    arrowColor: C.green,
-                    dotColor: C.textSecondary,
-                    monthTextColor: C.textPrimary,
-                    textDayFontWeight: "500",
-                    textMonthFontWeight: "700",
-                    textDayHeaderFontWeight: "600",
-                    // Paper Mint: Archivo, mono weekday letters.
-                    ...(P && { textDayFontFamily: font.body, textMonthFontFamily: font.title, textDayHeaderFontFamily: font.mono, textSectionTitleColor: C.textMuted }),
-                  }}
-                  style={styles.calendar}
-                />
-              </View>
-
-              <View style={styles.statsRow}>
-                <View style={styles.statCard}>
-                  <Text style={styles.statNum}>{sessionsThisMonth}</Text>
-                  <Text style={styles.statLabel}>sessions{"\n"}this month</Text>
-                </View>
-                <View style={styles.statDivider} />
-                <View style={styles.statCard}>
-                  <Text style={styles.statNum}>{daysThisWeek}</Text>
-                  <Text style={styles.statLabel}>days trained{"\n"}this week</Text>
-                </View>
-                <View style={styles.statDivider} />
-                <View style={styles.statCard}>
-                  <Text style={styles.statNum}>{daysLastWeek}</Text>
-                  <Text style={styles.statLabel}>days trained{"\n"}last week</Text>
-                </View>
-              </View>
-            </View>
+            <MonthGrid
+              year={shown.year}
+              month={shown.month}
+              marked={trained}
+              today={todayKey}
+              onDay={setSelectedDate}
+              onPrev={() => setShown((m) => shiftMonth(m.year, m.month, -1))}
+              onNext={() => setShown((m) => shiftMonth(m.year, m.month, 1))}
+              canNext={!thisMonth}
+            />
+            <MonoText size={9.5} style={styles.hint}>Tap a marked day to see its sessions</MonoText>
+            {pending > 0 && (
+              <Text style={[styles.pending, { color: t.muted }]}>
+                {pending} workout{pending !== 1 ? "s" : ""} saved on this phone. {pending !== 1 ? "They show" : "It shows"} up here once you&apos;re online.
+              </Text>
+            )}
+            <Facts
+              style={styles.facts}
+              items={[
+                { value: String(daysThisWeek), label: "Days trained this week" },
+                { value: String(daysLastWeek), label: "Days trained last week" },
+              ]}
+            />
           </ScrollView>
         )}
       </SafeAreaView>
@@ -157,6 +149,7 @@ export default function PastWorkoutsScreen() {
       <SessionDetailModal
         date={selectedDate}
         sessions={sessions}
+        workoutName={nameOf}
         onClose={() => setSelectedDate(null)}
         onDeleted={(id) => setSessions((prev) => prev.filter((s) => s.$id !== id))}
         onUpdated={(updated) => setSessions((prev) => prev.map((s) => (s.$id === updated.$id ? updated : s)))}
@@ -165,21 +158,10 @@ export default function PastWorkoutsScreen() {
   )
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
+const stylesSheet = paperSheet(() => StyleSheet.create({
   safe: { flex: 1, backgroundColor: "transparent" },
-  scroll: { paddingHorizontal: 16, paddingBottom: 40 },
-  section: { backgroundColor: C.surface, borderRadius: 18, padding: 16, gap: 12 },
-  calendarWrap: { borderRadius: 12, overflow: "hidden" },
-  calendar: { borderRadius: 12 },
-  statsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: C.surfaceHigh,
-    borderRadius: 14,
-    paddingVertical: 14,
-  },
-  statCard: { flex: 1, alignItems: "center", gap: 4 },
-  statDivider: { width: 1, height: 32, backgroundColor: C.border },
-  statNum: { fontSize: 26, fontWeight: "800", color: C.green },
-  statLabel: { fontSize: 11, color: C.textSecondary, textAlign: "center", lineHeight: 15 },
+  scroll: { paddingHorizontal: 24, paddingTop: 30 },
+  hint: { marginTop: 12 },
+  pending: { fontFamily: font.body, fontSize: 13, lineHeight: 18, marginTop: 10 },
+  facts: { marginTop: 24 },
 }))

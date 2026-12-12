@@ -4,7 +4,8 @@
 
 import assert from "node:assert/strict"
 import {
-  alsoRows, cardioTodayModel, columnParts, dateBlock, nextLine, sheetLine, todayModel, todayWithCardio, type InfoOf,
+  alsoRows, blocksLine, cardioTodayModel, columnParts, dateBlock, nextLine, plannedLine, sheetLine, todayModel, todayWithCardio,
+  type InfoOf,
 } from "@/utils/dayHome"
 import { dayItems, todayView, type AthleteClass, type PlanWorkout } from "@/utils/dayPlan"
 import { summarizeColumn } from "@/utils/workoutSummary"
@@ -160,6 +161,17 @@ function cls(id: string, date: string, start: number): AthleteClass {
   assert.deepEqual(parts.map((p) => p.title), ["Warm-up", "Project bouldering", "Base 1"])
   assert.equal(parts[0].detail, "2 constraints")
   assert.match(parts[1].detail, /^\d+ min$/)
+}
+
+// My workouts (restyle canvas): when and where the coach planned it, and the Start bar's line.
+{
+  assert.equal(plannedLine(row("a", { plannedDate: THU, plannedClassStart: 8 }), THU), "Today · 8:00 AM · Trepa")
+  assert.equal(plannedLine(row("b", { plannedDate: "2026-12-11", place: "home" }), THU), "Tomorrow · Home")
+  assert.equal(plannedLine(row("c", { plannedDate: "2026-12-12" }), THU), "In 2 days")
+  assert.equal(plannedLine(row("d"), THU), null)
+  assert.equal(plannedLine(row("e", { plannedDate: "soon" }), THU), null)
+  assert.equal(blocksLine({ blocks: 3, minutes: 72 }), "3 blocks · 72 min")
+  assert.equal(blocksLine({ blocks: 1, minutes: 0 }), "1 block")
 }
 
 console.log("dayHome: all tests passed")

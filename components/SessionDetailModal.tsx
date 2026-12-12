@@ -1,5 +1,10 @@
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
-import { AdaptationDonut, AdaptationDonutLegend, DonutSlice } from "@/components/AdaptationDonut"
+import { TimeColumn } from "@/components/home/day/TimeColumn"
+import { SectionLabel } from "@/components/paper/PaperRows"
+import { RoundButton, ScreenTop } from "@/components/paper/ScreenTop"
+import { font } from "@/theme/paper/tokens"
+import { adaptationColor } from "@/utils/adaptations"
+import type { ColumnPart } from "@/utils/timeColumn"
 import { deleteSession, getSprayRoute, getSprayWall, SessionRow, updateSession } from "@/services/BoulderGraphService"
 import { SprayWallViewer } from "@/components/SprayWallViewer"
 import { ProjectSummaryCard } from "@/components/ProjectBoulderingBlock"
@@ -33,9 +38,27 @@ const WALL_IMAGE = require("@/assets/images/spraywall.jpg")
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function formatDate(dateStr: string): string {
+// "Thu 3 Dec": the screen's mono name (restyle canvas, board "A past session").
+function shortDate(dateStr: string): string {
   const d = new Date(dateStr + "T12:00:00")
-  return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })
+  return `${d.toLocaleDateString("en-US", { weekday: "short" })} ${d.getDate()} ${d.toLocaleDateString("en-US", { month: "short" })}`
+}
+
+// The session's parts as the time column, all done (dark).
+function sessionParts(blocks: ViewBlock[]): ColumnPart[] {
+  return blocks.map((b) => ({
+    title: b.blockName,
+    detail: b.duration > 0 ? formatDuration(b.duration) : "",
+    minutes: Math.max(1, Math.round(b.duration / 60)),
+    color: adaptationColor(b.block ?? { type: b.blockType }),
+    now: true,
+  }))
+}
+
+// A session's name when the workout's isn't known: its first main block.
+function fallbackName(blocks: ViewBlock[]): string {
+  const main = blocks.find((b) => b.blockType !== "constraint_warmup") ?? blocks[0]
+  return main?.blockName ?? "Session"
 }
 
 function formatTime(ts: number): string {
@@ -134,6 +157,8 @@ interface Props {
   canGiveFeedback?: boolean
   // Coach: a logged S&C exercise opens its progress (exerciseProgress).
   onOpenExercise?: (name: string) => void
+  // The workout's name for a session (the big name); else its main block's.
+  workoutName?: (session: SessionRow) => string | null
 }
 
 // ─── Project bouldering v2 view ───────────────────────────────────────────────
@@ -683,7 +708,7 @@ function AttemptStatusRow({
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdated, canGiveFeedback, onOpenExercise }: Props) {
+export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdated, canGiveFeedback, onOpenExercise, workoutName }: Props) {
   const C = useC()
   const styles = useSheet(stylesSheet)
   const [editingId, setEditingId]                   = useState<string | null>(null)
@@ -861,6 +886,14 @@ export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdat
     ])
   }
 
+  function sessionMenu(session: SessionRow) {
+    Alert.alert("This session", undefined, [
+      { text: "Edit", onPress: () => startEditing(session) },
+      { text: "Delete", style: "destructive", onPress: () => handleDelete(session) },
+      { text: "Cancel", style: "cancel" },
+    ])
+  }
+
   // ── Render ──────────────────────────────────────────────────────────────────
 
   return (
@@ -875,13 +908,28 @@ export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdat
           under the iOS status bar / notch. */}
       <SafeAreaProvider>
       <SafeAreaView style={styles.safe} edges={["top"]}>
-        {/* Header */}
-        <View style={styles.header}>
-          <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={12}>
-            <Text style={styles.closeBtnText}>‹</Text>
-          </Pressable>
-          <Text style={styles.headerDate}>{date ? formatDate(date) : ""}</Text>
-        </View>
+        {/* The paper top (board "A past session"): Back, the date in mono,
+            the workout as the big name, when and how long under it, ⋯ to
+            edit or delete. A day with more sessions counts them instead. */}
+        {(() => {
+          const single = daySessions.length === 1 ? daySessions[0] : null
+          const parsed = single ? parseSession(single) : null
+          const hero = single && parsed
+            ? workoutName?.(single) || fallbackName(parsed.blocks)
+            : daySessions.length > 1 ? `${daySessions.length} sessions` : "No session"
+          const l2 = parsed
+            ? [parsed.startTime, parsed.totalDuration > 0 ? formatDuration(parsed.totalDuration) : null].filter(Boolean).join(" · ")
+            : ""
+          return (
+            <ScreenTop
+              name={date ? shortDate(date) : ""}
+              hero={hero}
+              l2={l2}
+              onBack={onClose}
+              action={single && editingId !== single.$id ? { icon: "ellipsis-horizontal", label: "Edit or delete", onPress: () => sessionMenu(single) } : undefined}
+            />
+          )
+        })()}
 
         {daySessions.length === 0 ? (
           <View style={styles.empty}>
@@ -893,65 +941,55 @@ export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdat
               const { blocks: viewBlocks, attempts: rawAttempts, startTime, totalDuration } = parseSession(session)
               const isEditing = editingId === session.$id
 
-              const donutSlices: DonutSlice[] = viewBlocks
-                .filter((b) => b.duration > 0)
-                .map((b) => ({ id: b.blockIndex, block: b.block, value: b.duration }))
-
               return (
                 <View key={session.$id} style={styles.sessionCard}>
-                  {/* Session header */}
-                  <View style={styles.sessionTopRow}>
-                    <Text style={styles.sessionTime}>
-                      {daySessions.length > 1 ? `Session ${si + 1}  ·  ` : ""}
-                      {startTime}
-                    </Text>
-                    <View style={styles.actionRow}>
-                      {isEditing ? (
-                        <>
-                          <Pressable onPress={cancelEditing}>
-                            <Text style={styles.cancelText}>Cancel</Text>
-                          </Pressable>
-                          <Pressable
-                            style={styles.saveBtn}
-                            onPress={() => saveEdits(session)}
-                            disabled={saving}
-                          >
-                            <Text style={styles.saveBtnText}>{saving ? "…" : "Save"}</Text>
-                          </Pressable>
-                        </>
-                      ) : (
-                        <>
-                          <Pressable style={styles.editBtn} onPress={() => startEditing(session)}>
-                            <Text style={styles.editBtnText}>Edit</Text>
-                          </Pressable>
-                          <Pressable
-                            style={styles.deleteBtn}
-                            onPress={() => handleDelete(session)}
-                            disabled={deleting === session.$id}
-                          >
-                            <Text style={styles.deleteBtnText}>
-                              {deleting === session.$id ? "…" : "Delete"}
-                            </Text>
-                          </Pressable>
-                        </>
-                      )}
+                  {/* Session header: a day with more sessions names each one;
+                      editing shows Cancel / Save. */}
+                  {(daySessions.length > 1 || isEditing) && (
+                    <View style={styles.sessionTopRow}>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        {daySessions.length > 1 && (
+                          <Text style={styles.sessionName} numberOfLines={1}>
+                            {workoutName?.(session) || fallbackName(viewBlocks)}
+                          </Text>
+                        )}
+                        <Text style={styles.sessionTime}>
+                          {[startTime, totalDuration > 0 ? formatDuration(totalDuration) : null].filter(Boolean).join(" · ")}
+                        </Text>
+                      </View>
+                      <View style={styles.actionRow}>
+                        {isEditing ? (
+                          <>
+                            <Pressable onPress={cancelEditing} hitSlop={8}>
+                              <Text style={styles.cancelText}>Cancel</Text>
+                            </Pressable>
+                            <Pressable
+                              style={styles.saveBtn}
+                              onPress={() => saveEdits(session)}
+                              disabled={saving}
+                            >
+                              <Text style={styles.saveBtnText}>{saving ? "…" : "Save"}</Text>
+                            </Pressable>
+                          </>
+                        ) : (
+                          <RoundButton
+                            icon="ellipsis-horizontal"
+                            label="Edit or delete"
+                            onPress={() => sessionMenu(session)}
+                            style={{ opacity: deleting === session.$id ? 0.4 : 1 }}
+                          />
+                        )}
+                      </View>
                     </View>
-                  </View>
+                  )}
 
-                  {/* Donut — view mode only */}
-                  {!isEditing && donutSlices.length > 0 && (
-                    <View style={styles.donutWrap}>
-                      <AdaptationDonut
-                        slices={donutSlices}
-                        size={200}
-                        thickness={28}
-                        centerLabel={formatDuration(totalDuration)}
-                        centerSubLabel="total time"
-                      />
-                      <AdaptationDonutLegend
-                        slices={donutSlices}
-                        total={totalDuration}
-                        formatValue={(v) => formatDuration(v)}
+                  {/* The session's parts, all done — view mode only */}
+                  {!isEditing && viewBlocks.length > 0 && (
+                    <View style={styles.columnWrap}>
+                      <TimeColumn
+                        parts={sessionParts(viewBlocks)}
+                        height={Math.min(240, Math.max(120, viewBlocks.length * 64))}
+                        detailWidth={130}
                       />
                     </View>
                   )}
@@ -966,20 +1004,9 @@ export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdat
 
                     return (
                       <View key={block.blockIndex} style={styles.blockCard}>
-                        <View style={styles.blockHeader}>
-                          <View style={styles.typePill}>
-                            <Text style={styles.typePillText}>{formatBlockType(block.blockType)}</Text>
-                          </View>
-                          <Text style={styles.blockName} numberOfLines={1}>{block.blockName}</Text>
-                          {coached && (
-                            <View style={styles.coachedPill}>
-                              <Text style={styles.coachedPillText}>Coached</Text>
-                            </View>
-                          )}
-                          {block.duration > 0 && (
-                            <Text style={styles.blockDuration}>{formatDuration(block.duration)}</Text>
-                          )}
-                        </View>
+                        <SectionLabel right={coached ? <Text style={styles.coachedText}>Coached</Text> : undefined}>
+                          {[block.blockName, block.duration > 0 ? formatDuration(block.duration) : null].filter(Boolean).join(" · ")}
+                        </SectionLabel>
                         {!coached && !spray && block.blockType === "sequence" && !!block.block?.routeName && (
                           <View style={styles.routeRow}>
                             <Ionicons name="footsteps" size={13} color={C.green} />
@@ -1162,52 +1189,29 @@ export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdat
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const stylesSheet = paperSheet((C) => StyleSheet.create({
-  coachedPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: C.green + "22" },
-  coachedPillText: { fontSize: 11, fontWeight: "800", color: C.green },
+  coachedText: { fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase", color: C.textPrimary },
   coachedSeqRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   coachedSeqSends: { marginLeft: "auto", fontSize: 13, fontWeight: "800", color: C.green },
   safe: { flex: 1, backgroundColor: C.bg },
 
-  header: {
-    flexDirection: "row", alignItems: "center",
-    paddingHorizontal: 16, paddingVertical: 14, gap: 10,
-    borderBottomWidth: 1, borderBottomColor: C.border,
-  },
-  closeBtn: { paddingRight: 4 },
-  closeBtnText: { fontSize: 34, color: C.textSecondary, lineHeight: 36 },
-  headerDate: { fontSize: 17, fontWeight: "700", color: C.textPrimary, flex: 1 },
-
   empty: { flex: 1, alignItems: "center", justifyContent: "center" },
-  emptyText: { fontSize: 15, color: C.textMuted },
+  emptyText: { fontFamily: font.body, fontSize: 15, color: C.textMuted },
 
-  scroll: { padding: 16, gap: 16 },
+  scroll: { paddingHorizontal: 24, paddingTop: 28, gap: 44 },
 
-  // ── Session card ──
-  sessionCard: {
-    backgroundColor: C.surface, borderRadius: 18,
-    borderWidth: 1, borderColor: C.border,
-    padding: 16, gap: 12,
-  },
-  donutWrap: {
-    alignItems: "center", paddingVertical: 8,
-    borderBottomWidth: 1, borderBottomColor: C.border, marginBottom: 4,
-  },
-  sessionTopRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  sessionTime: { fontSize: 13, fontWeight: "600", color: C.textSecondary },
-  actionRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  editBtn: { backgroundColor: C.surfaceHigh, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5 },
-  editBtnText: { fontSize: 12, fontWeight: "600", color: C.textPrimary },
-  deleteBtn: { backgroundColor: C.surfaceHigh, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5 },
-  deleteBtnText: { fontSize: 12, fontWeight: "600", color: C.red },
-  cancelText: { fontSize: 13, color: C.textSecondary },
-  saveBtn: { backgroundColor: C.green, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 5 },
-  saveBtnText: { fontSize: 13, fontWeight: "700", color: C.bg },
+  // ── A session: straight on the paper (no card) ──
+  sessionCard: { gap: 0 },
+  columnWrap: { marginBottom: 4 },
+  sessionTopRow: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 20 },
+  sessionName: { fontFamily: font.bold, fontSize: 21, lineHeight: 26, color: C.textPrimary },
+  sessionTime: { fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase", color: C.textMuted, marginTop: 2 },
+  actionRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  cancelText: { fontFamily: font.bodyBold, fontSize: 15, color: C.textPrimary },
+  saveBtn: { backgroundColor: C.textPrimary, borderRadius: 17, height: 34, paddingHorizontal: 16, justifyContent: "center" },
+  saveBtnText: { fontFamily: font.bold, fontSize: 14, color: C.bg },
 
   // ── Block card ──
-  blockCard: { backgroundColor: C.surfaceHigh, borderRadius: 12, padding: 12, gap: 8 },
-
-  blockHeader: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
-  blockDuration: { fontSize: 12, color: C.textMuted, marginLeft: "auto" as any },
+  blockCard: { marginTop: 40, gap: 8 },
 
   blockEditHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
   reorderBtns: { flexDirection: "column", gap: 2 },

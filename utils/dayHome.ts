@@ -8,6 +8,7 @@
 
 import { ADAPTATION_COLOR } from "@/utils/adaptations"
 import {
+  asPlace,
   clockLabel,
   GYM_NAME,
   placeLabel,
@@ -175,6 +176,22 @@ export function alsoRows(view: TodayView<PlanWorkout>, info: InfoOf): AlsoRow[] 
 
 function minutesLine(parts: (string | null)[], w: WorkoutInfo): string {
   return [...parts, w.minutes ? `${w.minutes} min` : null].filter(Boolean).join(" · ")
+}
+
+// My workouts' level 2 (restyle canvas, board My workouts): when and where
+// the coach planned a workout, "Today · 8:00 AM · Trepa" / "Tomorrow · Home";
+// null when it has no day.
+export function plannedLine(w: PlanWorkout, today: string): string | null {
+  if (!w.plannedDate || !/^\d{4}-\d{2}-\d{2}$/.test(w.plannedDate)) return null
+  const day = relativeDay(w.plannedDate, today)
+  if (w.plannedClassStart != null) return `${day} · ${clockLabel(w.plannedClassStart)} · ${GYM_NAME}`
+  const place = placeLabel(asPlace(w.place))
+  return place ? `${day} · ${place}` : day
+}
+
+// "3 blocks · 72 min" under a Start bar.
+export function blocksLine(w: WorkoutInfo): string {
+  return [plural(w.blocks, "block"), w.minutes ? `${w.minutes} min` : null].filter(Boolean).join(" · ")
 }
 
 // The day card (canvas Home5b): its thin line, "In 4 days · Home".
