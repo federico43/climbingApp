@@ -388,6 +388,15 @@ const sessionLog: Entry[] = [
   assert.ok(projectMessages(adjusting(2), NOW).some((m) => m.text === "Focusing on micro-adjustments doesn't seem to be working on Techo negro. *Perhaps try another beta*, if there is one."))
   assert.ok(!projectMessages(adjusting(1), NOW).some((m) => m.key === "pg-adjust"))
   assert.ok(!projectMessages(l, NOW + 30 * DAY).some((m) => m.key === "pg-topped"))
+  // The coach reads the same notes about the athlete (their Stats tab).
+  const coach = projectMessages(l, NOW + 4 * DAY, "coach")
+  assert.match(coach.find((m) => m.key === "pg-topped")!.text, /^They topped \*La rampa\*\. Time for a new project\.$/)
+  assert.match(coach.find((m) => m.key === "pg-key")!.text, /^Their key lately: \*/)
+  assert.equal(projectMessages(unaware, NOW, "coach").find((m) => m.key === "pg-aware")!.text, "They often climb without noticing their body. *Remind them to step back more often.*")
+  assert.equal(
+    projectMessages(adjusting(2), NOW, "coach").find((m) => m.key === "pg-adjust")!.text,
+    projectMessages(adjusting(2), NOW).find((m) => m.key === "pg-adjust")!.text,
+  )
 }
 
 // ── Two Project blocks in one workout: two projects; starting a project ──

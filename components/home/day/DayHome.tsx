@@ -21,7 +21,7 @@ import {
   type SessionRow,
   type TrainingPlanRow,
 } from "@/services/BoulderGraphService"
-import { takeServerProjects, useProjects } from "@/services/projects"
+import { takeServerProjects } from "@/services/projects"
 import { dayStatusFor, parseDayStatus, shortVersion, type DayStatusEntry } from "@/utils/dayStatus"
 import { refreshClassSchedule, useClassSchedule } from "@/utils/classScheduleStore"
 import { alsoRows, columnParts, comingUpModel, todayModel, type WorkoutInfo } from "@/utils/dayHome"
@@ -41,11 +41,12 @@ import { DaySheet } from "./DaySheet"
 import { DayTasks } from "./DayTasks"
 import { InitialButton } from "./parts"
 import { planPause, PlanSection, shortDate } from "./PlanSection"
-import { useStatsPage } from "./StatsPage"
 import { useTodayPage } from "./TodayPage"
 
 // The athlete Home (canvas "Athlete Plan Screen", Federico 2026-12-10;
-// docs/day-plan.md): three pages, Today · Coming up · Stats. What Today
+// docs/day-plan.md): two pages, Today · Coming up. (The third, Stats, moved
+// to the coach's athlete page, Stats tab, Federico 2026-12-12:
+// components/coach/ClimbingStatsCard.tsx.) What Today
 // shows depends on the day: the workout planned for today's class, or for
 // today on their own time; nothing planned is a rest day. Until the coach
 // dates a workout, Today keeps the old rule (utils/dayPlan.ts).
@@ -254,9 +255,6 @@ export function DayHome() {
     onToday: () => goTo.current?.(0),
   })
 
-  const projects = useProjects(userId)
-  const stats = useStatsPage({ sessions, projects: projects.list, today })
-
   const sheetParts = useMemo(
     () => (sheet?.workout ? columnParts(summarizeColumn(parseBlocks(sheet.workout), history)) : []),
     [sheet, history],
@@ -281,7 +279,7 @@ export function DayHome() {
   return (
     <PaperBackground>
       {data ? (
-        <DayPager pages={[todayPage, comingUp, stats]} refreshing={refreshing} onRefresh={refresh} goTo={goTo} />
+        <DayPager pages={[todayPage, comingUp]} refreshing={refreshing} onRefresh={refresh} goTo={goTo} />
       ) : (
         <ActivityIndicator style={{ marginTop: insets.top + 120 }} color={t.mintDeep} />
       )}

@@ -1,87 +1,118 @@
+import { cardSheet } from "@/components/coach/styles"
 import { ExplorationDetail, colourOf, shortDay } from "@/components/home/ExplorationDetail"
+import { HERO_PAD, HeroName } from "@/components/home/day/HeroName"
+import { Level2, MonoLink, MonoText } from "@/components/home/day/parts"
 import { usePaper } from "@/components/paper"
 import { hexAlpha } from "@/components/paper/Cards"
-import type { SessionRow } from "@/services/BoulderGraphService"
+import type { AppUser, SessionRow } from "@/services/BoulderGraphService"
+import { useSheet } from "@/theme/paper/legacy"
 import { font } from "@/theme/paper/tokens"
 import { colourLabel } from "@/utils/boulderColours"
-import { useClassSchedule } from "@/utils/classScheduleStore"
+import { useClassSchedule, type PackageInfo } from "@/utils/classScheduleStore"
 import { explorationDays, hardestTop, pointsDelta, wallsTopped, type ExplorationDay } from "@/utils/explorationStats"
-import { fitHero } from "@/utils/heroFit"
-import { buildStatusMessages, homeFocus, type HomeFocus } from "@/utils/homeStatus"
-import { sideMelt } from "@/utils/meltShape"
-import { homeProjects, projectMessages, type ProjectList } from "@/utils/projects"
+import { fitHero, type HeroFit } from "@/utils/heroFit"
+import { homeFocus, lastClimbLine, type HomeFocus } from "@/utils/homeStatus"
+import { localDateStr } from "@/utils/planRotation"
+import { homeProjects, parseProjectList, projectMessages, type ProjectCard } from "@/utils/projects"
 import { formatPoints, WALLS } from "@/utils/routeExploration"
 import { useMemo, useState } from "react"
-import { Pressable, Text, useWindowDimensions, View } from "react-native"
-import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { bandFor, sideMeltBox } from "./ComingUpPage"
-import type { DayPage } from "./DayPager"
-import { HeroMelt } from "./HeroMelt"
-import { HERO_PAD, heroCapOffset, HeroName } from "./HeroName"
-import { Level2, MonoLink, MonoText } from "./parts"
+import { ActivityIndicator, Pressable, Text, useWindowDimensions, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from "react-native"
 
-// Stats (canvas Home7 route exploration, Home8 project bouldering): a toggle
-// between the two, the number or the project as level 1 with the melt,
-// then the facts. It opens on the one the last session had; a pick holds
-// until the next session is saved (as the old Home's toggle did).
+// The athlete's climbing, first on their Stats tab. It was the third page of
+// the athlete's Home (canvas Home7/Home8) until Federico moved all of it here
+// (2026-12-12, mockup https://claude.ai/artifact/XetA4qkEAWx23j2evWtdEF):
+// Route exploration (points per session, tops, hardest top, walls) and
+// Project bouldering (their project, what's next, its keys, the notes), then
+// the classes left in their package. Same look as on Home (level 1 with the
+// mint outline, the thin level 2 under it, mono labels), without the melt:
+// the page already has its own behind the athlete's name. Words talk about
+// the athlete ("Last climbed…", "their package").
+//
+// Phone: a toggle between the two, opening on the one their last session had;
+// a pick holds until their next session. Wide: both side by side, then the
+// package line. Reads nothing new: the sessions the page loaded, their row's
+// projects (users.project) and the class store's packages.
 
-const SIDE = 24
 const BAR_MAX = 50
+const CARD_PAD = 20 // cardSheet: padding 20, border 1
 const plain = (s: string) => s.replace(/\*/g, "")
 
-export function useStatsPage({ sessions, projects, today }: { sessions: SessionRow[]; projects: ProjectList; today: string }): DayPage {
+export function ClimbingStatsCard({ athlete, sessions, loading, wide }: {
+  athlete: AppUser
+  sessions: SessionRow[]
+  loading: boolean
+  wide: boolean
+}) {
+  const card = useSheet(cardSheet)
   const t = usePaper()
-  const { width } = useWindowDimensions()
-  const insets = useSafeAreaInsets()
-  const pkg = useClassSchedule().pkg
+  const { width: screen } = useWindowDimensions()
+  // A card's content width, once laid out (both cards are as wide on wide screens).
+  const [inner, setInner] = useState(0)
+  const onLayout = (e: LayoutChangeEvent) => setInner(Math.round(e.nativeEvent.layout.width) - 2 * (CARD_PAD + 1))
+  const pkg = useClassSchedule().left[athlete.$id] ?? null
 
   const auto = useMemo(() => homeFocus(sessions) ?? "exploration", [sessions])
   const newest = useMemo(() => sessions.reduce((m, s) => (s.$createdAt > m ? s.$createdAt : m), ""), [sessions])
   const [picked, setPicked] = useState<{ focus: HomeFocus; newest: string } | null>(null)
   const focus = picked && picked.newest === newest ? picked.focus : auto
 
+  const today = localDateStr(new Date())
   const days = useMemo(() => explorationDays(sessions), [sessions])
   const last = days.length ? days[days.length - 1] : null
+  const projects = useMemo(() => parseProjectList(athlete.project), [athlete.project])
   const cards = useMemo(() => homeProjects(projects), [projects])
-  const notes = useMemo(() => projectMessages(projects, Date.now()), [projects])
+  const notes = useMemo(() => projectMessages(projects, Date.now(), "coach").map((n) => plain(n.text)), [projects])
   const status = useMemo(() => {
-    const m = buildStatusMessages({ today, sessions, workoutInProgress: false }).find((x) => x.key === "last")
-    return m ? plain(m.text) : null
-  }, [today, sessions])
+    const line = lastClimbLine(sessions, today, "coach")
+    return line ? plain(line) : null
+  }, [sessions, today])
 
-  const project = cards[0] ?? null
-  const hero = focus === "exploration"
-    ? last ? `${formatPoints(last.points)} ${last.points === 1 ? "point" : "points"}` : "No points yet"
-    : project ? project.name : "No project yet"
-  const fit = fitHero(hero, { maxWidth: Math.min(345, width - SIDE * 2), max: 66 })
-  const heroTop = 57 - HERO_PAD + 10
-  const capTop = insets.top + heroTop + heroCapOffset(fit)
-  const { box, touch } = sideMeltBox(fit, SIDE, capTop)
-  const melt = (
-    <HeroMelt paths={sideMelt({ ...box, width }, bandFor(insets.top) + 2, touch)} width={width} height={Math.round(box.top + 60)} />
-  )
+  if (loading) {
+    return <View style={card.card}><ActivityIndicator color={t.mintDeep} /></View>
+  }
 
-  const content = (
-    <View>
-      <Toggle value={focus} onChange={(f) => setPicked({ focus: f, newest })} />
-      <HeroName fit={fit} style={{ marginTop: 10, marginLeft: SIDE - HERO_PAD, marginRight: SIDE - HERO_PAD }} />
-      {focus === "exploration" ? (
-        <Exploration days={days} last={last} status={status} />
-      ) : (
-        <Projects cards={cards} notes={notes.map((n) => plain(n.text))} />
-      )}
-      {pkg && (
-        <View style={{ marginTop: 24, marginHorizontal: SIDE, paddingTop: 14, borderTopWidth: 1, borderTopColor: t.hairline, flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-          <Text style={{ fontFamily: font.black, fontSize: 26, color: t.ink }}>{pkg.left}</Text>
-          <Text style={{ flex: 1, fontFamily: font.body, fontSize: 15, color: t.muted }}>
-            {`${pkg.left === 1 ? "class" : "classes"} left in your package of ${pkg.total}`}
-            {pkg.virtualTotal != null && pkg.virtualLeft != null ? ` · ${pkg.virtualLeft} virtual` : ""}
-          </Text>
+  // Before the first layout: a phone's card width (screen, page gutters, card padding).
+  const room = inner > 0 ? inner : Math.max(200, screen - 32 - 2 * (CARD_PAD + 1))
+  const fitOf = (name: string) => fitHero(name, { maxWidth: room, max: 66 })
+  const exploreFit = fitOf(last ? `${formatPoints(last.points)} ${last.points === 1 ? "point" : "points"}` : "No points yet")
+  const projectFit = fitOf(cards[0]?.name ?? "No project yet")
+  const exploration = <Exploration days={days} last={last} status={status} wide={wide} />
+  const project = <Projects cards={cards} notes={notes} />
+
+  if (wide) {
+    return (
+      <View style={{ gap: 14 }}>
+        <View style={{ flexDirection: "row", alignItems: "stretch", gap: 14 }}>
+          <View style={[card.card, { flex: 1, minWidth: 0, gap: 0 }]} onLayout={onLayout}>
+            <Text style={card.title}>Route exploration</Text>
+            <Hero fit={exploreFit} top={4} />
+            {exploration}
+          </View>
+          <View style={[card.card, { flex: 1, minWidth: 0, gap: 0 }]}>
+            <Text style={card.title}>Project bouldering</Text>
+            <Hero fit={projectFit} top={4} />
+            {project}
+          </View>
         </View>
-      )}
+        {pkg && <PackageLine pkg={pkg} style={{ paddingHorizontal: 4 }} />}
+      </View>
+    )
+  }
+
+  return (
+    <View style={[card.card, { gap: 0 }]} onLayout={onLayout}>
+      <Toggle value={focus} onChange={(f) => setPicked({ focus: f, newest })} />
+      <Hero fit={focus === "exploration" ? exploreFit : projectFit} top={10} />
+      {focus === "exploration" ? exploration : project}
+      {pkg && <PackageLine pkg={pkg} style={{ marginTop: 24, paddingTop: 14, borderTopWidth: 1, borderTopColor: t.hairline }} />}
     </View>
   )
-  return { key: "stats", melt, content }
+}
+
+// Level 1, its glow running into the card's padding so the letters line up
+// with everything under them.
+function Hero({ fit, top }: { fit: HeroFit; top: number }) {
+  return <HeroName fit={fit} style={{ marginTop: top, marginHorizontal: -HERO_PAD }} />
 }
 
 // Two pill tabs, the picked one filled with ink.
@@ -94,7 +125,7 @@ function Toggle({ value, onChange }: { value: HomeFocus; onChange: (f: HomeFocus
   return (
     <View
       accessibilityRole="tablist"
-      style={{ marginTop: 4, marginLeft: 16, marginRight: 66, flexDirection: "row", gap: 4, padding: 4, borderRadius: 26, borderWidth: 1.5, borderColor: hexAlpha(t.mode === "dark" ? "#FFFFFF" : t.ink, 0.15), backgroundColor: t.paper }}
+      style={{ flexDirection: "row", gap: 4, padding: 4, borderRadius: 26, borderWidth: 1.5, borderColor: hexAlpha(t.mode === "dark" ? "#FFFFFF" : t.ink, 0.15), backgroundColor: t.paper }}
     >
       {options.map((o) => {
         const on = o.id === value
@@ -114,13 +145,13 @@ function Toggle({ value, onChange }: { value: HomeFocus; onChange: (f: HomeFocus
   )
 }
 
-function Exploration({ days, last, status }: { days: ExplorationDay[]; last: ExplorationDay | null; status: string | null }) {
+function Exploration({ days, last, status, wide }: { days: ExplorationDay[]; last: ExplorationDay | null; status: string | null; wide: boolean }) {
   const t = usePaper()
   const [open, setOpen] = useState(false)
   if (!last) {
     return (
-      <View style={{ marginHorizontal: SIDE }}>
-        <Level2 style={{ marginTop: 2 - HERO_PAD }}>After your first exploration</Level2>
+      <View>
+        <Level2 style={{ marginTop: 2 - HERO_PAD }}>After their first exploration</Level2>
         {!!status && <Sentence text={status} />}
       </View>
     )
@@ -130,7 +161,7 @@ function Exploration({ days, last, status }: { days: ExplorationDay[]; last: Exp
   const peak = Math.max(1, ...shown.map((d) => d.points))
   const hardest = hardestTop(last)
   return (
-    <View style={{ marginHorizontal: SIDE }}>
+    <View>
       <Level2 style={{ marginTop: 2 - HERO_PAD }}>{`Last session · ${shortDay(last.day)}`}</Level2>
       {delta != null && (
         <View style={{ alignSelf: "flex-start", marginTop: 8, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: delta > 0 ? hexAlpha(t.mint, t.mode === "dark" ? 0.3 : 0.6) : "transparent", borderWidth: delta > 0 ? 0 : 1, borderColor: t.outline }}>
@@ -141,7 +172,8 @@ function Exploration({ days, last, status }: { days: ExplorationDay[]; last: Exp
       )}
       {!!status && <Sentence text={status} />}
       {shown.length > 1 && (
-        <View style={{ marginTop: 22 }}>
+        // On a wide card the bars keep a phone's spread rather than run across it.
+        <View style={{ marginTop: 22, maxWidth: wide ? 430 : undefined }}>
           <MonoText>Points per session</MonoText>
           <View
             accessible
@@ -168,7 +200,7 @@ function Exploration({ days, last, status }: { days: ExplorationDay[]; last: Exp
           </View>
         </View>
       )}
-      <View style={{ flexDirection: "row", marginTop: 18, paddingTop: 14, borderTopWidth: 1, borderTopColor: t.hairline }}>
+      <View style={{ flexDirection: "row", marginTop: 18, paddingTop: 14, borderTopWidth: 1, borderTopColor: t.hairline, maxWidth: wide ? 560 : undefined }}>
         <Fact value={String(last.tops)} label={last.tops === 1 ? "Top" : "Tops"} />
         <Fact
           value={hardest ? colourLabel(hardest) : "–"}
@@ -179,7 +211,7 @@ function Exploration({ days, last, status }: { days: ExplorationDay[]; last: Exp
         <Fact value={`${wallsTopped(last)} of ${WALLS.length}`} label="Walls" divider />
       </View>
       <MonoLink label="See colours and walls" onPress={() => setOpen(true)} style={{ marginTop: 18 }} />
-      <ExplorationDetail days={days} visible={open} onClose={() => setOpen(false)} />
+      <ExplorationDetail days={days} visible={open} onClose={() => setOpen(false)} voice="coach" />
     </View>
   )
 }
@@ -202,26 +234,26 @@ function Sentence({ text }: { text: string }) {
   return <Text style={{ marginTop: 18, fontFamily: font.body, fontSize: 16, lineHeight: 22, color: t.muted }}>{text}</Text>
 }
 
-function Projects({ cards, notes }: { cards: ReturnType<typeof homeProjects>; notes: string[] }) {
+function Projects({ cards, notes }: { cards: ProjectCard[]; notes: string[] }) {
   const t = usePaper()
   const [first, ...others] = cards
   if (!first) {
     return (
-      <View style={{ marginHorizontal: SIDE }}>
-        <Level2 style={{ marginTop: 2 - HERO_PAD }}>Pick one in Project bouldering</Level2>
+      <View>
+        <Level2 style={{ marginTop: 2 - HERO_PAD }}>They pick one in Project bouldering</Level2>
         {notes.map((n) => <Sentence key={n} text={n} />)}
       </View>
     )
   }
   const sentence = (s: { pre: string; hi: string; post: string }) => `${s.pre}${s.hi}${s.post}`.replace(/\.$/, "")
   return (
-    <View style={{ marginHorizontal: SIDE }}>
+    <View>
       <Level2 style={{ marginTop: 2 - HERO_PAD }}>{sentence(first.next)}</Level2>
       <MonoText style={{ marginTop: 8 }}>{[first.chip, first.keys ? `Keys: ${first.keys}` : null].filter(Boolean).join(" · ")}</MonoText>
       {notes.slice(0, 2).map((n) => <Sentence key={n} text={n} />)}
       {others.length > 0 && (
         <View style={{ marginTop: 28 }}>
-          <MonoText>{others.length === 1 ? "Your other project" : "Your other projects"}</MonoText>
+          <MonoText>{others.length === 1 ? "Other project" : "Other projects"}</MonoText>
           {others.map((c) => (
             <View key={c.id} style={{ flexDirection: "row", gap: 14, alignItems: "flex-start", paddingVertical: 14 }}>
               <View style={{ width: 16, height: 16, borderRadius: 8, marginTop: 3, backgroundColor: c.hex }} />
@@ -233,6 +265,20 @@ function Projects({ cards, notes }: { cards: ReturnType<typeof homeProjects>; no
           ))}
         </View>
       )}
+    </View>
+  )
+}
+
+// "5 classes left in their package of 8 · 2 virtual".
+function PackageLine({ pkg, style }: { pkg: PackageInfo; style?: StyleProp<ViewStyle> }) {
+  const t = usePaper()
+  return (
+    <View style={[{ flexDirection: "row", alignItems: "baseline", gap: 8 }, style]}>
+      <Text style={{ fontFamily: font.black, fontSize: 26, color: t.ink }}>{pkg.left}</Text>
+      <Text style={{ flex: 1, fontFamily: font.body, fontSize: 15, color: t.muted }}>
+        {`${pkg.left === 1 ? "class" : "classes"} left in their package of ${pkg.total}`}
+        {pkg.virtualTotal != null && pkg.virtualLeft != null ? ` · ${pkg.virtualLeft} virtual` : ""}
+      </Text>
     </View>
   )
 }

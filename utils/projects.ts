@@ -10,6 +10,7 @@ import {
   ADJUSTS_BEFORE_BETA, isCoachEvent, keysText, nextTimeSentence, replay, summarize,
   type CoachEvent, type Entry, type KeyId, type LastTime, type PlanId, type ProjectStart, type Sentence,
 } from "@/utils/projectCoach"
+import type { Voice } from "@/utils/homeStatus"
 
 export const PROJECTS_V = 2
 export const MAX_PROJECTS = 10
@@ -316,12 +317,19 @@ export const ADJUST_NUDGE = ADJUSTS_BEFORE_BETA
 export const KEY_MIN = 2
 export const TOPPED_DAYS = 14
 
-// For the rotating card on Home (utils/homeStatus.ts).
-export function projectMessages(l: ProjectList, now: number): ProjectMessage[] {
+// For the rotating card on Home (utils/homeStatus.ts), and about the athlete
+// on the coach's Stats tab (voice "coach": "They…", "Their…").
+export function projectMessages(l: ProjectList, now: number, voice: Voice = "athlete"): ProjectMessage[] {
+  const coach = voice === "coach"
   const out: ProjectMessage[] = []
   const aware = l.recentAware.slice(-AWARE_WINDOW)
   if (aware.length >= AWARE_MIN && aware.filter((x) => !x).length * 2 >= aware.length) {
-    out.push({ key: "pg-aware", text: "You often climb without noticing your body. *Step back more often.*" })
+    out.push({
+      key: "pg-aware",
+      text: coach
+        ? "They often climb without noticing their body. *Remind them to step back more often.*"
+        : "You often climb without noticing your body. *Step back more often.*",
+    })
   }
   const adjusting = l.projects.find((p) => p.topped == null && p.adjust >= ADJUST_NUDGE)
   if (adjusting) {
@@ -332,13 +340,13 @@ export function projectMessages(l: ProjectList, now: number): ProjectMessage[] {
   for (const k of l.recentKeys) counts.set(k, (counts.get(k) ?? 0) + 1)
   const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || l.recentKeys.lastIndexOf(b[0]) - l.recentKeys.lastIndexOf(a[0]))[0]
   if (top && top[1] >= KEY_MIN) {
-    out.push({ key: "pg-key", text: `Your key lately: *${keysText([top[0]])}*.` })
+    out.push({ key: "pg-key", text: `${coach ? "Their" : "Your"} key lately: *${keysText([top[0]])}*.` })
   }
   const topped = l.projects
     .filter((p) => p.topped != null && now - p.topped <= TOPPED_DAYS * 86400000)
     .sort((a, b) => (b.topped ?? 0) - (a.topped ?? 0))[0]
   if (topped) {
-    out.push({ key: "pg-topped", text: `You topped *${topped.name}*. Time for a new project.` })
+    out.push({ key: "pg-topped", text: `${coach ? "They" : "You"} topped *${topped.name}*. Time for a new project.` })
   }
   return out
 }

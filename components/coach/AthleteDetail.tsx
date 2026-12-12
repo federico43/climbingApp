@@ -15,6 +15,7 @@ import { RecentActivityCard } from "@/components/coach/RecentActivityCard"
 import { ActivePill } from "@/components/coach/ActivePill"
 import { RolePill } from "@/components/coach/RolePill"
 import { StatsCard } from "@/components/coach/StatsCard"
+import { ClimbingStatsCard } from "@/components/coach/ClimbingStatsCard"
 import { useAthleteStats } from "@/hooks/useAthleteStats"
 import { TemplatesCard } from "@/components/coach/TemplatesCard"
 import { CardioCard } from "./CardioCard"
@@ -194,6 +195,9 @@ export function AthleteDetail({
   const athleteCard = <AthleteCard athlete={athlete} flashLevel={flashLevel} onPickFlashLevel={pickFlashLevel} onHomeworkChanged={() => { reloadHomework(); onChanged() }} />
   const templatesCard = <TemplatesCard key={templatesKey} athlete={athlete} roster={roster} wide={wide} onHomeworkChanged={() => { reloadHomework(); onChanged() }} />
   const statsCard = <StatsCard key={athlete.$id} columns={wide ? 3 : 2} data={stats} />
+  // Their route exploration and project bouldering (moved from the athlete's
+  // Home, Federico 2026-12-12): first on the Stats tab.
+  const climbingCard = <ClimbingStatsCard key={`climbing-${athlete.$id}`} athlete={athlete} sessions={sessions} loading={loadingSessions} wide={wide} />
   const videos = <AthleteVideos athlete={athlete} />
   const cardioCard = <CardioCard key={`cardio-${athlete.$id}`} athlete={athlete} />
 
@@ -327,7 +331,7 @@ export function AthleteDetail({
                 {activityCard}
               </View>
             ))}
-            {pane("stats", statsCard)}
+            {pane("stats", <View style={styles.stack}>{climbingCard}{statsCard}</View>)}
             {pane("templates", templatesCard)}
             {pane("videos", videos)}
             {pane("home", <AthleteHomePreview key={athlete.$id} athlete={athlete} plan={plan} sessions={sessions} planWorkouts={planWorkouts} />)}
@@ -374,6 +378,7 @@ export function AthleteDetail({
             <View style={styles.mainCol}>
               {planCard}
               {timelineCard}
+              {climbingCard}
               {statsCard}
               {templatesCard}
               {videos}
@@ -393,6 +398,7 @@ export function AthleteDetail({
             {tasksCard}
             {planCard}
             {timelineCard}
+            {climbingCard}
             {statsCard}
             {activityCard}
             {cardioCard}

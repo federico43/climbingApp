@@ -2,7 +2,7 @@
 //   node --import ./scripts/progression-tests/alias-hook.mjs scripts/progression-tests/homeStatus.test.ts
 
 import assert from "node:assert/strict"
-import { buildStatusMessages, durationLabel, highlightParts, homeFocus, lastClimb, NUDGE_AFTER_DAYS } from "@/utils/homeStatus"
+import { buildStatusMessages, durationLabel, highlightParts, homeFocus, lastClimb, lastClimbLine, NUDGE_AFTER_DAYS } from "@/utils/homeStatus"
 import { colourPyramid, explorationDays, hardestEver, hardestTop, nextColour, pointsDelta, wallGrid, wallInsight, wallsTopped } from "@/utils/explorationStats"
 
 const at = (iso: string) => new Date(iso).getTime()
@@ -36,6 +36,12 @@ const s1 = session("2026-12-02T15:00:00", [{ blockName: "Warm up" }, { blockName
 // Today and yesterday.
 assert.match(buildStatusMessages({ today: "2026-12-02", sessions: [s1], workoutInProgress: false })[0].text, /^You climbed \*today\*\./)
 assert.match(buildStatusMessages({ today: "2026-12-03", sessions: [s1], workoutInProgress: false })[0].text, /^You last climbed \*yesterday\*\./)
+// The same sentence alone; the coach reads it about the athlete (their Stats tab).
+assert.equal(lastClimbLine([s1], "2026-12-04"), "You last climbed *2 days ago*, on Wednesday. *1h 20m*, mostly *project bouldering*.")
+assert.equal(lastClimbLine([s1], "2026-12-04", "coach"), "Last climbed *2 days ago*, on Wednesday. *1h 20m*, mostly *project bouldering*.")
+assert.equal(lastClimbLine([s1], "2026-12-02", "coach"), "Climbed *today*. *1h 20m*, mostly *project bouldering*.")
+assert.equal(lastClimbLine([s1], "2026-12-03", "coach"), "Last climbed *yesterday*. *1h 20m*, mostly *project bouldering*.")
+assert.equal(lastClimbLine([], "2026-12-03", "coach"), null)
 // A nudge leads once it has been NUDGE_AFTER_DAYS days.
 {
   const m = buildStatusMessages({ today: "2026-12-09", sessions: [s1], workoutInProgress: false })
@@ -106,6 +112,7 @@ assert.equal(hardestTop({ day: "2026-12-01", tops: 0, sent: [], missed: [], poin
   assert.deepEqual(grid.map((r) => [r.wall, r.tops, r.hardest]), [["placa1", 4, "green"], ["placa2", 3, "yellow"], ["desplome", 2, "red"], ["slab", 5, "yellow"]])
   assert.deepEqual(grid[3].byColour, { blue: 1, green: 2, yellow: 2 })
   assert.equal(wallInsight(grid), "Placa 1 is where you stay lowest: up to Green. Your hardest top is on Desplome.")
+  assert.equal(wallInsight(grid, "coach"), "Placa 1 is where they stay lowest: up to Green. Their hardest top is on Desplome.")
   // Two walls tie for the lowest (blue): no "stay lowest" sentence.
   assert.equal(wallInsight(wallGrid(days.slice(1, 2))), "Your hardest top is on Desplome.")
   // A wall with no tops is named first.

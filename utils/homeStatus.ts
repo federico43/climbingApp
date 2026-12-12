@@ -6,6 +6,10 @@
 //
 // Words wrapped in *asterisks* are highlighted (green marker).
 
+// Who reads a sentence: the athlete about themselves ("You last climbed…"),
+// or their coach about them ("Last climbed…", coach Stats tab).
+export type Voice = "athlete" | "coach"
+
 export interface StatusSession {
   $createdAt: string
   protocol: string        // JSON array of the session's blocks
@@ -108,6 +112,28 @@ export interface StatusMessage {
   text: string // *highlighted* words
 }
 
+// "You last climbed *2 days ago*, on Monday. *1h 20m*, mostly *route
+// exploration*." For the coach: "Last climbed *2 days ago*, on Monday. …"
+function lastText(last: LastClimb, ago: number, voice: Voice): string {
+  const detail = [last.seconds ? `*${durationLabel(last.seconds)}*` : null, last.mostly ? `mostly *${last.mostly}*` : null]
+    .filter(Boolean).join(", ")
+  const tail = detail ? ` ${detail[0].toUpperCase()}${detail.slice(1)}.` : ""
+  if (voice === "coach") {
+    return ago === 0 ? `Climbed *today*.${tail}`
+      : ago === 1 ? `Last climbed *yesterday*.${tail}`
+      : `Last climbed *${ago} days ago*, on ${dayName(last.day)}.${tail}`
+  }
+  return ago === 0 ? `You climbed *today*.${tail}`
+    : ago === 1 ? `You last climbed *yesterday*.${tail}`
+    : `You last climbed *${ago} days ago*, on ${dayName(last.day)}.${tail}`
+}
+
+// Just the "last climbed" sentence; null before the first session.
+export function lastClimbLine(sessions: StatusSession[], today: string, voice: Voice = "athlete"): string | null {
+  const last = lastClimb(sessions)
+  return last ? lastText(last, Math.max(0, daysBetween(last.day, today)), voice) : null
+}
+
 export function buildStatusMessages(input: StatusInput): StatusMessage[] {
   if (input.workoutInProgress) {
     return [{ key: "training", text: "You're *training right now*. Your workout is still open, tap to go back to it." }]
@@ -117,14 +143,7 @@ export function buildStatusMessages(input: StatusInput): StatusMessage[] {
     return [{ key: "first", text: "Your *first workout* is waiting. Start it from the next slide." }]
   }
   const ago = Math.max(0, daysBetween(last.day, input.today))
-  const detail = [last.seconds ? `*${durationLabel(last.seconds)}*` : null, last.mostly ? `mostly *${last.mostly}*` : null]
-    .filter(Boolean).join(", ")
-  const tail = detail ? ` ${detail[0].toUpperCase()}${detail.slice(1)}.` : ""
-  const lastText =
-    ago === 0 ? `You climbed *today*.${tail}`
-    : ago === 1 ? `You last climbed *yesterday*.${tail}`
-    : `You last climbed *${ago} days ago*, on ${dayName(last.day)}.${tail}`
-  const out: StatusMessage[] = [...(input.coachNotes ?? []), { key: "last", text: lastText }]
+  const out: StatusMessage[] = [...(input.coachNotes ?? []), { key: "last", text: lastText(last, ago, "athlete") }]
   if (ago >= NUDGE_AFTER_DAYS) {
     out.unshift({ key: "nudge", text: `*${ago} days* without climbing. Your next session is waiting for you.` })
   }
