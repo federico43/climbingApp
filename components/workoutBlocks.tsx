@@ -1,4 +1,9 @@
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
+import { ScreenTop } from "@/components/paper/ScreenTop"
+import { GroupMark, PaperRow, SearchPill, SectionLabel } from "@/components/paper/PaperRows"
+import { Options as PaperOptions } from "@/components/paper/Options"
+import { blockMinutes } from "@/utils/builderSpine"
+import { barTone } from "@/utils/timeColumn"
 import { PaperSwitch } from "@/components/paper/Inputs"
 import { usePaper } from "@/theme/paper/PaperThemeProvider"
 import { font as paperFont } from "@/theme/paper/tokens"
@@ -381,6 +386,7 @@ export function BlockPickerModal({
   allowSaveToLibrary?: boolean
 }) {
   const C = useC()
+  const P = usePaperScope()
   const styles = useSheet(stylesSheet)
   const [tab, setTab] = useState<"library" | "new">(initialTab)
   const [libraryBlocks, setLibraryBlocks] = useState<BlockRow[]>([])
@@ -488,8 +494,138 @@ export function BlockPickerModal({
   }
 
   const Container: any = embedded ? View : SafeAreaView
+  const NEW_TYPES: BlockType[] = ["project_bouldering", "constraint_warmup", "strength_conditioning", "exploration_session", "sequence", "four_by_four", "intervals", "free_session", "route_exploration"]
+  function pickNewType(type: BlockType) {
+    // S&C skips the create-then-add form — it drops straight into the
+    // protocol (auto-expanded there) since its fields are the same ones the
+    // block editor already shows.
+    if (type === "strength_conditioning") onAdd(makeDefaultBlock(type))
+    else setNewBlockType(type)
+  }
+  // Paper (canvas "App screens in the Home style", batch 3b): the Home-style
+  // top with a close circle, the Stats toggle, an outlined search, the types
+  // as pills that scroll sideways, the library grouped by type (a bar in the
+  // type's colour + mono name) as rows with an Add pill; a new block's types
+  // as equal boxes with their line under the name.
+  const paperBody = P && !embedded && (
+    <SafeAreaView style={{ flex: 1, backgroundColor: P.paper }} edges={["top"]}>
+      <ScreenTop
+        back="close"
+        onBack={onClose}
+        name="Add a block"
+        hero="Add a block"
+        heroLines={1}
+        l2={tab === "library" ? "From your library" : newBlockType ? BLOCK_LABELS[newBlockType] : "A new block"}
+      />
+      <ScrollView contentContainerStyle={styles.pList} keyboardShouldPersistTaps="handled">
+        <View accessibilityRole="tablist" style={[styles.pToggle, { borderColor: P.rail }]}>
+          {(["library", "new"] as const).map((k) => {
+            const on = tab === k
+            return (
+              <Pressable
+                key={k}
+                onPress={() => setTab(k)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                style={[styles.pToggleItem, on && { backgroundColor: P.ink }]}
+              >
+                <Text style={[styles.pToggleText, { color: on ? P.paper : P.ink }]}>{k === "library" ? "From library" : "New block"}</Text>
+              </Pressable>
+            )
+          })}
+        </View>
+        {tab === "library" ? (
+          loadingLibrary ? <ActivityIndicator style={{ marginTop: 40 }} color={P.ink} /> : libraryBlocks.length === 0 ? (
+            <Text style={styles.pEmpty}>No blocks in your library yet.</Text>
+          ) : (
+            <>
+              <SearchPill value={librarySearch} onChange={setLibrarySearch} placeholder="Search block library" style={{ marginTop: 16 }} />
+              {availableTypes.length > 1 && (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 12, marginRight: -24 }} contentContainerStyle={{ gap: 6, paddingRight: 24 }}>
+                  {[null, ...availableTypes].map((type) => {
+                    const active = libraryTypeFilter === type
+                    return (
+                      <Pressable
+                        key={type ?? "all"}
+                        onPress={() => setLibraryTypeFilter(type)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        style={[styles.pFilter, { borderColor: active ? P.ink : P.outline, backgroundColor: active ? P.ink : "transparent" }]}
+                      >
+                        <Text style={[styles.pFilterText, { color: active ? P.paper : P.ink }]}>{type ? BLOCK_LABELS[type] : "All"}</Text>
+                      </Pressable>
+                    )
+                  })}
+                </ScrollView>
+              )}
+              {groupedLibraryBlocks.length === 0 ? (
+                <Text style={styles.pEmpty}>No blocks match.</Text>
+              ) : groupedLibraryBlocks.map(({ type, rows }, gi) => {
+                const first = blockFromLibraryRow(rows[0])
+                return (
+                  <View key={type} style={{ marginTop: gi ? 30 : 26 }}>
+                    <GroupMark label={BLOCK_LABELS[type]} color={barTone(ADAPTATION_COLOR[resolveAdaptation(first)], true, P.mode === "dark")} />
+                    {rows.map((row, i) => (
+                      <PaperRow
+                        key={row.$id}
+                        first={i === 0}
+                        pad={10}
+                        name={row.name}
+                        monoLine={`${blockMinutes(blockFromLibraryRow(row))} min`}
+                        chevron={false}
+                        onPress={() => handlePickFromLibrary(row)}
+                        accessibilityLabel={`Add ${row.name}`}
+                        right={
+                          <View style={styles.pRowEnd}>
+                            <Pressable onPress={() => setLibraryCardMenuId(row.$id)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Edit or delete ${row.name}`}>
+                              <Ionicons name="ellipsis-horizontal" size={18} color={P.muted} />
+                            </Pressable>
+                            <View style={[styles.pAdd, { borderColor: P.outline }]}>
+                              <Ionicons name="add" size={13} color={P.ink} />
+                              <Text style={[styles.pAddText, { color: P.ink }]}>Add</Text>
+                            </View>
+                          </View>
+                        }
+                      />
+                    ))}
+                  </View>
+                )
+              })}
+              <SectionLabel style={{ marginTop: 22 }}>
+                {`${filteredLibraryBlocks.length} result${filteredLibraryBlocks.length !== 1 ? "s" : ""}`}
+              </SectionLabel>
+            </>
+          )
+        ) : newBlockType === null ? (
+          <>
+            <SectionLabel style={{ marginTop: 24 }}>Choose a block type</SectionLabel>
+            <PaperOptions
+              label="Block type"
+              columns={2}
+              options={NEW_TYPES.map((type) => ({ key: type, label: BLOCK_LABELS[type], sub: BLOCK_DESCRIPTIONS[type] }))}
+              value={null}
+              onChange={pickNewType}
+              style={{ marginTop: 10 }}
+            />
+            <Text style={[styles.pEmpty, { marginTop: 14 }]}>Then its settings, as in a block&apos;s sheet, and Save to library.</Text>
+          </>
+        ) : (
+          <View style={{ marginTop: 18 }}>
+            <NewBlockForm
+              type={newBlockType}
+              onBack={() => setNewBlockType(null)}
+              onSave={handleSaveNew}
+              allowSaveToLibrary={allowSaveToLibrary}
+            />
+          </View>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  )
+
   return (
     <>
+    {paperBody || (
     <Container style={styles.safeContainer}>
       <View style={styles.modalHeader}>
         {embedded ? (
@@ -654,6 +790,7 @@ export function BlockPickerModal({
         </ScrollView>
       )}
     </Container>
+    )}
 
     {embedded && !!newBlockType && (
     <Modal visible transparent animationType="fade" onRequestClose={() => setNewBlockType(null)}>
@@ -3533,6 +3670,17 @@ const EXERCISE_TYPE_LABEL: Record<"reps" | "both_sides" | "7/3s", string> = {
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const stylesSheet = paperSheet((C) => StyleSheet.create({
+  // Paper Add a block (canvas batch 3b).
+  pList: { paddingHorizontal: 24, paddingTop: 22, paddingBottom: 60 },
+  pToggle: { flexDirection: "row", gap: 4, padding: 4, borderRadius: 26, borderWidth: 1.5 },
+  pToggleItem: { flex: 1, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  pToggleText: { fontFamily: paperFont.bodyBold, fontSize: 13 },
+  pFilter: { height: 34, borderRadius: 17, borderWidth: 1.5, paddingHorizontal: 13, justifyContent: "center" },
+  pFilterText: { fontFamily: paperFont.bodyBold, fontSize: 13 },
+  pRowEnd: { flexDirection: "row", alignItems: "center", gap: 12 },
+  pAdd: { flexDirection: "row", alignItems: "center", gap: 6, height: 34, borderRadius: 17, borderWidth: 1.5, paddingHorizontal: 12 },
+  pAddText: { fontFamily: paperFont.bodyBold, fontSize: 13 },
+  pEmpty: { fontFamily: paperFont.body, fontSize: 15, lineHeight: 21, color: C.textSecondary, marginTop: 18 },
   progressionFlag: {
     backgroundColor: "rgba(111,207,151,0.12)", borderWidth: 1, borderColor: C.green,
     borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, gap: 4, marginBottom: 12,

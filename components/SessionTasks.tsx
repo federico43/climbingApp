@@ -1,9 +1,9 @@
-import { Body, Card, GhostButton, Mono, NavBar, SlidesBody, Stepper, TextField, usePaper, usePaperStyles } from "@/components/paper"
+import { Body, Card, GhostButton, Mono, NavBar, Options, SlidesBody, Stepper, TextField, usePaper, usePaperStyles } from "@/components/paper"
 import { useAuth } from "@/components/auth-context"
 import { openTasksIntro, TASKS_INTRO } from "@/components/SessionTasksIntro"
 import { useSessionTasks } from "@/contexts/SessionTasksContext"
 import { useTaskBlockActions } from "@/contexts/WorkoutContext"
-import { font, PaperTheme, radius, space } from "@/theme/paper/tokens"
+import { PaperTheme, space } from "@/theme/paper/tokens"
 import { localDateStr } from "@/utils/planRotation"
 import {
   addTask, amountLabel, canAdd, editTask, MAX_TASKS, MAX_TEXT, removeTasks, TIME_RANGE, TRIES_RANGE,
@@ -11,7 +11,7 @@ import {
 } from "@/utils/sessionTasks"
 import { Ionicons } from "@expo/vector-icons"
 import { useEffect, useRef, useState } from "react"
-import { BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native"
+import { BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native"
 import { useSafeAreaInsets, type EdgeInsets } from "react-native-safe-area-context"
 
 // Next-session tasks (docs/session-tasks.md) outside the task blocks:
@@ -113,14 +113,15 @@ const MODES: { mode: TaskMode; label: string; start: number }[] = [
 // One task: what, then tries or a time limit. `task` = change that one (same
 // id, so a block already running it still matches), null = a new one.
 // `onSaved`: called with the saved task instead of closing.
-export function TaskSheet({ task, onClose, onSaved, cancelLabel, insets }: {
+export function TaskSheet({ task, onClose, onSaved, cancelLabel, insets, forName }: {
   task: SessionTask | null
   onClose: () => void
   onSaved?: (task: SessionTask) => void
   cancelLabel?: string
   insets: EdgeInsets
+  // The coach writing it for an athlete: their name in the status and help.
+  forName?: string
 }) {
-  const t = usePaper()
   const styles = usePaperStyles(makeStyles)
   const { list, update, current } = useSessionTasks()
   const [text, setText] = useState(task?.text ?? "")
@@ -159,6 +160,7 @@ export function TaskSheet({ task, onClose, onSaved, cancelLabel, insets }: {
     <View style={[styles.editor, { paddingTop: insets.top }]}>
       <NavBar
         title={task ? "Edit task" : "New task"}
+        status={`${forName ? `For ${forName}` : "Next session"} · ${list.tasks.length} of ${MAX_TASKS}`}
         onCancel={onClose}
         cancelLabel={cancelLabel}
         onSave={save}
@@ -180,23 +182,13 @@ export function TaskSheet({ task, onClose, onSaved, cancelLabel, insets }: {
             returnKeyType="done"
             onSubmitEditing={save}
           />
-          <Mono style={{ marginTop: 20, marginBottom: 8 }}>How much</Mono>
-          <View style={styles.modes}>
-            {MODES.map((m) => {
-              const on = mode === m.mode
-              return (
-                <Pressable
-                  key={m.mode}
-                  onPress={() => pickMode(m)}
-                  style={[styles.mode, on && styles.modeOn]}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: on }}
-                >
-                  <Text style={[styles.modeText, on && { color: t.onMint }]}>{m.label}</Text>
-                </Pressable>
-              )
-            })}
-          </View>
+          <Mono style={{ marginTop: 22, marginBottom: 8 }}>How much</Mono>
+          <Options
+            label="How much"
+            options={MODES.map((m) => ({ key: m.mode, label: m.label }))}
+            value={mode}
+            onChange={(k) => { const m = MODES.find((x) => x.mode === k); if (m) pickMode(m) }}
+          />
           <Stepper
             value={amount}
             onChange={setAmount}
@@ -204,8 +196,13 @@ export function TaskSheet({ task, onClose, onSaved, cancelLabel, insets }: {
             max={range.max}
             label={mode === "time" ? "Minutes" : "Tries"}
             format={(v) => amountLabel({ mode, amount: v })}
-            style={{ marginTop: 12 }}
+            style={{ marginTop: 14 }}
           />
+          <Body muted size={13} style={styles.help}>
+            {forName
+              ? `It runs right after the warm-up of ${forName}'s next workouts, until they close it.`
+              : "It comes right after the warm-up, until you close it."}
+          </Body>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
@@ -259,12 +256,6 @@ function makeStyles(t: PaperTheme) {
       backgroundColor: t.paper,
     },
     editorScroll: { paddingHorizontal: space.gutter, paddingTop: 20 },
-    modes: { flexDirection: "row", gap: 8 },
-    mode: {
-      flex: 1, height: 36, borderRadius: radius.input, borderWidth: 1.5, borderColor: t.ghostBorder,
-      alignItems: "center", justifyContent: "center",
-    },
-    modeOn: { backgroundColor: t.mint, borderColor: t.mode === "dark" ? t.mint : t.ink },
-    modeText: { fontFamily: font.bodyBold, fontSize: 13, color: t.ink },
+    help: { marginTop: 22, paddingTop: 14, borderTopWidth: 1, borderTopColor: t.hairline, lineHeight: 18 },
   })
 }

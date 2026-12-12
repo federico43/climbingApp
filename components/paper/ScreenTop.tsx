@@ -27,6 +27,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 // is under it.
 
 const SIDE = 24
+// How many screen tops are showing (focused): the status bar stays light
+// while any of them is.
+let lightTops = 0
 // The canvas: Back at y 60 on a 54 pt inset, level 1's text at y 114.
 const ROW_TOP = 6
 const ROW_H = 40
@@ -108,8 +111,13 @@ export function ScreenTop({
 
   useFocusEffect(
     useCallback(() => {
+      lightTops++
       setStatusBarStyle("light", true)
-      return () => setStatusBarStyle(t.mode === "dark" ? "light" : "dark", true)
+      return () => {
+        lightTops--
+        // A sheet with its own top closing over a screen with one: keep light.
+        if (lightTops === 0) setStatusBarStyle(t.mode === "dark" ? "light" : "dark", true)
+      }
     }, [t.mode])
   )
 

@@ -12,6 +12,7 @@ import {
   localDateStr, mainTypeLabel, planEndFor, type MainType, type PlanKind, type ScPattern,
 } from "@/utils/planRotation"
 import { SPECIAL_CASE_EXERCISES } from "@/utils/scPlanBuilder"
+import { barTone } from "@/utils/timeColumn"
 import { FOCUS_LABEL, FOCUSES, type Focus } from "@/utils/scProgression"
 import {
   ExerciseRow,
@@ -275,7 +276,7 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
     const sel = patterns.some((p) => p.movementType === m)
     const empty = (exercisesByPattern.get(m) ?? []).length === 0 && !FIXED_PATTERNS.has(m)
     const full = !sel && patterns.length >= maxPatterns
-    return { key: m, label: MOVEMENT_TYPE_LABEL[m], sub: empty ? "None in the library" : undefined, dot: MOVEMENT_TYPE_COLOR[m], disabled: (empty || full) && !sel }
+    return { key: m, label: MOVEMENT_TYPE_LABEL[m], sub: empty ? "None in the library" : undefined, dot: barTone(MOVEMENT_TYPE_COLOR[m], true, t.mode === "dark"), disabled: (empty || full) && !sel }
   }
   const problem = problems[0] ? `To save: ${problems[0].charAt(0).toLowerCase()}${problems[0].slice(1)}.` : null
 
