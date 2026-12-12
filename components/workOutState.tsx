@@ -15,6 +15,7 @@ import {
 } from "@/utils/blockTimer"
 import { LastBlockContext } from "@/utils/blockNav"
 import { WorkoutHeader } from "@/components/WorkoutHeader"
+import { WorkoutStage } from "@/components/workout/WorkoutStage"
 import { Ionicons } from "@expo/vector-icons"
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -116,6 +117,8 @@ export function WorkOutState({
   // rest goes to the Plan page's homework — utils/homework.ts) or skip it,
   // plus the block's own items (useBlockMenuItems: Project's "Skip time").
   const [blockMenu, setBlockMenu] = useState(false)
+  // Where the block's content starts on the screen (under the header), for its big name and melt.
+  const [contentTop, setContentTop] = useState(0)
   const [menuItems, setMenuItems] = useState<BlockMenuItem[]>([])
 
   const [swapping, setSwapping] = useState(false)
@@ -519,6 +522,8 @@ export function WorkOutState({
 
   return (
     <SafeAreaView style={styles.container} edges={["bottom"]}>
+      <WorkoutStage contentTop={contentTop}>
+      <View onLayout={(e) => setContentTop(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}>
       <WorkoutHeader
         topInset={insets.top}
         left={headerLeft.left}
@@ -561,6 +566,7 @@ export function WorkOutState({
           </Pressable>
         )}
       </View>
+      </View>
       <BlockEntry key={`${currentBlockIndex}-${currentBlock?.blockName ?? ""}`}>
         <BlockTimerContext.Provider value={blockTimer}>
           <RestPauseContext.Provider value={restPause}>
@@ -594,6 +600,7 @@ export function WorkOutState({
           </RestPauseContext.Provider>
         </BlockTimerContext.Provider>
       </BlockEntry>
+      </WorkoutStage>
       {blockMenuNode}
     </SafeAreaView>
   )

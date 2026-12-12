@@ -1,6 +1,5 @@
 import { BlockIntro } from "@/components/BlockIntro"
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
-import CustomButton from "@/components/customButton"
 import { shared_stylesSheet, TopBar } from "@/utils/BlockStyles"
 import type { Attempt } from "@/hooks/WorkoutHook"
 import { getSessions } from "@/services/BoulderGraphService"
@@ -11,9 +10,15 @@ import {
 import { INTERVALS_RULES } from "@/utils/progression/profiles"
 import { Audio } from "expo-av"
 import React, { useEffect, useRef, useState } from "react"
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native"
-import { IntervalStats, SeriesBar, TimerRing } from "@/components/IntervalVisuals"
-import { Ionicons } from "@expo/vector-icons"
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native"
+import { TimerRing } from "@/components/IntervalVisuals"
+import { MonoLink, OutlineButton } from "@/components/home/day/parts"
+import { Options } from "@/components/paper/Options"
+import { Facts, SectionLabel } from "@/components/paper/PaperRows"
+import { StartBar, usePaper } from "@/components/paper"
+import { font } from "@/theme/paper/tokens"
+import { CountLeft, restArc } from "@/components/workout/CountLeft"
+import { countModel } from "@/utils/countLeft"
 import { useNextBlockLabel } from "@/utils/blockNav"
 
 interface Props {
@@ -49,6 +54,7 @@ function fmt(sec: number): string {
 // endurance: "felt very easy?".
 export function IntervalsBlock({ block, logAttempt, attempts, goToNextBlock, goToPreviousBlock }: Props) {
   const C = useC()
+  const t = usePaper()
   const s = useSheet(sheet)
   const shared_styles = useSheet(shared_stylesSheet)
   const nextLabel = useNextBlockLabel("Continue")
@@ -255,117 +261,119 @@ export function IntervalsBlock({ block, logAttempt, attempts, goToNextBlock, goT
   }
 
   // ── Ready ──
+  // Board "1 on 1 off · before it starts": the name centred, its minutes as
+  // level 2, the block's shape as three facts (no bars), the steps as cards.
   if (phase === "ready") {
+    const minutes = Math.ceil((series * workTime + (series - 1) * restTime) / 60)
+    const steps = suggestionReady
+      ? [intervalsDescription({ kind, series, workTime, restTime }), block.description].filter((x) => !!x?.trim()).join("\n")
+      : block.description
     return (
       <BlockIntro
         title={blockTitle}
         onBack={goToPreviousBlock}
-        facts={suggestionReady ? [`${series} rounds`, `${workTime}s on · ${restTime}s off`, `about ${Math.ceil((series * workTime + (series - 1) * restTime) / 60)} min`] : []}
-        note={block.description}
-        startSub={suggestionReady ? `Intervals · about ${Math.ceil((series * workTime + (series - 1) * restTime) / 60)} min` : "Intervals"}
+        facts={suggestionReady ? [`About ${minutes} min`] : []}
+        note={steps}
+        startSub={suggestionReady ? `Intervals · about ${minutes} min` : "Intervals"}
         onStart={handleStart}
         startDisabled={!suggestionReady}
       >
-        {/* Built from the settings actually being run (incl. a suggested
-            work time), then the coach's notes, if any. */}
-        {suggestionReady && (
-          <Text style={shared_styles.description}>{intervalsDescription({ kind, series, workTime, restTime })}</Text>
-        )}
-        {!suggestionReady ? <ActivityIndicator color={C.green} /> : (
-          <View style={s.card}>
-            <IntervalStats series={series} workSec={workTime} restSec={restTime} seriesLabel="rounds" />
-            <View style={s.footRow}>
-              <Ionicons name="time-outline" size={14} color={C.textSecondary} />
-              <Text style={s.foot}>About {Math.ceil((series * workTime + (series - 1) * restTime) / 60)} min</Text>
-            </View>
-          </View>
+        {!suggestionReady ? <ActivityIndicator color={t.ink} /> : (
+          <Facts
+            style={{ borderTopWidth: 0, paddingTop: 0 }}
+            items={[
+              { value: String(series), label: series === 1 ? "Round" : "Rounds" },
+              { value: fmt(workTime), label: "On the wall" },
+              { value: fmt(restTime), label: "Rest" },
+            ]}
+          />
         )}
         {/* Progression suggestion — stays until the athlete overrides it. */}
         {!!suggestion && (
-          <View style={s.suggestionBanner}>
-            <Text style={s.suggestionBannerLast}>{suggestion.lastTime}</Text>
-            <Text style={s.suggestionBannerText}>{suggestion.note}</Text>
-            <Pressable onPress={chooseOwnTime} hitSlop={8}>
-              <Text style={s.suggestionDecline}>Choose my own time</Text>
-            </Pressable>
+          <View style={[s.suggestion, { borderTopColor: t.hairline }]}>
+            <Text style={[s.suggestionLast, { color: t.muted }]}>{suggestion.lastTime}</Text>
+            <Text style={[s.suggestionText, { color: t.ink }]}>{suggestion.note}</Text>
+            <MonoLink label="Choose my own time" onPress={chooseOwnTime} style={{ marginTop: 8 }} />
           </View>
         )}
         {pickOwn && (
-          <View style={s.answerRow}>
-            {ownTimes.map((t) => (
-              <Pressable key={t} onPress={() => setWorkTime(t)} style={[s.timeChip, workTime === t && s.answerBtnOn]}>
-                <Text style={[s.answerText, workTime === t && s.answerTextOn]}>{t}s</Text>
-              </Pressable>
-            ))}
-          </View>
+          <Options
+            label="Work time"
+            style={{ marginTop: 14 }}
+            columns={Math.min(4, ownTimes.length)}
+            options={ownTimes.map((sec) => ({ key: String(sec), label: `${sec}s` }))}
+            value={String(workTime)}
+            onChange={(k) => setWorkTime(Number(k))}
+          />
         )}
       </BlockIntro>
     )
   }
 
   // ── Done / review ──
+  // Board "Intervals · done: one question": the question is the big name
+  // ("Very pumped?"), Yes / No as two equal options, what was done as facts.
   if (phase === "done") {
+    const hero = question ? (kind === "warmup" ? "Very pumped?" : "Very easy?") : "Intervals complete"
+    const l2 = question ? (kind === "warmup" ? "In the last two rounds" : blockTitle) : blockTitle
+    const fellText = falls.length > 0 ? `Fell in round${falls.length > 1 ? "s" : ""} ${falls.join(", ")}` : "no falls"
     return (
       <View style={shared_styles.screen}>
-        <TopBar title={blockTitle} />
-        <View style={s.center}>
-          <View style={s.doneRing}><Ionicons name="checkmark" size={44} color={C.green} /></View>
-          <Text style={shared_styles.title}>Intervals complete</Text>
-          <View style={s.card}>
-            <IntervalStats series={series} workSec={workTime} restSec={restTime} seriesLabel="rounds" />
-          </View>
-          {falls.length > 0 && <Text style={s.fellNote}>Fell in round{falls.length > 1 ? "s" : ""} {falls.join(", ")}</Text>}
-          {attemptsDone === 0 && !falls.includes(series) && (kind === "warmup" || falls.length === 0) && (
-            <Pressable onPress={() => recordFall(series)} hitSlop={8}>
-              <Text style={s.lateFallLink}>I fell in the last round</Text>
-            </Pressable>
-          )}
+        <TopBar title={hero} l2={l2} />
+        <ScrollView contentContainerStyle={s.doneContent} showsVerticalScrollIndicator={false}>
           {!!question && (
-            <View style={s.questionBox}>
-              <Text style={s.questionText}>{question}</Text>
-              <View style={s.answerRow}>
-                {([true, false] as const).map((v) => (
-                  <Pressable
-                    key={String(v)}
-                    onPress={() => setAnswer(v)}
-                    style={[s.answerBtn, answer === v && s.answerBtnOn]}
-                  >
-                    <Text style={[s.answerText, answer === v && s.answerTextOn]}>{v ? "Yes" : "No"}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
+            <Options
+              label={question}
+              options={[{ key: "yes", label: "Yes" }, { key: "no", label: "No" }]}
+              value={answer === undefined ? null : answer ? "yes" : "no"}
+              onChange={(k) => setAnswer(k === "yes")}
+            />
           )}
-          <View style={{ width: "100%", marginTop: 20 }}>
-            <CustomButton title={nextLabel} onPress={handleFinish} disabled={!!question && answer === undefined} />
-          </View>
+          <SectionLabel style={{ marginTop: question ? 34 : 0 }}>{`Intervals complete · ${fellText}`}</SectionLabel>
+          <Facts
+            style={{ marginTop: 6 }}
+            items={[
+              { value: String(series), label: series === 1 ? "Round" : "Rounds" },
+              { value: fmt(workTime), label: "On the wall" },
+              { value: fmt(restTime), label: "Rest" },
+            ]}
+          />
+          {attemptsDone === 0 && !falls.includes(series) && (kind === "warmup" || falls.length === 0) && (
+            <MonoLink label="I fell in the last round" onPress={() => recordFall(series)} style={{ marginTop: 22 }} />
+          )}
+        </ScrollView>
+        <View style={s.doneFooter}>
+          <StartBar label={nextLabel} icon="arrow-forward" onPress={handleFinish} disabled={!!question && answer === undefined} />
         </View>
       </View>
     )
   }
 
   // ── Prepare / Work / Rest (live timer) ──
+  // The timer in the middle and the number under it (restyle canvas,
+  // Federico 2026-12-12 22:12): what you do now is the big name ("Work",
+  // "Rest") with the round as level 2; the dial (its ink button is the only
+  // pause) with "Then: …" under it; how many are left and a dot per round.
   const dur = phase === "prepare" ? PREPARE_SECS : phase === "work" ? roundWork : restTime
   const left = timeRemaining ?? 0
   const fill = dur > 0 ? ((dur - left) / dur) * 100 : 0
   const label = paused ? "Paused" : phase === "prepare" ? "Get ready" : phase === "work" ? "Work" : "Rest"
-  const tint = paused ? C.textPrimary : phase === "work" ? C.green : phase === "rest" ? C.yellow : C.textSecondary
-  // Rounds finished: during rest the one just worked counts.
-  const doneRounds = phase === "rest" ? round + 1 : phase === "work" ? round : 0
+  const tint = paused ? C.textPrimary : phase === "work" ? C.green : phase === "rest" ? restArc(t.mode) : C.textSecondary
+  const caption = phase === "work" ? "On the wall" : phase === "rest" ? "Rest" : "Get ready"
   const nextText = phase === "prepare"
     ? `Then: work ${fmt(workRef.current)}`
     : phase === "work"
       ? (round + 1 >= series ? (series > 1 ? "Last one!" : null) : restTime > 0 ? `Then: rest ${fmt(restTime)}` : null)
       : `Then: round ${round + 2} of ${series}`
+  const count = countModel(phase === "prepare" ? "prepare" : phase === "work" ? "work" : "rest", round, series, "rounds")
+  const l2 = phase === "prepare" ? `${series} round${series === 1 ? "" : "s"}` : phase === "work" ? `Round ${round + 1} of ${series}` : `Round ${round + 1} of ${series} done`
 
   return (
     <View style={shared_styles.screen}>
-      <TopBar title={blockTitle} />
+      <TopBar title={label} l2={l2} />
       <View style={s.center}>
-        {series > 1 && (
-          <SeriesBar total={series} done={doneRounds} current={phase === "work" ? round : null} now={round + 1} word="Round" />
-        )}
-        <TimerRing fill={fill} color={tint} title={label} seconds={left} next={nextText} glow={phase === "work" && !paused} paused={paused} onTogglePause={paused ? resumeTimer : pauseTimer} />
+        <TimerRing fill={fill} color={tint} title={caption} seconds={left} next={nextText} glow={phase === "work" && !paused} paused={paused} onTogglePause={paused ? resumeTimer : pauseTimer} size={236} />
+        {series > 1 && <CountLeft {...count} total={series} style={{ marginTop: 10 }} />}
         {/* A fall during work ends the round and starts the rest at once.
             During rest the button still records the round just finished
             (a fall right at the end of a round). */}
@@ -375,16 +383,15 @@ export function IntervalsBlock({ block, logAttempt, attempts, goToNextBlock, goT
             && !falls.includes(r) && (kind === "warmup" || falls.length === 0)
           return (
             <>
-              {canFall && (
-                <Pressable
-                  style={s.fellBtn}
-                  onPress={() => { recordFall(r); if (phase === "work") endWork(round) }}
-                >
-                  <Text style={s.fellBtnText}>{phase === "rest" ? `I fell in round ${r}` : "I fell"}</Text>
-                </Pressable>
-              )}
               {falls.length > 0 && <Text style={s.fellNote}>Fall logged in round{falls.length > 1 ? "s" : ""} {falls.join(", ")}</Text>}
               {!!fallNotice && <Text style={s.fallNotice}>{fallNotice}</Text>}
+              {canFall && (
+                <OutlineButton
+                  label={phase === "rest" ? `I fell in round ${r}` : "I fell"}
+                  onPress={() => { recordFall(r); if (phase === "work") endWork(round) }}
+                  style={s.fellBtn}
+                />
+              )}
             </>
           )
         })()}
@@ -395,6 +402,8 @@ export function IntervalsBlock({ block, logAttempt, attempts, goToNextBlock, goT
 
 const sheet = paperSheet((C) => StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 16 },
+  doneContent: { paddingHorizontal: 24, paddingTop: 22, paddingBottom: 16 },
+  doneFooter: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 },
   centerScroll: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 16 },
   card: {
     width: "100%", backgroundColor: C.surface, borderRadius: 18, borderWidth: 1, borderColor: C.border,
@@ -406,12 +415,8 @@ const sheet = paperSheet((C) => StyleSheet.create({
     width: 88, height: 88, borderRadius: 44, backgroundColor: "rgba(111,207,151,0.12)",
     borderWidth: 1, borderColor: "rgba(111,207,151,0.35)", alignItems: "center", justifyContent: "center",
   },
-  fellBtn: {
-    paddingHorizontal: 28, paddingVertical: 12, borderRadius: 22,
-    borderWidth: 1, borderColor: C.red, marginTop: 8,
-  },
-  fellBtnText: { fontSize: 15, fontWeight: "700", color: C.red },
-  fellNote: { fontSize: 14, fontWeight: "600", color: C.red },
+  fellBtn: { alignSelf: "stretch", justifyContent: "center", marginTop: 8 },
+  fellNote: { fontSize: 14, fontWeight: "600", color: C.textSecondary },
   fallNotice: { fontSize: 14, fontWeight: "600", color: C.textSecondary },
   lateFallLink: { fontSize: 13, fontWeight: "600", color: C.textSecondary, textDecorationLine: "underline" },
   timeChip: {
@@ -428,6 +433,9 @@ const sheet = paperSheet((C) => StyleSheet.create({
   answerBtnOn: { backgroundColor: C.green, borderColor: C.green },
   answerText: { fontSize: 15, fontWeight: "700", color: C.textSecondary },
   answerTextOn: { color: C.onAccent },
+  suggestion: { marginTop: 18, paddingTop: 14, borderTopWidth: 1, gap: 2 },
+  suggestionLast: { fontFamily: font.body, fontSize: 13, lineHeight: 18 },
+  suggestionText: { fontFamily: font.bold, fontSize: 15, lineHeight: 20 },
   suggestionBanner: {
     width: "100%", backgroundColor: "rgba(111,207,151,0.12)", borderWidth: 1, borderColor: C.green,
     borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, gap: 6,

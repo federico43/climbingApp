@@ -1,6 +1,7 @@
 import { ActiveScreen } from "@/components/ActiveScreen"
 import { BlockIntro } from "@/components/BlockIntro"
 import { minutesLabel } from "@/utils/blockIntro"
+import { ADAPTATION_COLOR } from "@/utils/adaptations"
 import CustomButton from "@/components/customButton"
 import { BlockNotes } from "@/components/BlockNotes"
 import { ExplorationFocusSlides } from "@/components/ExplorationFocusSlides"
@@ -23,6 +24,10 @@ import { useBlockSecondsLeft, useBlockTimer } from "@/utils/blockTimer"
 import * as Haptics from "expo-haptics"
 import React, { useEffect, useRef, useState } from "react"
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
+
+
+// The block's colour in its time column (utils/adaptations.ts).
+const RE_COLOUR = ADAPTATION_COLOR.fear_management
 
 // Route exploration (utils/routeExploration.ts), laid out like the Density
 // test (ExplorationSessionBlock). Part 1 Explore: pick colour, wall and go,
@@ -233,7 +238,13 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
         <BlockIntro
           title={title}
           onBack={goToPreviousBlock}
-          facts={[`Warm-up ${warmupMin} min`, `Breath ${breathingMin} min`, `Part 1 ${flashMin} min`, `Part 2 ${projectMin} min`]}
+          facts={[minutesLabel(warmupMin + breathingMin + flashMin + projectMin)]}
+          parts={[
+            { title: "Warm-up", detail: `Easy routes · ${warmupMin} min`, minutes: warmupMin, color: RE_COLOUR },
+            { title: "Breathe", detail: `${breathingMin} min`, minutes: breathingMin, color: RE_COLOUR },
+            { title: "Explore", detail: `New routes · ${flashMin} min`, minutes: flashMin, color: RE_COLOUR },
+            { title: "Project", detail: `${projectMin} min`, minutes: projectMin, color: RE_COLOUR },
+          ]}
           note={text}
           notesTitle="Today's session"
           startLabel="Start warm-up"
@@ -272,6 +283,7 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
     return (
       <>
         <BlockIntro
+          part
           title="Breathing"
           onBack={() => setPhase("intro")}
           facts={[`4 s in · 6 s out · ${breathingMin} min`]}
@@ -316,6 +328,7 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
     const text = explorationNotes(explorationDescription(block?.description), startColour)
     return (
       <BlockIntro
+        part
         title="Explore"
         onBack={() => setPhase("breathingIntro")}
         facts={["Part 1", `${flashMin} min`, "Log every route"]}

@@ -1,6 +1,6 @@
 import React from "react"
 import { StyleSheet, Text, View } from "react-native"
-import { CardTitle, Melt, PosterHeadline, posterSize } from "@/components/paper"
+import { IntroHero, PartHero } from "@/components/workout/WorkoutHero"
 import { paperSheet, usePaperScope, useSheet } from "@/theme/paper/legacy"
 import { font } from "@/theme/paper/tokens"
 import { useHeaderBack } from "@/utils/blockTimer"
@@ -26,30 +26,28 @@ export function TopBar({
   right,
   hideBorder,
   poster,
+  l2,
 }: {
   title?: string
   onBack?: () => void
   right?: React.ReactNode
   hideBorder?: boolean
-  /** Paper Mint: the block's name as the screen's poster headline (block intros). */
+  /** Paper Mint: the block's name centred with the curtain melt (a block starts). */
   poster?: boolean
+  /** Paper Mint: a thin line under the name. */
+  l2?: string | null
 }) {
   const topBar_styles = useSheet(topBar_stylesSheet)
   const paper = usePaperScope()
   useHeaderBack(onBack)
   if (paper) {
-    const big = poster && !!title
+    // The Home style (restyle canvas batch 2): what you do now as the big
+    // name, left-aligned with the side melt (a block's start: centred).
+    if (!title) return right ? <View style={topBar_styles.paperRight}>{right}</View> : null
     return (
-      <View style={[topBar_styles.bar, (hideBorder || big) && { borderBottomWidth: 0 }]}>
-        {big && <Melt top={44} height={300} />}
-        <View style={topBar_styles.row}>
-          <View style={topBar_styles.side} />
-          {big ? <View style={{ flex: 1 }} /> : (
-            <CardTitle size={20} numberOfLines={1} style={{ flex: 1, textAlign: "center" }}>{title ?? ""}</CardTitle>
-          )}
-          <View style={[topBar_styles.side, { alignItems: "flex-end" }]}>{right}</View>
-        </View>
-        {big && <PosterHeadline size={Math.min(64, posterSize(title!, 64))} style={{ marginTop: 10 }}>{title!}</PosterHeadline>}
+      <View style={{ paddingBottom: 6 }}>
+        {poster ? <IntroHero title={title} l2={l2} /> : <PartHero title={title} l2={l2} />}
+        {right && <View style={topBar_styles.paperRight}>{right}</View>}
       </View>
     )
   }
@@ -77,6 +75,7 @@ export const topBar_stylesSheet = paperSheet((C, P) => StyleSheet.create({
     ...(P && { flexDirection: "column", alignItems: "stretch", paddingVertical: 8, borderBottomWidth: 1.5, borderBottomColor: P.navRule }),
   },
   row: { flexDirection: "row", alignItems: "center", minHeight: 36 },
+  paperRight: { flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: 16, marginTop: 4 },
   side: {
     width: 40,
     justifyContent: "center",

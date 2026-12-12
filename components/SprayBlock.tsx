@@ -1,6 +1,6 @@
 import { BlockIntro } from "@/components/BlockIntro"
 import { applyRouteFilters, EMPTY_ROUTE_FILTERS, RouteFilterBar, type RouteFilters } from "@/components/RouteFilterBar"
-import { StepList } from "@/components/cardio/CardioVisuals"
+import { StepList } from "@/components/workout/Steps"
 import CustomButton from "@/components/customButton"
 import { ConsumeAuth } from "@/components/auth-context"
 import { SprayWallBuilder } from "@/components/SprayWallBuilder"
@@ -473,7 +473,7 @@ export function SprayBlock({
         startIcon={locked ? "play" : "arrow-forward"}
         onStart={() => (locked ? choose(block.routeId!) : openChooser())}
       >
-        <StepList steps={sprayBlockSteps(block, settings)} />
+        <StepList steps={sprayBlockSteps(block, settings).map((x) => `*${x.title}.* ${x.text}`)} style={{ paddingHorizontal: 0 }} />
       </BlockIntro>
     )
   }
