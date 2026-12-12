@@ -9,9 +9,11 @@ import { addDays, PLAN_WEEKS, planWeek, WORKOUTS_PER_WEEK } from "@/utils/planRo
 import { Text, View } from "react-native"
 import { MonoText } from "./parts"
 
-// The training plan on Coming up (Federico 2026-12-10: the plan card stays
-// on the main screen): where the plan is, a pause, its S&C patterns and the
-// day grid. Moved from the old Plan screen's third slide.
+// The training plan (Federico 2026-12-10: the plan stays on the main
+// screen): where the plan is, a pause, its S&C patterns and the day grid.
+// Since Upcoming Workouts (2026-12-12) it's the card the line under the
+// page's title opens; that card's name says what it is, so `bare` drops the
+// label.
 
 export function shortDate(dateStr: string): string {
   const [y, m, d] = dateStr.split("-").map(Number)
@@ -29,12 +31,13 @@ export function planPause(plan: TrainingPlanRow | null, today: string): { pause:
   return { pause, now }
 }
 
-export function PlanSection({ plan, workouts, sessions, homework, today }: {
+export function PlanSection({ plan, workouts, sessions, homework, today, bare }: {
   plan: TrainingPlanRow
   workouts: ProtocolRow[]
   sessions: SessionRow[]
   homework: ProtocolRow[]
   today: string
+  bare?: boolean
 }) {
   const { windowStart, windowEnd } = plan
   const notStarted = today < windowStart
@@ -53,7 +56,7 @@ export function PlanSection({ plan, workouts, sessions, homework, today }: {
         : [`*${left}* day${left !== 1 ? "s" : ""} left`, `*${thisWeek}* of ${WORKOUTS_PER_WEEK} this week`]
   return (
     <View style={{ gap: 14 }}>
-      <MonoText>Your training plan</MonoText>
+      {!bare && <MonoText>Your training plan</MonoText>}
       <SpecsRow
         style={{ marginTop: 0 }}
         left={[`Week *${week}* of ${PLAN_WEEKS}`, `${shortDate(windowStart)} – ${shortDate(windowEnd)}`]}

@@ -12,6 +12,8 @@ import { useEffect, useState } from "react"
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { NewSequenceButton } from "@/components/NewSequenceButton"
+import { ConditioningBasicsOpener } from "@/components/ConditioningBasics"
+import { useActivePlan } from "@/contexts/ActivePlanContext"
 
 // Paper Mint screens: follow the phone, or always light / dark.
 const APPEARANCE: { value: PaperPreference; label: string }[] = [
@@ -33,6 +35,9 @@ export default function SettingsScreen() {
   const { User, signOut, role } = useAuth()
   const router = useRouter()
   const { preference, setPreference } = usePaperPreference()
+  // "How to train S&C" left the Home (Upcoming Workouts, 2026-12-12): it's here, for a plan with S&C.
+  const { plan } = useActivePlan()
+  const showSc = role !== "coach" && !!plan?.hasSc
 
   const [todayCheckin, setTodayCheckin] = useState<CheckinRow | null>(null)
   const [checkinVisible, setCheckinVisible] = useState(false)
@@ -121,7 +126,7 @@ export default function SettingsScreen() {
                 key={r.route}
                 style={({ pressed }) => [
                   styles.row,
-                  i === TRAINING_ROWS.length - 1 && styles.rowLast,
+                  i === TRAINING_ROWS.length - 1 && !showSc && styles.rowLast,
                   pressed && { opacity: 0.6 },
                 ]}
                 onPress={() => router.push(r.route as any)}
@@ -130,6 +135,16 @@ export default function SettingsScreen() {
                 <Text style={styles.rowValue}>›</Text>
               </Pressable>
             ))}
+            {showSc && (
+              <ConditioningBasicsOpener userId={User?.$id ?? null}>
+                {(open) => (
+                  <Pressable style={({ pressed }) => [styles.row, styles.rowLast, pressed && { opacity: 0.6 }]} onPress={open} accessibilityRole="button">
+                    <Text style={styles.rowLabel}>{"How to train S&C"}</Text>
+                    <Text style={styles.rowValue}>›</Text>
+                  </Pressable>
+                )}
+              </ConditioningBasicsOpener>
+            )}
           </View>
         </View>
 

@@ -11,12 +11,38 @@ import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, Sc
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 // "I can't today" and "Short on time" under today's workout (Federico's canvas
-// "Athlete Plan Screen", Home2 + the swipe-up card). "I can't" tells the coach
-// (a push) and shows "Can't go" with Undo; "Short on time" asks how long the
-// athlete has, then shows the shorter version with Undo. Both save through
-// services/dayStatus.ts, which also pushes the coach.
+// "Athlete Plan Screen", Home2 + the swipe-up card), and "I can't that day" /
+// "Short on time" on the card of any day coming up (Upcoming Workouts,
+// 2026-12-12). "I can't" tells the coach (a push) and shows "Can't go" with
+// Undo; "Short on time" asks how long the athlete has, then shows the shorter
+// version with Undo. Both save through services/dayStatus.ts, which also
+// pushes the coach.
 
 const blockName = (b: any) => b?.blockName || BLOCK_LABELS[b?.type as keyof typeof BLOCK_LABELS] || "Block"
+
+// One way to make it shorter: a workout offers a few (how long do you have),
+// jump rope one (6 of its 10 rounds).
+export interface ShortChoice {
+  label: string       // the option: "45 min"
+  minutes: number     // what's saved: the time they have, or jump rope's short minutes
+  about: string       // "About 34 min · 3 of 5 blocks"
+  kept: string[]      // what's left (bold)
+  dropped: string[]   // what goes (struck)
+  keptCount?: number
+  total?: number
+}
+
+export function workoutShortChoices(blocks: any[], history: DurationHistory): ShortChoice[] {
+  return shortOptions(blocks, history).map((o) => ({
+    label: `${o.minutes} min`,
+    minutes: o.minutes,
+    about: `About ${o.version.minutes} min · ${o.version.blocks.length} of ${blocks.length} blocks`,
+    kept: o.version.blocks.map(blockName),
+    dropped: o.version.dropped.map(blockName),
+    keptCount: o.version.blocks.length,
+    total: blocks.length,
+  }))
+}
 
 interface Props {
   workout: { $id: string; name: string }
@@ -26,20 +52,25 @@ interface Props {
   today: string     // the athlete's local today
   entries: DayStatusEntry[]
   onEntries: (entries: DayStatusEntry[]) => void
+  // Jump rope: its short version (it has no blocks).
+  short?: ShortChoice[]
+  // Homework: "I can't" opens its own flow (tell the coach, pick another day).
+  onCant?: () => void
 }
 
 // The two buttons. Hidden once the athlete has said something for this day:
 // the result card (DayResult) takes over.
-export function DayActions({ workout, blocks, history, day, today, entries, onEntries }: Props) {
+export function DayActions({ workout, blocks, history, day, today, entries, onEntries, short, onCant }: Props) {
   const t = usePaper()
   const [sheet, setSheet] = useState<"cant" | "short" | null>(null)
   const entry = dayStatusFor(entries, day, workout.$id)
-  const options = useMemo(() => shortOptions(blocks, history ?? new Map()), [blocks, history])
+  const choices = useMemo(() => short ?? workoutShortChoices(blocks, history ?? new Map()), [short, blocks, history])
   if (entry) return null
+  const isToday = day === today
   const button = (label: string, kind: "cant" | "short") => (
     <Pressable
       key={kind}
-      onPress={() => setSheet(kind)}
+      onPress={() => (kind === "cant" && onCant ? onCant() : setSheet(kind))}
       accessibilityRole="button"
       accessibilityLabel={label}
       style={({ pressed }) => ({
@@ -52,10 +83,11 @@ export function DayActions({ workout, blocks, history, day, today, entries, onEn
   )
   return (
     <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
-      {button("I can't today", "cant")}
-      {options.length > 0 && button("Short on time", "short")}
+      {button(isToday ? "I can't today" : "I can't that day", "cant")}
+      {choices.length > 0 && button("Short on time", "short")}
       <CantSheet
         visible={sheet === "cant"}
+        title={isToday ? "You can't today?" : "You can't that day?"}
         workout={workout}
         day={day}
         today={today}
@@ -65,8 +97,7 @@ export function DayActions({ workout, blocks, history, day, today, entries, onEn
       <ShortSheet
         visible={sheet === "short"}
         workout={workout}
-        blocks={blocks}
-        history={history}
+        choices={choices}
         day={day}
         today={today}
         onClose={() => setSheet(null)}
@@ -81,7 +112,8 @@ export function DayResult({ workout, blocks, history, day, today, entry, onEntri
   const t = usePaper()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const short = entry.status === "short" ? shortVersion(blocks, history ?? new Map(), entry.minutes ?? 0) : null
+  // Jump rope has no blocks: its result is the minutes it was cut to.
+  const short = entry.status === "short" && blocks.length > 0 ? shortVersion(blocks, history ?? new Map(), entry.minutes ?? 0) : null
 
   async function undo() {
     if (busy) return
@@ -205,15 +237,15 @@ function useSave(onSaved: (e: DayStatusEntry[]) => void) {
   return { busy, error, run, reset: () => setError(null) }
 }
 
-function CantSheet({ visible, workout, day, today, onClose, onSaved }: {
-  visible: boolean; workout: { $id: string; name: string }; day: string; today: string; onClose: () => void; onSaved: (e: DayStatusEntry[]) => void
+function CantSheet({ visible, title, workout, day, today, onClose, onSaved }: {
+  visible: boolean; title: string; workout: { $id: string; name: string }; day: string; today: string; onClose: () => void; onSaved: (e: DayStatusEntry[]) => void
 }) {
   const t = usePaper()
   const [note, setNote] = useState("")
   const save = useSave(onSaved)
   useEffect(() => { if (visible) { setNote(""); save.reset() } }, [visible]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Sheet visible={visible} onClose={onClose} title="You can't today?">
+    <Sheet visible={visible} onClose={onClose} title={title}>
       <Text style={{ fontFamily: font.body, fontSize: 16, lineHeight: 22, color: t.textMuted, marginTop: 8 }}>
         Your coach gets a message. You can undo it from Home.
       </Text>
@@ -224,7 +256,7 @@ function CantSheet({ visible, workout, day, today, onClose, onSaved }: {
         placeholderTextColor={t.label}
         maxLength={300}
         multiline
-        accessibilityLabel="Why can't you today"
+        accessibilityLabel="Why you can't"
         style={{
           marginTop: 14, minHeight: 56, borderRadius: radius.input, borderWidth: 1, borderColor: t.inputBorder, backgroundColor: t.inputFill,
           paddingHorizontal: 14, paddingTop: 12, paddingBottom: 12, fontFamily: font.body, fontSize: 16, color: t.ink,
@@ -242,48 +274,52 @@ function CantSheet({ visible, workout, day, today, onClose, onSaved }: {
   )
 }
 
-function ShortSheet({ visible, workout, blocks, history, day, today, onClose, onSaved }: {
-  visible: boolean; workout: { $id: string; name: string }; blocks: any[]; history: DurationHistory | null; day: string; today: string
+function ShortSheet({ visible, workout, choices, day, today, onClose, onSaved }: {
+  visible: boolean; workout: { $id: string; name: string }; choices: ShortChoice[]; day: string; today: string
   onClose: () => void; onSaved: (e: DayStatusEntry[]) => void
 }) {
   const t = usePaper()
-  const options = useMemo(() => shortOptions(blocks, history ?? new Map()), [blocks, history])
   const [pick, setPick] = useState(0)
   const save = useSave(onSaved)
-  useEffect(() => { if (visible) { setPick(options.length - 1 >= 0 ? options.length - 1 : 0); save.reset() } }, [visible]) // eslint-disable-line react-hooks/exhaustive-deps
-  const chosen = options[Math.min(pick, options.length - 1)]
+  useEffect(() => { if (visible) { setPick(choices.length - 1 >= 0 ? choices.length - 1 : 0); save.reset() } }, [visible]) // eslint-disable-line react-hooks/exhaustive-deps
+  const chosen = choices[Math.min(pick, choices.length - 1)]
   if (!chosen) return null
   return (
-    <Sheet visible={visible} onClose={onClose} title="How long do you have?">
-      <View style={{ flexDirection: "row", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
-        {options.map((o, i) => {
-          const on = i === pick
-          return (
-            <Pressable
-              key={o.minutes}
-              onPress={() => setPick(i)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-              accessibilityLabel={`${o.minutes} minutes`}
-              style={{
-                minWidth: 88, height: 48, paddingHorizontal: 16, borderRadius: 24, alignItems: "center", justifyContent: "center",
-                borderWidth: 1.5, borderColor: on ? t.mint : t.ghostBorder, backgroundColor: on ? t.mint : "transparent",
-              }}
-            >
-              <Text style={{ fontFamily: font.bold, fontSize: 16, color: on ? t.onMint : t.ink }}>{`${o.minutes} min`}</Text>
-            </Pressable>
-          )
-        })}
-      </View>
-      <Mono size={11} style={{ marginTop: 16 }}>{`About ${chosen.version.minutes} min · ${chosen.version.blocks.length} of ${blocks.length} blocks`}</Mono>
-      <View style={{ marginTop: 8, gap: 4 }}>
-        {chosen.version.blocks.map((b, i) => (
-          <Text key={i} style={{ fontFamily: font.bold, fontSize: 17, color: t.ink }} numberOfLines={1}>{blockName(b)}</Text>
-        ))}
-        {chosen.version.dropped.map((b, i) => (
-          <Text key={`d${i}`} style={{ fontFamily: font.body, fontSize: 15, color: t.label, textDecorationLine: "line-through" }} numberOfLines={1}>{blockName(b)}</Text>
-        ))}
-      </View>
+    <Sheet visible={visible} onClose={onClose} title={choices.length > 1 ? "How long do you have?" : "The short version"}>
+      {/* One choice, equal widths, one row (docs/design-system.md §5). */}
+      {choices.length > 1 && (
+        <View style={{ flexDirection: "row", gap: 8, marginTop: 14 }}>
+          {choices.map((o, i) => {
+            const on = i === pick
+            return (
+              <Pressable
+                key={o.label}
+                onPress={() => setPick(i)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={o.label}
+                style={{
+                  flex: 1, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center",
+                  borderWidth: 1.5, borderColor: on ? t.mint : t.ghostBorder, backgroundColor: on ? t.mint : "transparent",
+                }}
+              >
+                <Text style={{ fontFamily: font.bold, fontSize: 16, color: on ? t.onMint : t.ink }}>{o.label}</Text>
+              </Pressable>
+            )
+          })}
+        </View>
+      )}
+      <Mono size={11} style={{ marginTop: 16 }}>{chosen.about}</Mono>
+      {(chosen.kept.length > 0 || chosen.dropped.length > 0) && (
+        <View style={{ marginTop: 8, gap: 4 }}>
+          {chosen.kept.map((name, i) => (
+            <Text key={i} style={{ fontFamily: font.bold, fontSize: 17, color: t.ink }} numberOfLines={1}>{name}</Text>
+          ))}
+          {chosen.dropped.map((name, i) => (
+            <Text key={`d${i}`} style={{ fontFamily: font.body, fontSize: 15, color: t.label, textDecorationLine: "line-through" }} numberOfLines={1}>{name}</Text>
+          ))}
+        </View>
+      )}
       <ActionRow
         primary="Use the short version"
         secondary="Never mind"
@@ -291,7 +327,7 @@ function ShortSheet({ visible, workout, blocks, history, day, today, onClose, on
         error={save.error}
         onPrimary={() => save.run({
           day, today, ref: workout.$id, name: workout.name, status: "short",
-          minutes: chosen.minutes, kept: chosen.version.blocks.length, total: blocks.length,
+          minutes: chosen.minutes, kept: chosen.keptCount, total: chosen.total,
         })}
         onSecondary={onClose}
       />
