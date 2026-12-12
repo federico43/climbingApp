@@ -1,7 +1,12 @@
-import { BlockNotes } from "@/components/BlockNotes"
-import { CONSTRAINT_WORDS } from "@/utils/blockNotes"
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
-import CustomButton from "@/components/customButton"
+import { BlockIntro } from "@/components/BlockIntro"
+import { StartBar, usePaper } from "@/components/paper"
+import { Facts, HoldDot } from "@/components/paper/PaperRows"
+import { StepDeck } from "@/components/workout/Steps"
+import { CONSTRAINT_WORDS, noteSteps } from "@/utils/blockNotes"
+import { minutesLabel } from "@/utils/blockIntro"
+import { useSheet } from "@/theme/paper/legacy"
+import { font } from "@/theme/paper/tokens"
+import { Ionicons } from "@expo/vector-icons"
 import { ExplorationSessionBlock } from "@/components/ExplorationSessionBlock"
 import { FourByFourBlock } from "@/components/FourByFourBlock"
 import { RouteExplorationBlock } from "@/components/RouteExplorationBlock"
@@ -16,20 +21,11 @@ import { StrengthConditioningBlock } from "@/components/StrengthConditioningBloc
 import VideoRecorder from "@/components/VideoRecorder"
 import type { Attempt, Block } from "@/hooks/WorkoutHook"
 import { useBlockTimer } from "@/utils/blockTimer"
-import WheelPicker from "@quidone/react-native-wheel-picker"
-import React, { useEffect, useRef, useState } from "react"
-import {
-  Animated,
-  KeyboardAvoidingView, Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View
-} from "react-native"
+import React, { useEffect, useState } from "react"
+import { Pressable, ScrollView, Text, View } from "react-native"
 import { shared_stylesSheet, TopBar, warmup_stylesSheet } from "../utils/BlockStyles"
 import { saveVideoLocally } from "./saveVideo"
-import { useNextBlockLabel } from "@/utils/blockNav"
+import { useNextBlockLabel, useNextBlockSub } from "@/utils/blockNav"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -216,23 +212,65 @@ export function BlockRenderer({
 }
 
 // ─── Constraint Warmup ────────────────────────────────────────────────────────
+// Restyle canvas (boards "Constraint warm-up", Federico 2026-12-12): the
+// block's name centred before it starts, with "2 Blue boulders" (a hold dot)
+// over the coach's steps as cards; while climbing the name stays big with
+// which boulder as level 2, one box per boulder (done mint with a check,
+// this one ink-edged, to come outlined), the same cards (he wants them here
+// too), and the camera circle beside Register climb.
 
-// A grade-colored pill (orange pill orange, blue blue, etc.) used wherever the
-// boulder difficulty is shown.
-function DifficultyPill({ level, fontSize = 18 }: { level: string; fontSize?: number }) {
-  const C = useC()
-  const opt = BoulderLevelOptions.find((o) => o.value === String(level).toLowerCase())
+function levelOf(level: unknown) {
+  return BoulderLevelOptions.find((o) => o.value === String(level ?? "").toLowerCase()) ?? null
+}
+
+function LevelLine({ count, level }: { count: number; level: unknown }) {
+  const t = usePaper()
+  const opt = levelOf(level)
+  if (!opt) return null
   return (
-    <View style={{
-      backgroundColor: opt?.color ?? C.green,
-      borderRadius: 999, paddingHorizontal: 14, paddingVertical: 5,
-    }}>
-      <Text style={{
-        fontSize, fontWeight: "800",
-        color: opt?.on ?? C.onAccent, textTransform: "capitalize",
-      }}>
-        {opt?.label ?? level}
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      <HoldDot color={opt.color} size={16} />
+      <Text style={{ fontFamily: font.bold, fontSize: 20, lineHeight: 26, color: t.ink }}>
+        {count} {opt.label} {count === 1 ? "boulder" : "boulders"}
       </Text>
+    </View>
+  )
+}
+
+function BoulderSlots({ total, done, level }: { total: number; done: number; level: unknown }) {
+  const t = usePaper()
+  const opt = levelOf(level)
+  const perRow = total <= 3 ? total : total <= 6 ? 3 : 4
+  const rows: number[][] = []
+  for (let i = 0; i < total; i += perRow) rows.push(Array.from({ length: Math.min(perRow, total - i) }, (_, k) => i + k))
+  return (
+    <View accessible accessibilityLabel={`Boulder ${Math.min(done + 1, total)} of ${total}`} style={{ gap: 8 }}>
+      {rows.map((row, r) => (
+        <View key={r} style={{ flexDirection: "row", gap: 8 }}>
+          {row.map((i) => {
+            const isDone = i < done
+            const now = i === done
+            return (
+              <View
+                key={i}
+                style={{
+                  flex: 1, minWidth: 0, height: 52, borderRadius: 14, borderWidth: now ? 2 : 1.5,
+                  borderColor: now ? t.ink : isDone ? t.mintDeep : t.outline,
+                  backgroundColor: isDone ? "rgba(138,214,162,0.45)" : "transparent",
+                  flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
+                }}
+              >
+                {opt && <HoldDot color={opt.color} size={12} />}
+                <Text style={{ fontFamily: font.bold, fontSize: 15, color: now || isDone ? t.ink : t.muted }}>
+                  {total <= 3 ? `Boulder ${i + 1}` : String(i + 1)}
+                </Text>
+                {isDone && <Ionicons name="checkmark" size={15} color={t.ink} />}
+              </View>
+            )
+          })}
+          {row.length < perRow && Array.from({ length: perRow - row.length }, (_, k) => <View key={`gap${k}`} style={{ flex: 1 }} />)}
+        </View>
+      ))}
     </View>
   )
 }
@@ -257,11 +295,11 @@ function ConstraintWarmupBlock({
   goToPreviousBlock,
   blockStartTime,
 }: ConstraintWarmupBlockProps) {
-  const C = useC()
-  const cwStyles = useSheet(cwStylesSheet)
+  const t = usePaper()
   const shared_styles = useSheet(shared_stylesSheet)
   const warmup_styles = useSheet(warmup_stylesSheet)
   const nextLabel = useNextBlockLabel("Continue")
+  const nextSub = useNextBlockSub()
   const targetAttempts = block.targetAttempts ?? 1
   const attemptsDone = attempts.length
   // Revisiting a block that already met its target lands on the review state
@@ -272,44 +310,13 @@ function ConstraintWarmupBlock({
   const blockTimer = useBlockTimer()
   const [showCamera, setShowCamera] = useState(false)
   const [reviewElapsed, setReviewElapsed] = useState<number | null>(null)
-  const counterScale = useRef(new Animated.Value(1)).current
-  const logBtnScale = useRef(new Animated.Value(1)).current
-  const plusOneOpacity = useRef(new Animated.Value(0)).current
-  const plusOneY = useRef(new Animated.Value(0)).current
 
   const blockTitle = block.blockName || "Constraint warmup"
+  const level = (block as any).level
+  const opt = levelOf(level)
   // Never display more than the target (clamps a stray over-log at N/N).
   const displayDone = Math.min(attemptsDone, targetAttempts)
-
-  function popCounter() {
-    Animated.sequence([
-      Animated.spring(counterScale, { toValue: 1.6, useNativeDriver: true, tension: 200, friction: 5 }),
-      Animated.spring(counterScale, { toValue: 1, useNativeDriver: true, tension: 120, friction: 8 }),
-    ]).start()
-  }
-
-  function flashLogButton() {
-    // Reset the floating "+1"
-    plusOneOpacity.setValue(0)
-    plusOneY.setValue(0)
-
-    Animated.parallel([
-      // Button quick scale bounce
-      Animated.sequence([
-        Animated.spring(logBtnScale, { toValue: 0.94, useNativeDriver: true, tension: 300, friction: 6 }),
-        Animated.spring(logBtnScale, { toValue: 1, useNativeDriver: true, tension: 200, friction: 8 }),
-      ]),
-      // Floating "+1" that rises and fades
-      Animated.sequence([
-        Animated.timing(plusOneOpacity, { toValue: 1, duration: 120, useNativeDriver: true }),
-        Animated.timing(plusOneY, { toValue: -40, duration: 600, useNativeDriver: true }),
-      ]),
-      Animated.sequence([
-        Animated.delay(300),
-        Animated.timing(plusOneOpacity, { toValue: 0, duration: 400, useNativeDriver: true }),
-      ]),
-    ]).start()
-  }
+  const minutes = minutesLabel(block.timeLimit)
 
   // Snapshot block duration when entering review
   useEffect(() => {
@@ -323,7 +330,7 @@ function ConstraintWarmupBlock({
     setShowCamera(false)
     // The recorder's uri is a temp file that saveVideoLocally moves away, so
     // the attempt has to point at the saved copy.
-    const saved = await saveVideoLocally(videoUri, block.type, { grade: (block as any).level })
+    const saved = await saveVideoLocally(videoUri, block.type, { grade: level })
     logAttempt({ success: true, video: saved ?? undefined })
     if (attemptsDone + 1 >= targetAttempts) {
       setPhase("review")
@@ -332,88 +339,54 @@ function ConstraintWarmupBlock({
 
   if (phase === "intro") {
     return (
-      <View style={shared_styles.screen}>
-        <TopBar title={blockTitle} onBack={goToPreviousBlock} poster />
-        <ScrollView
-
-          contentContainerStyle={shared_styles.introContent}
-          keyboardShouldPersistTaps="handled"
-        >
-          {!!(block as any).level && (
-            <View style={{
-              flexDirection: "row", alignItems: "center", justifyContent: "center",
-              flexWrap: "wrap", gap: 8, marginTop: 4, marginBottom: 8,
-            }}>
-              <Text style={{ fontSize: 22, fontWeight: "800", color: C.textPrimary }}>
-                {targetAttempts}
-              </Text>
-              <DifficultyPill level={String((block as any).level)} />
-              <Text style={{ fontSize: 22, fontWeight: "800", color: C.textPrimary }}>
-                boulders
-              </Text>
-            </View>
-          )}
-          <BlockNotes text={block.description} words={CONSTRAINT_WORDS} />
-        </ScrollView>
-        <View style={shared_styles.footer}>
-          <CustomButton title="Start" onPress={() => { blockTimer.start(); setPhase("ready") }} />
-        </View>
-      </View>
+      <BlockIntro
+        title={blockTitle}
+        onBack={goToPreviousBlock}
+        facts={[minutes]}
+        note={block.description}
+        words={CONSTRAINT_WORDS}
+        startSub={["Constraint warm-up", minutes].filter(Boolean).join(" · ")}
+        onStart={() => { blockTimer.start(); setPhase("ready") }}
+      >
+        {opt ? <LevelLine count={targetAttempts} level={level} /> : null}
+      </BlockIntro>
     )
   }
 
   if (phase === "ready") {
+    const steps = noteSteps(block.description)
+    const which = `Boulder ${Math.min(displayDone + 1, targetAttempts)} of ${targetAttempts}`
     return (
       <View style={shared_styles.screen}>
-        <TopBar title={blockTitle} onBack={() => setPhase("intro")} />
-        {/* Centered status: difficulty pill + progress counter */}
-        <View style={cwStyles.readyCenter}>
-          {!!(block as any).level && (
-            <View style={{ marginBottom: 8 }}>
-              <DifficultyPill level={String((block as any).level)} fontSize={22} />
-            </View>
-          )}
-          <Animated.Text style={[warmup_styles.progress, { transform: [{ scale: counterScale }] }]}>
-            {displayDone} / {targetAttempts}
-          </Animated.Text>
-        </View>
-        <View style={cwStyles.readySpacer} />
-        {/* Controls pinned to the bottom */}
-        <View style={cwStyles.footer}>
-          <View style={cwStyles.controls}>
-            <Pressable style={cwStyles.recordBtn} onPress={() => setShowCamera(true)}>
-              <Text style={cwStyles.recordBtnText}>Record</Text>
-            </Pressable>
-            <Animated.View style={{ transform: [{ scale: logBtnScale }], flex: 1 }}>
-              <Pressable
-                style={cwStyles.registerBtn}
-                onPress={() => {
-                  flashLogButton()
-                  logAttempt({ success: true })
-                  if (attemptsDone + 1 >= targetAttempts) {
-                    setTimeout(() => setPhase("review"), 200)
-                  } else {
-                    popCounter()
-                  }
-                }}
-              >
-                <Text style={cwStyles.registerBtnText}>Register Climb</Text>
-                <Animated.Text
-                  pointerEvents="none"
-                  style={{
-                    position: "absolute",
-                    right: 14,
-                    color: C.onAccent,
-                    fontSize: 16,
-                    fontWeight: "800",
-                    opacity: plusOneOpacity,
-                    transform: [{ translateY: plusOneY }],
-                  }}
-                >
-                  +1
-                </Animated.Text>
-              </Pressable>
-            </Animated.View>
+        <TopBar title={blockTitle} l2={opt ? `${which} · ${opt.label}` : which} onBack={() => setPhase("intro")} />
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: 22, paddingBottom: 12 }} showsVerticalScrollIndicator={false}>
+          <View style={{ paddingHorizontal: 24 }}>
+            <BoulderSlots total={targetAttempts} done={displayDone} level={level} />
+          </View>
+          {steps.length > 0 && <StepDeck steps={steps} words={CONSTRAINT_WORDS} style={{ marginTop: 22 }} />}
+        </ScrollView>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
+          <Pressable
+            onPress={() => setShowCamera(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Record"
+            style={({ pressed }) => ({
+              width: 64, height: 64, borderRadius: 32, borderWidth: 1.5, borderColor: t.outline,
+              backgroundColor: pressed ? t.inputFill : t.paper, alignItems: "center", justifyContent: "center",
+            })}
+          >
+            <Ionicons name="camera-outline" size={24} color={t.ink} />
+          </Pressable>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <StartBar
+              label="Register climb"
+              sub={which}
+              icon="add"
+              onPress={() => {
+                logAttempt({ success: true })
+                if (attemptsDone + 1 >= targetAttempts) setTimeout(() => setPhase("review"), 200)
+              }}
+            />
           </View>
         </View>
         {showCamera && (
@@ -426,24 +399,25 @@ function ConstraintWarmupBlock({
   }
 
   if (phase === "review") {
-    const t = reviewElapsed ?? 0
-    const mm = Math.floor(t / 60)
-    const ss = t % 60
+    const secs = reviewElapsed ?? 0
+    const mm = Math.floor(secs / 60)
+    const ss = secs % 60
     const timeStr = mm > 0
       ? (ss === 0 ? `${mm}m` : `${mm}m ${ss}s`)
       : `${ss}s`
     return (
       <View style={shared_styles.screen}>
-        <TopBar title="Complete" />
-        <View style={[shared_styles.container, { justifyContent: "center", gap: 8 }]}>
-          <Text style={shared_styles.title}>Exercise complete</Text>
-          <Text style={{ fontSize: 56, fontWeight: "800", color: C.green, fontVariant: ["tabular-nums"] }}>
-            {timeStr}
-          </Text>
-          <Text style={{ fontSize: 13, color: C.textSecondary, marginBottom: 24 }}>total time</Text>
-          <View style={{ width: "100%" }}>
-            <CustomButton title={nextLabel} onPress={goToNextBlock} />
-          </View>
+        <TopBar title="Exercise complete" l2={blockTitle} />
+        <View style={{ flex: 1, paddingHorizontal: 24, paddingTop: 26 }}>
+          <Facts
+            items={[
+              { value: String(displayDone), label: opt ? `${opt.label} boulders` : "Boulders", dot: opt?.color },
+              { value: timeStr, label: "Total time" },
+            ]}
+          />
+        </View>
+        <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
+          <StartBar label={nextLabel} sub={nextSub ?? undefined} icon="arrow-forward" onPress={goToNextBlock} />
         </View>
       </View>
     )
@@ -451,22 +425,3 @@ function ConstraintWarmupBlock({
 
   return null
 }
-
-// Constraint-warmup ready-phase controls — same look as the sequence active
-// buttons (side-by-side rounded), with the register action emphasized in green.
-const cwStylesSheet = paperSheet((C) => StyleSheet.create({
-  readyCenter: { alignItems: "center", paddingHorizontal: 20, paddingTop: 24, paddingBottom: 8 },
-  readySpacer: { flex: 1 },
-  footer: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 32 },
-  controls: { flexDirection: "row", gap: 10, width: "100%" },
-  recordBtn: {
-    flex: 1, backgroundColor: C.surfaceHigh, borderRadius: 22,
-    paddingVertical: 14, alignItems: "center", justifyContent: "center",
-  },
-  recordBtnText: { color: C.textPrimary, fontSize: 15, fontWeight: "700" },
-  registerBtn: {
-    flex: 1, backgroundColor: C.green, borderRadius: 22,
-    paddingVertical: 14, alignItems: "center", justifyContent: "center",
-  },
-  registerBtnText: { color: C.onAccent, fontSize: 15, fontWeight: "800" },
-}))

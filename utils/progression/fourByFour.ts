@@ -118,6 +118,9 @@ export interface FourByFourSuggestion {
   // Plain-language reason, shown on two lines like the sequence banner.
   lastTime: string
   note: string
+  // The boulders whose colour changed (0-based), for the "Up" / "Down" tag
+  // beside them (restyle canvas, 4x4 start).
+  changed?: number[]
 }
 
 function lastTimeText(s: FourByFourRunSummary): string {
@@ -174,7 +177,7 @@ export function suggestNextFourByFour(
     const i = nextSlotToRaise(finished)
     const up = shiftColour(finished[i], colourStep)
     return { direction: "increase", grades: withSlot(finished, i, up), lastTime,
-      note: `Next: boulder ${i + 1} goes up to ${colourLabel(up)}.` }
+      note: `Next: boulder ${i + 1} goes up to ${colourLabel(up)}.`, changed: [i] }
   }
 
   const early = s.fellInSets.find((set) => set <= earlyFallSets)
@@ -195,7 +198,7 @@ export function suggestNextFourByFour(
   }
   if (lowered.length > 0) {
     return { direction: "decrease", grades, lastTime,
-      note: `Next: ${lowered.map((i) => `boulder ${i + 1} drops to ${colourLabel(grades[i])}`).join(", ")}.` }
+      note: `Next: ${lowered.map((i) => `boulder ${i + 1} drops to ${colourLabel(grades[i])}`).join(", ")}.`, changed: lowered }
   }
   return { direction: "hold", grades, lastTime,
     note: grades.join() === start.join()

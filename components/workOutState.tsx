@@ -13,7 +13,7 @@ import {
   BlockMenuContext, BlockProgressContext, BlockTimerContext, HeaderBackContext, HeaderLeftContext, RestPauseContext,
   headerLeftSignature, type BlockMenuItem, type BlockStart, type BlockTimerApi, type HeaderBack, type HeaderLeft,
 } from "@/utils/blockTimer"
-import { LastBlockContext } from "@/utils/blockNav"
+import { LastBlockContext, NextBlockNameContext } from "@/utils/blockNav"
 import { WorkoutHeader } from "@/components/WorkoutHeader"
 import { WorkoutStage } from "@/components/workout/WorkoutStage"
 import { Ionicons } from "@expo/vector-icons"
@@ -575,6 +575,7 @@ export function WorkOutState({
           <HeaderLeftContext.Provider value={registerLeft}>
           <BlockMenuContext.Provider value={setMenuItems}>
           <LastBlockContext.Provider value={isLastBlock}>
+          <NextBlockNameContext.Provider value={(protocol?.[currentBlockIndex + 1]?.blockName as string | undefined) ?? null}>
             <BlockRenderer
               block={currentBlock}
               attemptsDone={attemptsDone}
@@ -592,6 +593,7 @@ export function WorkOutState({
               skipBlock={skipBlock}
               blockStartTime={blockStartTime}
             />
+          </NextBlockNameContext.Provider>
           </LastBlockContext.Provider>
           </BlockMenuContext.Provider>
           </HeaderLeftContext.Provider>

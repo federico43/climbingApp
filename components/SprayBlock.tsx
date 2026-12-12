@@ -1,7 +1,6 @@
 import { BlockIntro } from "@/components/BlockIntro"
 import { applyRouteFilters, EMPTY_ROUTE_FILTERS, RouteFilterBar, type RouteFilters } from "@/components/RouteFilterBar"
 import { StepList } from "@/components/workout/Steps"
-import CustomButton from "@/components/customButton"
 import { ConsumeAuth } from "@/components/auth-context"
 import { SprayWallBuilder } from "@/components/SprayWallBuilder"
 import { SprayWallViewer } from "@/components/SprayWallViewer"
@@ -10,7 +9,7 @@ import {
   getSessions, getSprayRoutes, getSprayWalls, getUsers, saveSprayRoute, type SessionRow, type SprayRouteRow, type SprayWallRow,
 } from "@/services/BoulderGraphService"
 import { shared_stylesSheet, TopBar } from "@/utils/BlockStyles"
-import { useNextBlockLabel } from "@/utils/blockNav"
+import { useNextBlockLabel, useNextBlockSub } from "@/utils/blockNav"
 import { useBlockSecondsLeft, useBlockTimer, useRestPause } from "@/utils/blockTimer"
 import { resumedBlockStart } from "@/utils/progression/projectBouldering"
 import { parseVariations, ROUTE_TYPE_LABEL, type RouteType, type RouteVariations } from "@/utils/sequenceVariations"
@@ -19,7 +18,12 @@ import {
   newSprayRoutes, routeRecords, SPRAY_REST_OPTIONS_S, sprayBlockSteps, sprayShowsAttempts, sprayShowsCoachNotes, SPRAY_SUGGESTION_COUNT, spraySettings, sequenceLevelColour, sprayTargetLevel, suggestSprayRoutes,
 } from "@/utils/sprayBlocks"
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
-import { ringFill, timerColor, TimerRing } from "@/components/IntervalVisuals"
+import { MonoLink, MonoText, OutlineButton } from "@/components/home/day/parts"
+import { Options, StartBar, usePaper } from "@/components/paper"
+import { RichLine, SectionLabel } from "@/components/paper/PaperRows"
+import { AttemptBoxes } from "@/components/workout/AttemptBoxes"
+import { useHeaderRest } from "@/components/workout/useHeaderRest"
+import { font } from "@/theme/paper/tokens"
 import { Ionicons } from "@expo/vector-icons"
 import VideoRecorder from "@/components/VideoRecorder"
 import { saveVideoLocally } from "@/utils/saveVideo"
@@ -95,6 +99,8 @@ export function SprayBlock({
   const { User } = ConsumeAuth()
   const athleteId = User?.$id
   const nextLabel = useNextBlockLabel("Continue")
+  const nextSub = useNextBlockSub()
+  const t = usePaper()
   const blockTimer = useBlockTimer()
   const rest = useRestPause()
   const settings = spraySettings(block)
@@ -120,6 +126,8 @@ export function SprayBlock({
   const [phase, setPhase] = useState<Phase>(() => (attempts.some((a) => a.routeId) ? "work" : "intro"))
   const [overtime, setOvertime] = useState(false) // "One more attempt" after the end
   const [restLength, setRestLength] = useState(settings.rest)
+  // The rest's clock in the header's pill (one timer per screen).
+  useHeaderRest({ active: phase === "rest", total: restLength, remaining: restTimeRemaining, rest })
 
   // Routes (names, holds, types), walls, and the athlete's record per route.
   const [routes, setRoutes] = useState<Map<string, SprayRouteRow> | null>(null)
@@ -320,11 +328,8 @@ export function SprayBlock({
   const pendingPreviewChoose = useRef<string | null>(null)
   const previewRow = preview ? routes?.get(preview) ?? null : null
 
-  // Attempts blocks: one segment per attempt, green = top, red = fell.
+  // Attempts blocks: one box per attempt (AttemptBoxes), Top or Fell.
   const results = attempts.filter((a) => a.routeId).map((a) => !!a.success)
-  const attemptBar = (label: string) => !isTime && (
-    <AttemptBar results={results} target={settings.attempts} label={label} />
-  )
   const nextAttempt = Math.min(loggedTries + 1, settings.attempts)
 
   // Finishing before the end asks first — it's one tap away from Top / Fell.
@@ -339,15 +344,6 @@ export function SprayBlock({
     ])
   }
 
-  const totals = (
-    <StatsCard
-      items={[
-        { value: String(loggedTops), label: loggedTops === 1 ? "top" : "tops", color: C.green },
-        { value: String(loggedTries), label: loggedTries === 1 ? "attempt" : "attempts", color: C.textPrimary },
-        ...(perRoute.length > 1 ? [{ value: String(perRoute.length), label: "sequences", color: C.textSecondary }] : []),
-      ]}
-    />
-  )
 
   const modals = (
     <>
@@ -483,14 +479,18 @@ export function SprayBlock({
   if (phase === "choose") {
     return (
       <View style={shared_styles.screen}>
-        <TopBar title={title} onBack={() => setPhase(routeId ? "work" : "intro")} />
+        <TopBar
+          title="Choose a sequence"
+          l2={[title, targetLevel != null && sequenceLevelColour(targetLevel) ? `around ${colourLabel(sequenceLevelColour(targetLevel))}` : null].filter(Boolean).join(" · ")}
+          onBack={() => setPhase(routeId ? "work" : "intro")}
+        />
         <ScrollView
           contentContainerStyle={s.chooseContent}
           refreshControl={<RefreshControl refreshing={reloading} onRefresh={reload} tintColor={C.green} colors={[C.green]} />}
         >
-          <Pressable style={[s.addBtn, !walls && { opacity: 0.5 }]} onPress={add} disabled={!walls}>
-            {walls ? <Text style={s.addBtnText}>+ Add a new sequence</Text> : <ActivityIndicator color={C.green} />}
-          </Pressable>
+          {walls
+            ? <OutlineButton label="Add a new sequence" icon="add" onPress={add} style={{ alignSelf: "stretch", justifyContent: "center" }} />
+            : <ActivityIndicator color={t.ink} />}
           <View style={s.sectionHead}>
             <Text style={[s.sectionLabel, { flex: 1 }]}>Suggested{targetLevel != null && sequenceLevelColour(targetLevel) ? ` · around ${colourLabel(sequenceLevelColour(targetLevel)).toLowerCase()}` : ""}</Text>
             <Pressable onPress={reload} disabled={reloading} hitSlop={10} style={s.reloadBtn} accessibilityLabel="Reload sequences">
@@ -586,30 +586,19 @@ export function SprayBlock({
   }
 
   // ── 3. Work: the wall, Top / Fell ───────────────────────────────────────────────
+  // Restyle canvas (board "On the wall: attempt 4 of 5", Federico 2026-12-12:
+  // see the route big, the attempts are the focus, the sequence's name
+  // smaller): the attempt as the name, the attempts as boxes, the wall the
+  // full width, Fell and Top.
 
   if (phase === "work") {
+    const hero = isTime ? `Attempt ${loggedTries + 1}` : `Attempt ${nextAttempt}`
+    const l2 = [isTime ? (onRoute.tries === 0 ? "First attempt on this one" : `${onRoute.sends} top${onRoute.sends !== 1 ? "s" : ""} on this one`) : `of ${settings.attempts}`, route?.name ?? "Sequence"].join(" · ")
     return (
       <View style={shared_styles.screen}>
-        <TopBar title={title} onBack={loggedTries === 0 ? openChooser : undefined} />
-        {(() => {
-          const lead = (
-            <>
-              <Text style={s.routeName} numberOfLines={1}>{route?.name ?? "Sequence"}</Text>
-              <Text style={s.meta} numberOfLines={1}>
-                {onRoute.tries === 0
-                  ? "First attempt on this one"
-                  : `This one: ${onRoute.sends} top${onRoute.sends !== 1 ? "s" : ""} · ${onRoute.tries} attempt${onRoute.tries !== 1 ? "s" : ""}`}
-              </Text>
-            </>
-          )
-          return (
-            <View style={s.workHeader}>
-              <View style={{ flex: 1 }}>{lead}</View>
-            </View>
-          )
-        })()}
-        {attemptBar(`Attempt ${nextAttempt} of ${settings.attempts}`)}
-        <View style={s.wall}>
+        <TopBar title={hero} l2={l2} heroMax={48} onBack={loggedTries === 0 ? openChooser : undefined} />
+        {!isTime && <AttemptBoxes results={results} total={settings.attempts} style={{ marginHorizontal: 24, marginTop: 14 }} />}
+        <View style={{ flex: 1, marginTop: 12 }}>
           {route ? (
             <SprayWallViewer
               imageSource={wallImage(route)}
@@ -618,39 +607,41 @@ export function SprayBlock({
               freeGesture
               naturalSize={wallSize(route)}
             />
-          ) : <ActivityIndicator color={C.green} style={{ flex: 1 }} />}
-        </View>
-        <View style={s.filmRow}>
-          {clipId ? (
-            <View style={s.linkRow}>
-              <Ionicons name="videocam" size={16} color={C.green} />
-              <Text style={[s.link, { color: C.green }]}>Clip saved · tap Top or Fell</Text>
-            </View>
-          ) : (
-            <Pressable onPress={() => setShowCamera(true)} hitSlop={8} style={s.linkRow}>
-              <Ionicons name="videocam-outline" size={16} color={C.textSecondary} />
-              <Text style={s.link}>Film this one</Text>
-            </Pressable>
-          )}
-        </View>
-        <View style={s.actions}>
-          <Pressable style={({ pressed }) => [s.bigBtn, s.fellBtn, pressed && s.pressed]} onPress={() => record(false)}>
-            <Ionicons name="arrow-down" size={22} color={C.red} />
-            <Text style={s.fellText}>Fell</Text>
-          </Pressable>
-          <Pressable style={({ pressed }) => [s.bigBtn, s.topBtn, pressed && s.pressed]} onPress={() => record(true)}>
-            <Ionicons name="checkmark" size={24} color={C.bg} />
-            <Text style={s.topText}>Top</Text>
+          ) : <ActivityIndicator color={t.ink} style={{ flex: 1 }} />}
+          <Pressable
+            onPress={() => setShowCamera(true)}
+            disabled={!!clipId}
+            accessibilityRole="button"
+            accessibilityLabel={clipId ? "Clip saved" : "Film this attempt"}
+            style={{
+              position: "absolute", right: 14, bottom: 12, width: 44, height: 44, borderRadius: 22,
+              backgroundColor: clipId ? t.mint : "rgba(242,241,240,0.92)", alignItems: "center", justifyContent: "center",
+            }}
+          >
+            <Ionicons name={clipId ? "videocam" : "camera-outline"} size={20} color="#1D1430" />
           </Pressable>
         </View>
-        <View style={s.footerRow}>
-          <Pressable onPress={openChooser} hitSlop={8} style={s.linkRow}>
-            <Ionicons name="swap-horizontal" size={16} color={C.textSecondary} />
-            <Text style={s.link}>Change sequence</Text>
+        {!!clipId && <MonoText size={9.5} color={t.mintText} style={{ marginHorizontal: 24, marginTop: 8 }}>Clip saved · tap Top or Fell</MonoText>}
+        <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 16, paddingTop: 12 }}>
+          <Pressable
+            onPress={() => record(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Fell"
+            style={({ pressed }) => ({
+              flex: 1, height: 64, borderRadius: 32, borderWidth: 1.5, borderColor: t.outline,
+              backgroundColor: pressed ? t.inputFill : "transparent", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
+            })}
+          >
+            <Ionicons name="arrow-down" size={20} color={t.ink} />
+            <Text style={{ fontFamily: font.bold, fontSize: 18, color: t.ink }}>Fell</Text>
           </Pressable>
-          <Pressable onPress={finishEarly} hitSlop={8}>
-            <Text style={s.link}>Finish block</Text>
-          </Pressable>
+          <View style={{ flex: 1 }}>
+            <StartBar label="Top" icon="checkmark" onPress={() => record(true)} />
+          </View>
+        </View>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 24, paddingTop: 14, paddingBottom: 16 }}>
+          <MonoLink label="Change sequence" onPress={openChooser} />
+          <MonoLink label="Finish block" onPress={finishEarly} />
         </View>
         {modals}
         {showCamera && (
@@ -663,39 +654,37 @@ export function SprayBlock({
   }
 
   // ── 4. Rest ─────────────────────────────────────────────────────────────────────
+  // REST is what you do; the attempt just logged as level 2, the attempts,
+  // the rest length as boxes, the wall to look at, Skip rest. The rest's
+  // clock is the header's pill.
 
   if (phase === "rest") {
-    const t = restTimeRemaining ?? 0
-    const fill = ringFill(restLength, t)
     const last = attempts[attempts.length - 1]
     return (
       <View style={shared_styles.screen}>
-        <TopBar title={title} />
-        <View style={s.restHeader}>
-          <View style={{ flex: 1 }}>
-            <View style={s.resultRow}>
-              <Ionicons name={last?.success ? "checkmark-circle" : "arrow-down-circle"} size={28} color={last?.success ? C.green : C.red} />
-              <Text style={[s.restTitle, { color: last?.success ? C.green : C.red }]}>{last?.success ? "Top" : "Fell"}</Text>
-            </View>
-            <Text style={s.meta} numberOfLines={1}>Rest · {route?.name ?? "Sequence"}</Text>
-            {timed && startedAt != null && (
-              <Text style={s.meta}>
-                {secondsLeft > 0 ? `Block: ${clock(secondsLeft)} left` : "Time's up after this rest"}
-              </Text>
-            )}
+        <TopBar title="Rest" l2={`${last?.success ? "Top" : "Fell"} · ${route?.name ?? "Sequence"}`} />
+        <View style={{ paddingHorizontal: 24, paddingTop: 14 }}>
+          {!isTime && <AttemptBoxes results={results} total={settings.attempts} height={46} />}
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 8 }}>
+            <MonoText size={9.5}>
+              {isTime
+                ? (timed && startedAt != null ? (secondsLeft > 0 ? `Block: ${clock(secondsLeft)} left` : "Time's up after this rest") : "")
+                : `Next: attempt ${nextAttempt} of ${settings.attempts}`}
+            </MonoText>
+            <MonoLink label="Undo attempt" onPress={undo} />
           </View>
-          <TimerRing size={92} fill={fill} color={timerColor(C, t > 0 ? "rest" : "over")} seconds={t} text={t > 0 ? clock(t) : "go!"} paused={rest.paused} onTogglePause={t > 0 ? rest.toggle : undefined} />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginTop: 20 }}>
+            <Text style={{ fontFamily: font.bold, fontSize: 17, color: t.ink }}>Rest</Text>
+            <Options
+              style={{ flex: 1 }}
+              label="Rest"
+              options={SPRAY_REST_OPTIONS_S.map((secs) => ({ key: String(secs), label: `${secs / 60} min` }))}
+              value={String(restLength)}
+              onChange={(k) => setRest(Number(k))}
+            />
+          </View>
         </View>
-        {attemptBar(`Next: attempt ${nextAttempt} of ${settings.attempts}`)}
-        <View style={s.restOptions}>
-          <Text style={s.restOptionsLabel}>Rest</Text>
-          {SPRAY_REST_OPTIONS_S.map((secs) => (
-            <Pressable key={secs} style={[s.restChip, restLength === secs && s.restChipOn]} onPress={() => setRest(secs)}>
-              <Text style={[s.restChipText, restLength === secs && { color: C.onAccent }]}>{secs / 60} min</Text>
-            </Pressable>
-          ))}
-        </View>
-        <View style={s.wall}>
+        <View style={{ flex: 1, marginTop: 16, marginHorizontal: 24, borderRadius: 18, overflow: "hidden" }}>
           {route && (
             <SprayWallViewer
               imageSource={wallImage(route)}
@@ -706,13 +695,8 @@ export function SprayBlock({
             />
           )}
         </View>
-        <View style={s.footerRow}>
-          <Pressable onPress={undo} hitSlop={8}>
-            <Text style={s.link}>Undo attempt</Text>
-          </Pressable>
-          <Pressable style={s.skipBtn} onPress={stopRest}>
-            <Text style={s.skipText}>Skip rest</Text>
-          </Pressable>
+        <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
+          <StartBar label="Skip rest" sub={isTime ? undefined : `Attempt ${nextAttempt} of ${settings.attempts}`} icon="play-skip-forward" onPress={stopRest} />
         </View>
       </View>
     )
@@ -723,26 +707,23 @@ export function SprayBlock({
   if (phase === "end") {
     return (
       <View style={shared_styles.screen}>
-        <TopBar title={title} />
-        <View style={[shared_styles.container, { justifyContent: "center", gap: 14 }]}>
-          <Ionicons name={timeUp ? "alarm-outline" : "checkmark-circle-outline"} size={56} color={timeUp ? C.red : C.green} />
-          <Text style={s.heading}>{timeUp ? "Time's up" : "Attempts done"}</Text>
-          <View style={{ width: "100%", gap: 14, marginTop: 6 }}>
-            {totals}
-            {!isTime && <AttemptBar results={results} target={settings.attempts} />}
-          </View>
-          <View style={{ width: "100%", gap: 12, marginTop: 12 }}>
-            <CustomButton title="Finish block" onPress={finish} />
-            <Pressable onPress={() => { setOvertime(true); setPhase("work") }} style={{ alignItems: "center" }} hitSlop={8}>
-              <Text style={s.link}>One more attempt</Text>
-            </Pressable>
+        <TopBar
+          title={timeUp ? "Time's up" : `${loggedTops} top${loggedTops !== 1 ? "s" : ""}`}
+          l2={timeUp ? `${loggedTops} top${loggedTops !== 1 ? "s" : ""} · ${loggedTries} attempt${loggedTries !== 1 ? "s" : ""}` : `Of ${loggedTries} · ${route?.name ?? title}`}
+        />
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 26, paddingBottom: 16 }}>
+          <SectionLabel>Your attempts</SectionLabel>
+          <AttemptBoxes results={results} total={isTime ? results.length : settings.attempts} now={false} height={64} style={{ marginTop: 10 }} />
+          <View style={{ flexDirection: "row", gap: 22, marginTop: 26 }}>
+            <MonoLink label="One more attempt" onPress={() => { setOvertime(true); setPhase("work") }} />
             {loggedTries > 0 && (
               // The last attempt skips the rest screen, so its Undo lives here.
-              <Pressable onPress={() => { undoLastAttempt?.(); setOvertime(true); setPhase("work") }} style={{ alignItems: "center" }} hitSlop={8}>
-                <Text style={s.link}>Undo last attempt</Text>
-              </Pressable>
+              <MonoLink label="Undo last attempt" onPress={() => { undoLastAttempt?.(); setOvertime(true); setPhase("work") }} />
             )}
           </View>
+        </ScrollView>
+        <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
+          <StartBar label="Finish block" sub="Then the review" icon="checkmark" onPress={finish} />
         </View>
       </View>
     )
@@ -752,30 +733,31 @@ export function SprayBlock({
 
   return (
     <View style={shared_styles.screen}>
-      <TopBar title="Review" onBack={reachedEnd ? undefined : () => setPhase(routeId ? "work" : "intro")} />
-      <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
-        <Text style={s.sectionLabel}>{title}</Text>
-        {perRoute.length === 0 ? <Text style={s.empty}>No sequences logged.</Text> : totals}
-        {perRoute.map((r) => {
+      <TopBar
+        title={`${loggedTops} top${loggedTops !== 1 ? "s" : ""}`}
+        l2={`${loggedTries} attempt${loggedTries !== 1 ? "s" : ""} · ${title}`}
+        onBack={reachedEnd ? undefined : () => setPhase(routeId ? "work" : "intro")}
+      />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 26, paddingBottom: 16 }}>
+        {perRoute.length === 0 && <RichLine text="No sequences logged." />}
+        {perRoute.map((r, i) => {
           const marks = attempts.filter((a) => a.routeId === r.id).map((a) => !!a.success)
           return (
-            <View key={r.id} style={[s.row, { flexDirection: "column", alignItems: "stretch", gap: 10 }]}>
+            <View key={r.id} style={{ paddingVertical: 14, borderTopWidth: i ? 1 : 0, borderTopColor: t.hairline, gap: 10 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                <Text style={[s.rowName, { flex: 1 }]} numberOfLines={1}>{routes?.get(r.id)?.name ?? "Sequence"}</Text>
-                <Text style={s.rowRecord}>
-                  <Text style={r.sends > 0 && { color: C.green }}>{r.sends} top{r.sends !== 1 ? "s" : ""}</Text> · {r.tries} attempt{r.tries !== 1 ? "s" : ""}
-                </Text>
+                <Text style={{ flex: 1, fontFamily: font.bold, fontSize: 17, color: t.ink }} numberOfLines={1}>{routes?.get(r.id)?.name ?? "Sequence"}</Text>
+                <MonoText size={10} color={r.sends > 0 ? t.mintText : t.muted}>
+                  {`${r.sends} top${r.sends !== 1 ? "s" : ""} · ${r.tries} attempt${r.tries !== 1 ? "s" : ""}`}
+                </MonoText>
               </View>
-              <View style={s.dots}>
-                {marks.map((ok, i) => <View key={i} style={[s.dot, { backgroundColor: ok ? C.green : C.red }]} />)}
-              </View>
+              <AttemptBoxes results={marks} total={marks.length} now={false} height={40} />
             </View>
           )
         })}
-        <View style={{ marginTop: 8 }}>
-          <CustomButton title={nextLabel} onPress={goToNextBlock} />
-        </View>
       </ScrollView>
+      <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
+        <StartBar label={nextLabel} sub={nextSub ?? undefined} icon="arrow-forward" onPress={goToNextBlock} />
+      </View>
     </View>
   )
 }
@@ -783,48 +765,6 @@ export function SprayBlock({
 // "2 min", "1:30".
 function restLabel(secs: number): string {
   return secs % 60 === 0 ? `${secs / 60} min` : clock(secs)
-}
-
-/** Big numbers side by side in a card (same look as the cardio screens). */
-function StatsCard({ items, kicker }: { items: { value: string; label: string; color: string }[]; kicker?: string }) {
-  const s = useSheet(sheet)
-  return (
-    <View style={s.card}>
-      {kicker ? <Text style={s.cardKicker}>{kicker}</Text> : null}
-      <View style={s.stats}>
-        {items.map((it, i) => (
-          <React.Fragment key={it.label}>
-            {i > 0 && <View style={s.divider} />}
-            <View style={s.stat}>
-              <Text style={[s.statValue, { color: it.color }]}>{it.value}</Text>
-              <Text style={s.statLabel}>{it.label}</Text>
-            </View>
-          </React.Fragment>
-        ))}
-      </View>
-    </View>
-  )
-}
-
-/** One segment per attempt of the target: green = top, red = fell, grey =
- *  still to go. Attempts past the target ("One more attempt") add segments. */
-function AttemptBar({ results, target, label }: { results: boolean[]; target: number; label?: string }) {
-  const C = useC()
-  const s = useSheet(sheet)
-  const total = Math.max(target, results.length)
-  return (
-    <View style={s.barBox}>
-      {label ? <Text style={s.barLabel}>{label}</Text> : null}
-      <View style={s.segments}>
-        {Array.from({ length: total }, (_, i) => (
-          <View
-            key={i}
-            style={[s.segment, i < results.length && { backgroundColor: results[i] ? C.green : C.red }]}
-          />
-        ))}
-      </View>
-    </View>
-  )
 }
 
 // A sequence's level as the gym's colour (dot + name), not the 1–8 number

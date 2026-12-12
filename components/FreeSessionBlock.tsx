@@ -1,13 +1,16 @@
 import { ActiveScreen } from "@/components/ActiveScreen"
 import { BlockIntro } from "@/components/BlockIntro"
 import { minutesLabel } from "@/utils/blockIntro"
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { useC, useSheet } from "@/theme/paper/legacy"
+import { StartBar, usePaper } from "@/components/paper"
+import { SettingName } from "@/components/paper/PaperRows"
+import { font } from "@/theme/paper/tokens"
 import { SprayWallViewer } from "@/components/SprayWallViewer"
 import { shared_stylesSheet, TopBar } from "@/utils/BlockStyles"
 import type { Attempt } from "@/hooks/WorkoutHook"
 import React, { useEffect, useMemo, useRef, useState } from "react"
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
-import { useNextBlockLabel } from "@/utils/blockNav"
+import { ScrollView, TextInput, View } from "react-native"
+import { useNextBlockLabel, useNextBlockSub } from "@/utils/blockNav"
 import { usePauseClock } from "@/hooks/usePauseClock"
 import { useBlockSecondsLeft, useBlockTimer } from "@/utils/blockTimer"
 import { timerColor } from "@/components/IntervalVisuals"
@@ -67,8 +70,9 @@ function formatElapsed(seconds: number): string {
 export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, skipBlock, logAttempt }: Props) {
   const C = useC()
   const shared_styles = useSheet(shared_stylesSheet)
-  const styles = useSheet(sheet)
-  const nextLabel = useNextBlockLabel("Next block")
+  const t = usePaper()
+  const nextLabel = useNextBlockLabel("Continue")
+  const nextSub = useNextBlockSub()
   const [phase, setPhase] = useState<Phase>("intro")
   const [elapsed, setElapsed] = useState(0)
   const startTimeRef = useRef<number | null>(null)
@@ -186,141 +190,34 @@ export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, skip
   }
 
   // ── Done ───────────────────────────────────────────────────────────────────
-
+  // Restyle canvas (board "Free session · done: a note"): the block is done
+  // as the big name, its name and time as level 2, the coach's question and
+  // a note field on the paper, Continue as the ink bar.
   return (
     <View style={shared_styles.screen}>
-      <TopBar title={block.blockName} />
+      <TopBar title="Session complete" l2={`${block.blockName || "Free session"} · ${formatElapsed(elapsed)}`} />
       <ScrollView
-        contentContainerStyle={styles.doneContent}
+        contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 26, paddingBottom: 24 }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.doneCheck}>✓</Text>
-        <Text style={styles.doneTitle}>Session complete</Text>
-        <Text style={styles.doneTime}>{formatElapsed(elapsed)}</Text>
-        <View style={styles.noteBlock}>
-          <Text style={styles.noteLabel}>{block.notePrompt || "Notes"}</Text>
-          <TextInput
-            value={note}
-            onChangeText={setNote}
-            placeholder={block.noteExample || "Add a note (optional)"}
-            placeholderTextColor={C.textMuted}
-            style={styles.noteInput}
-            multiline
-          />
-        </View>
-        <Pressable style={styles.nextBtn} onPress={finish}>
-          <Text style={styles.nextBtnText}>{nextLabel}</Text>
-        </Pressable>
+        <SettingName>{block.notePrompt || "Notes"}</SettingName>
+        <TextInput
+          value={note}
+          onChangeText={setNote}
+          placeholder={block.noteExample || "Add a note (optional)"}
+          placeholderTextColor={t.muted}
+          accessibilityLabel={block.notePrompt || "Notes"}
+          style={{
+            marginTop: 10, minHeight: 112, borderRadius: 14, backgroundColor: t.inputFill, padding: 14,
+            fontFamily: font.body, fontSize: 15, lineHeight: 21, color: t.ink, textAlignVertical: "top",
+          }}
+          multiline
+        />
       </ScrollView>
+      <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
+        <StartBar label={nextLabel} sub={nextSub ?? undefined} icon="arrow-forward" onPress={finish} />
+      </View>
     </View>
   )
 }
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const sheet = paperSheet((C) => StyleSheet.create({
-  doneContent: {
-    flexGrow: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 32,
-    paddingVertical: 24,
-    gap: 20,
-  },
-
-  // Done — note field
-  noteBlock: {
-    width: "100%",
-    gap: 8,
-  },
-  noteLabel: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: C.textMuted,
-  },
-  noteInput: {
-    width: "100%",
-    minHeight: 90,
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: 12,
-    padding: 14,
-    fontSize: 15,
-    color: C.textPrimary,
-    textAlignVertical: "top",
-  },
-
-  timerCompact: {
-    fontSize: 44,
-    lineHeight: 50,
-  },
-
-  // Timer display
-  timerLabel: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: C.textMuted,
-    textTransform: "uppercase",
-    letterSpacing: 1.5,
-  },
-  timer: {
-    fontSize: 72,
-    fontWeight: "700",
-    color: C.textPrimary,
-    fontVariant: ["tabular-nums"],
-    letterSpacing: -2,
-    lineHeight: 80,
-  },
-
-  // Start button
-  startBtn: {
-    width: "100%",
-    backgroundColor: C.green,
-    borderRadius: 16,
-    paddingVertical: 18,
-    alignItems: "center",
-    marginTop: 8,
-  },
-  startBtnText: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: C.onAccent,
-    letterSpacing: 0.3,
-  },
-
-  // Done state
-  doneCheck: {
-    fontSize: 52,
-    color: C.green,
-    lineHeight: 60,
-  },
-  doneTitle: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: C.textPrimary,
-  },
-  doneTime: {
-    fontSize: 40,
-    fontWeight: "600",
-    color: C.textSecondary,
-    fontVariant: ["tabular-nums"],
-    letterSpacing: -1,
-  },
-
-  // Next button
-  nextBtn: {
-    width: "100%",
-    backgroundColor: C.green,
-    borderRadius: 16,
-    paddingVertical: 18,
-    alignItems: "center",
-    marginTop: 8,
-  },
-  nextBtnText: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: C.onAccent,
-    letterSpacing: 0.3,
-  },
-}))

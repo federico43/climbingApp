@@ -27,6 +27,7 @@ export function TopBar({
   hideBorder,
   poster,
   l2,
+  heroMax,
 }: {
   title?: string
   onBack?: () => void
@@ -36,6 +37,8 @@ export function TopBar({
   poster?: boolean
   /** Paper Mint: a thin line under the name. */
   l2?: string | null
+  /** Paper Mint: the name's biggest size (spray wall's "Attempt 4": 48, one line). */
+  heroMax?: number
 }) {
   const topBar_styles = useSheet(topBar_stylesSheet)
   const paper = usePaperScope()
@@ -46,7 +49,7 @@ export function TopBar({
     if (!title) return right ? <View style={topBar_styles.paperRight}>{right}</View> : null
     return (
       <View style={{ paddingBottom: 6 }}>
-        {poster ? <IntroHero title={title} l2={l2} /> : <PartHero title={title} l2={l2} />}
+        {poster ? <IntroHero title={title} l2={l2} /> : <PartHero title={title} l2={l2} max={heroMax} />}
         {right && <View style={topBar_styles.paperRight}>{right}</View>}
       </View>
     )
