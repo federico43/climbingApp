@@ -6,6 +6,7 @@
 // scripts/project-guide/create-column.mjs) and on the phone
 // (services/projects.ts). Pure: the Node tests read it too.
 
+import { BoulderLevelOptions } from "./boulderColours"
 import {
   ADJUSTS_BEFORE_BETA, isCoachEvent, keysText, nextTimeSentence, replay, summarize,
   type CoachEvent, type Entry, type KeyId, type LastTime, type PlanId, type ProjectStart, type Sentence,
@@ -26,15 +27,8 @@ export const WALLS: { id: Wall; label: string }[] = [
   { id: "overhang", label: "Overhang" },
 ]
 
-// The gym's hold colours, as the design draws them.
-export const COLOURS: { id: string; label: string; hex: string }[] = [
-  { id: "orange", label: "Orange", hex: "#E0603C" },
-  { id: "blue", label: "Blue", hex: "#4B6BFF" },
-  { id: "green", label: "Green", hex: "#2F9E63" },
-  { id: "yellow", label: "Yellow", hex: "#FFD55C" },
-  { id: "red", label: "Red", hex: "#B0305F" },
-  { id: "black", label: "Black", hex: "#121014" },
-]
+// The gym's hold colours: the one toned set (utils/boulderColours.ts).
+export const COLOURS: { id: string; label: string; hex: string }[] = BoulderLevelOptions.map((o) => ({ id: o.value, label: o.label, hex: o.color }))
 
 export const colourHex = (id: string) => COLOURS.find((c) => c.id === id)?.hex ?? "#625B6C"
 export const colourName = (id: string) => COLOURS.find((c) => c.id === id)?.label ?? (id || "—")
