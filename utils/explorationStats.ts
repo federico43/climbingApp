@@ -1,9 +1,10 @@
-// Route exploration card on the athlete's home: the points of each
-// exploration session, plus the last one's tops, hardest colour and walls.
-// Pure: no React Native imports.
+// Route exploration stats (the coach's Stats tab, and the old Home card):
+// the points of each exploration session, plus the last one's tops, hardest
+// colour and walls. Pure: no React Native imports.
 
 import { EXPLORATION_BLOCK_TYPE, routePoints, wallLabel, WALLS } from "@/utils/routeExploration"
 import { BoulderLevelOptions, colourIndex, colourLabel } from "@/utils/boulderColours"
+import type { Voice } from "@/utils/homeStatus"
 
 export interface ExplorationSessionInput {
   $createdAt: string
@@ -161,7 +162,9 @@ const joinOr = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -
 
 // One or two plain sentences under the walls grid: the wall with no tops yet
 // (or the one where the athlete stays lowest), then where the hardest top is.
-export function wallInsight(rows: WallRow[]): string {
+// Voice "coach" talks about the athlete ("where they stay lowest").
+export function wallInsight(rows: WallRow[], voice: Voice = "athlete"): string {
+  const coach = voice === "coach"
   const out: string[] = []
   const withTops = rows.filter((r) => r.hardest != null)
   if (!withTops.length) return ""
@@ -171,9 +174,9 @@ export function wallInsight(rows: WallRow[]): string {
   if (empty.length) out.push(`No tops on ${joinOr(empty)} yet.`)
   else if (lowest < highest) {
     const low = withTops.filter((r) => colourIndex(r.hardest) === lowest)
-    if (low.length === 1) out.push(`${wallLabel(low[0].wall)} is where you stay lowest: up to ${colourLabel(low[0].hardest)}.`)
+    if (low.length === 1) out.push(`${wallLabel(low[0].wall)} is where ${coach ? "they" : "you"} stay lowest: up to ${colourLabel(low[0].hardest)}.`)
   }
   const top = withTops.filter((r) => colourIndex(r.hardest) === highest)
-  if (top.length === 1 && withTops.length > 1) out.push(`Your hardest top is on ${wallLabel(top[0].wall)}.`)
+  if (top.length === 1 && withTops.length > 1) out.push(`${coach ? "Their" : "Your"} hardest top is on ${wallLabel(top[0].wall)}.`)
   return out.join(" ")
 }
