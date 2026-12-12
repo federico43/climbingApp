@@ -11,7 +11,9 @@ import { Text, View } from "react-native"
 
 const BAR_W = 14
 
-export function TimeColumn({ parts, height }: { parts: ColumnPart[]; height: number }) {
+// `detailWidth`: the day card gives the details more room (each says what's in
+// the part and its minutes).
+export function TimeColumn({ parts, height, detailWidth = 150 }: { parts: ColumnPart[]; height: number; detailWidth?: number }) {
   const t = usePaper()
   const bars = columnBars(parts, height, t.mode === "dark")
   if (!bars.length) return null
@@ -41,7 +43,7 @@ export function TimeColumn({ parts, height }: { parts: ColumnPart[]; height: num
               <Text
                 numberOfLines={2}
                 style={{
-                  maxWidth: 150, paddingBottom: 2, textAlign: "right",
+                  maxWidth: detailWidth, paddingBottom: 2, textAlign: "right",
                   fontFamily: font.mono, fontSize: 10, lineHeight: 13, letterSpacing: 1.2, textTransform: "uppercase", color: t.muted,
                 }}
               >

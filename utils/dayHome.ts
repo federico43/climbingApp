@@ -1,8 +1,9 @@
 // What the athlete Home says (canvas "Athlete Plan Screen", boards Home1–Home8,
-// Federico 2026-12-10): the words of the Today and Coming up pages and the
-// parts of the time column, from the day plan (utils/dayPlan.ts). The
-// components only lay them out. Words are in sentence case here; level 2
-// and the mono lines are shown in capitals.
+// Federico 2026-12-10): the words of the Today page, the day card's line and
+// the parts of the time column, from the day plan (utils/dayPlan.ts). The
+// second page, Upcoming Workouts, is utils/upcoming.ts. The components only
+// lay them out. Words are in sentence case here; level 2 and the mono lines
+// are shown in capitals.
 // Pure: no React Native imports. Tested in scripts/progression-tests/dayHome.test.ts.
 
 import { ADAPTATION_COLOR } from "@/utils/adaptations"
@@ -15,7 +16,6 @@ import {
   type DayItem,
   type PlanWorkout,
   type TodayView,
-  type WeekView,
 } from "@/utils/dayPlan"
 import type { ColumnPart } from "@/utils/timeColumn"
 import type { WorkoutSummary } from "@/utils/workoutSummary"
@@ -46,6 +46,7 @@ export type TodayKind =
   | "class"          // a class with its workout (Home1)
   | "workout"        // a workout on their own time (Home2)
   | "classNoWorkout" // a class the coach hasn't filled yet
+  | "cardio"         // a jump rope day with nothing else left to do (Upcoming Workouts board 7)
   | "done"           // all of today's done
   | "rest"           // nothing planned (Home3)
   | "paused"         // the plan is paused and nothing's planned
@@ -103,6 +104,41 @@ export function todayModel(
   return { kind: "rest", hero: "Rest", line2: "Nothing planned today", note: null, start: null, next }
 }
 
+// A jump rope day: it's Today's name, with Start (the old cardio card is gone).
+export function cardioTodayModel(minutes: number, place: string, next: DayItem | null): TodayModel {
+  return {
+    kind: "cardio",
+    hero: "Jump rope",
+    line2: `Today · ${place}`,
+    note: null,
+    start: { label: "Start jump rope", sub: `${minutes} min · ${place}` },
+    next,
+  }
+}
+
+// Jump rope on Today (Upcoming Workouts, 2026-12-12). Still to do today
+// (`rope`): it's Today when nothing else is left (a rest day, or the workout
+// done); else a row under "Also today" (gone once they said they can't).
+// Done, on a day with nothing else planned: "Done".
+export function todayWithCardio(
+  model: TodayModel,
+  rope: { minutes: number; place: string; status: "cant" | "short" | null } | null,
+  ropeDone: boolean,
+): { model: TodayModel; also: AlsoRow | null } {
+  if (rope) {
+    if (model.kind === "rest" || model.kind === "done") {
+      return { model: cardioTodayModel(rope.minutes, rope.place, model.next), also: null }
+    }
+    if (rope.status === "cant") return { model, also: null }
+    const line = `${rope.status === "short" ? "Short · " : ""}${rope.minutes} min · ${rope.place}`
+    return { model, also: { key: "cardio", workout: null, name: "Jump rope", line } }
+  }
+  if (ropeDone && model.kind === "rest") {
+    return { model: { kind: "done", hero: "Done", line2: "Jump rope · done", note: null, start: null, next: model.next }, also: null }
+  }
+  return { model, also: null }
+}
+
 // The next thing, on the Rest page: "Tomorrow · From your coach · Trepa".
 export function nextLine(i: DayItem, today: string): string {
   return [
@@ -117,10 +153,11 @@ export function dateBlock(date: string): { day: string; weekday: string } {
   return { day: String(Number(date.slice(8, 10))), weekday: weekdayShort(date) }
 }
 
-// "Also today": a split-off S&C part, then the day's other workouts.
+// "Also today": a split-off S&C part, then the day's other workouts (and
+// jump rope, which has no workout row: `workout` null).
 export interface AlsoRow {
   key: string
-  workout: PlanWorkout
+  workout: PlanWorkout | null
   name: string
   line: string
 }
@@ -138,69 +175,6 @@ export function alsoRows(view: TodayView<PlanWorkout>, info: InfoOf): AlsoRow[] 
 
 function minutesLine(parts: (string | null)[], w: WorkoutInfo): string {
   return [...parts, w.minutes ? `${w.minutes} min` : null].filter(Boolean).join(" · ")
-}
-
-// ─── Coming up ───────────────────────────────────────────────────────────────
-
-export type RailRole = "today" | "next" | "later"
-
-export interface RailRow {
-  key: string
-  date: string
-  item: DayItem | null   // null = a day with nothing planned (a small dot)
-  role: RailRole
-  name: string
-  line: string
-  done: boolean
-}
-
-export interface ComingUpModel {
-  head: string            // "This week · 1 of 3 done"
-  when: string | null     // "In 2 days", above the name
-  hero: string            // the next thing's name
-  line2: string           // "8:00 AM · Trepa", "Home · 20 min"
-  next: DayItem | null
-  rows: RailRow[]         // today to Sunday
-}
-
-// "In 2 days · 8:00 AM" for a class, "In 4 days · Home · 20 min" otherwise.
-function railLine(i: DayItem, today: string, info: InfoOf): string {
-  const day = relativeDay(i.date, today)
-  if (i.date === today && i.done) return "Today · Done"
-  if (i.atClass && i.start != null) return i.date === today ? `Today · ${clockLabel(i.start)}` : `${day} · ${clockLabel(i.start)}`
-  const place = placeLabel(i.place)
-  if (i.date === today) return place ? `Today · ${place}` : "Today"
-  const minutes = i.workout ? info(i.workout).minutes : 0
-  return [day, place, minutes ? `${minutes} min` : null].filter(Boolean).join(" · ")
-}
-
-export function comingUpModel(week: WeekView<PlanWorkout>, today: string, info: InfoOf): ComingUpModel {
-  const next = week.next
-  const rows: RailRow[] = []
-  for (const d of week.days) {
-    if (!d.items.length) {
-      rows.push({ key: `empty:${d.date}`, date: d.date, item: null, role: "later", name: "", line: "", done: false })
-      continue
-    }
-    for (const i of d.items) {
-      rows.push({
-        key: i.key,
-        date: d.date,
-        item: i,
-        role: d.date === today ? "today" : next && i.key === next.key ? "next" : "later",
-        name: itemName(i),
-        line: railLine(i, today, info),
-        done: i.done,
-      })
-    }
-  }
-  const head = week.total ? `This week · ${week.done} of ${week.total} done` : "This week"
-  if (!next) return { head, when: null, hero: "Rest", line2: "Nothing else planned yet", next: null, rows }
-  const minutes = next.workout ? info(next.workout).minutes : 0
-  const line2 = next.atClass && next.start != null
-    ? `${clockLabel(next.start)} · ${GYM_NAME}`
-    : [placeLabel(next.place), minutes ? `${minutes} min` : null].filter(Boolean).join(" · ") || relativeDay(next.date, today)
-  return { head, when: relativeDay(next.date, today), hero: itemName(next), line2, next, rows }
 }
 
 // The day card (canvas Home5b): its thin line, "In 4 days · Home".

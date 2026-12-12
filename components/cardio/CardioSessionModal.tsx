@@ -51,6 +51,8 @@ type ModalProps = {
   visible: boolean
   userId: string
   plan: CardioPlan
+  // "Short on time" on the Home: fewer rounds today (utils/cardio.ts todaySession).
+  short?: boolean
   onClose: () => void
   onSaved: (plan: CardioPlan) => void
 }
@@ -64,7 +66,7 @@ export function CardioSessionModal(props: ModalProps) {
   )
 }
 
-function SessionModal({ visible, userId, plan, onClose, onSaved }: ModalProps) {
+function SessionModal({ visible, userId, plan, short = false, onClose, onSaved }: ModalProps) {
   const C = useC()
   const paper = usePaper()
   const st = useSheet(stSheet)
@@ -95,10 +97,10 @@ function SessionModal({ visible, userId, plan, onClose, onSaved }: ModalProps) {
     hasWorkoutToday(userId).then((hard) => {
       if (cancelled) return
       setClimbedHard(hard)
-      setSession(todaySession(planRef.current, localDateStr(new Date()), hard))
+      setSession(todaySession(planRef.current, localDateStr(new Date()), hard, { short }))
     })
     return () => { cancelled = true }
-  }, [visible, userId])
+  }, [visible, userId, short])
 
   // 10–20 minutes of rope with the phone on the floor: without this the
   // screen locks mid-session and the timer and its beeps stop.
@@ -157,7 +159,7 @@ function SessionModal({ visible, userId, plan, onClose, onSaved }: ModalProps) {
 
   async function finishSession(a: CardioAnswers) {
     if (!session) return
-    const { plan: next, result } = recordSession(plan, today, a, !!climbedHard)
+    const { plan: next, result } = recordSession(plan, today, a, !!climbedHard, { short })
     const ok = await persist(next, {
       userId, date: today, kind: session.kind === "deload" ? "deload" : "session",
       step: session.step, cycle: session.cycle, protocol: JSON.stringify(session.protocol), answers: JSON.stringify(a),
@@ -184,7 +186,7 @@ function SessionModal({ visible, userId, plan, onClose, onSaved }: ModalProps) {
   function body() {
     if (!session) return <ActivityIndicator style={{ marginTop: 80 }} color={C.green} />
     switch (step.k) {
-      case "intro": return <Intro session={session} climbedHard={!!climbedHard} onStart={() => setStep(isTest || session.protocol.dryJumps ? { k: "dry", auto: true } : { k: "intervals", auto: true })} />
+      case "intro": return <Intro session={session} climbedHard={!!climbedHard} short={short} onStart={() => setStep(isTest || session.protocol.dryJumps ? { k: "dry", auto: true } : { k: "intervals", auto: true })} />
       case "dry": return (
         <Timed key="dry" autoStart={step.auto} icon="footsteps-outline" title="Rope-less jumps" text="30 seconds. Jump and turn your wrists as if you had the rope.">
           <CardioTimer series={1} workSec={30} restSec={0} label="Jump, no rope" onDone={() => setStep(isTest ? { k: "attempt", i: 0 } : { k: "intervals" })} />
@@ -258,7 +260,7 @@ function SessionModal({ visible, userId, plan, onClose, onSaved }: ModalProps) {
 
 // The session's only screen before the first timer: what today holds and
 // the first piece's instructions; Start runs that piece's timer directly.
-function Intro({ session, climbedHard, onStart }: { session: TodaySession; climbedHard: boolean; onStart: () => void }) {
+function Intro({ session, climbedHard, short, onStart }: { session: TodaySession; climbedHard: boolean; short: boolean; onStart: () => void }) {
   const st = useSheet(stSheet)
   const footer = <CustomButton title="Start" onPress={onStart} />
   if (session.kind === "test") {
@@ -278,6 +280,7 @@ function Intro({ session, climbedHard, onStart }: { session: TodaySession; climb
   }
   const notes: CardioNote[] = []
   if (session.kind === "deload") notes.push({ icon: "leaf-outline", text: "Light week: fewer series than usual." })
+  if (short) notes.push({ icon: "time-outline", text: "Short on time: fewer series today." })
   if (climbedHard) notes.push({ icon: "barbell-outline", text: "You trained today, so this one is a bit lighter." })
   if (session.slowDown) notes.push({ icon: "speedometer-outline", text: "Go a bit slower than last time.", tone: "warn" })
   if (session.protocol.dryJumps) notes.push({ icon: "footsteps-outline", text: "First, 30 s of jumps without the rope: jump and turn your wrists as if you had it." })

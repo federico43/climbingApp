@@ -1,56 +1,63 @@
 import { usePaper } from "@/components/paper"
 import { font } from "@/theme/paper/tokens"
-import { itemName, sheetLine } from "@/utils/dayHome"
-import type { DayItem } from "@/utils/dayPlan"
 import { fitHero } from "@/utils/heroFit"
 import { lipMelt } from "@/utils/meltShape"
 import type { ColumnPart } from "@/utils/timeColumn"
-import { useRouter } from "expo-router"
 import { useEffect, useState, type ReactNode } from "react"
 import { Animated, Modal, PanResponder, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { HeroMelt } from "./HeroMelt"
 import { HERO_PAD, heroCapOffset, HeroName } from "./HeroName"
-import { Level2, MonoLink } from "./parts"
+import { Level2, MonoLink, MonoText } from "./parts"
 import { TimeColumn } from "./TimeColumn"
 
-// A day opened from Coming up (canvas Home5b): a card swiped up over the
-// dimmed week, its name as level 1 with a melt lip along the card's top
-// edge, when and where, the session's column, and that day's actions
-// ("I can't that day" / "Short on time", PR #148, go in `actions`).
+// A card swiped up over the dimmed page (canvas Home5b; Upcoming Workouts
+// boards 2 and 4): its name as level 1 with a melt lip along the card's top
+// edge, when and where, what it holds, the session's column (every part with
+// what's in it and its minutes), a link, that day's actions ("I can't that
+// day" / "Short on time", in `actions`) and anything else (`extra`: the
+// next-session tasks on a climbing workout, the plan's grid).
 // Swipe down, tap above it or go back to close.
 
 const SIDE = 24
 const LIP = 15
 const CLOSE_AFTER = 110
+const DETAIL_W = 170
 
-export function DaySheet({ item, parts, today, actions, onClose }: {
-  item: DayItem | null
+export interface SheetModel {
+  key: string
+  name: string                 // level 1
+  line: string                 // level 2: "Tomorrow · 8:00 AM · Trepa"
+  total?: string | null        // under it: "5 blocks · about 78 min"
   parts: ColumnPart[]
-  today: string
+  empty?: string | null        // instead of the column ("Your coach will add the workout for this class.")
+  link?: { label: string; onPress: () => void } | null
+}
+
+export function DaySheet({ sheet, actions, extra, onClose }: {
+  sheet: SheetModel | null
   actions?: ReactNode
+  extra?: ReactNode
   onClose: () => void
 }) {
   return (
-    <Modal visible={!!item} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
-      {item && <SheetBody item={item} parts={parts} today={today} actions={actions} onClose={onClose} />}
+    <Modal visible={!!sheet} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+      {sheet && <SheetBody sheet={sheet} actions={actions} extra={extra} onClose={onClose} />}
     </Modal>
   )
 }
 
-function SheetBody({ item, parts, today, actions, onClose }: {
-  item: DayItem
-  parts: ColumnPart[]
-  today: string
+function SheetBody({ sheet, actions, extra, onClose }: {
+  sheet: SheetModel
   actions?: ReactNode
+  extra?: ReactNode
   onClose: () => void
 }) {
   const t = usePaper()
-  const router = useRouter()
   const { width, height } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const top = Math.max(insets.top + 40, Math.round(height * 0.16))
-  const fit = fitHero(itemName(item), { maxWidth: Math.min(345, width - SIDE * 2), max: 76 })
+  const fit = fitHero(sheet.name, { maxWidth: Math.min(345, width - SIDE * 2), max: 76 })
   const heroTop = 37 - HERO_PAD
   const capTop = heroTop + heroCapOffset(fit)
   const paths = lipMelt({ width, top: capTop, left: SIDE, right: SIDE + fit.widths[0] }, LIP)
@@ -72,7 +79,7 @@ function SheetBody({ item, parts, today, actions, onClose }: {
     })
   )
 
-  const columnH = Math.max(160, Math.min(340, height - top - 220 - (actions ? 150 : 40) - insets.bottom))
+  const columnH = Math.max(160, Math.min(340, height - top - 240 - (actions ? 150 : 40) - insets.bottom))
 
   return (
     <View style={{ flex: 1 }}>
@@ -89,29 +96,18 @@ function SheetBody({ item, parts, today, actions, onClose }: {
           <View style={{ position: "absolute", top: 10, alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.6)" }} />
           <View style={{ height: heroTop }} />
           <HeroName fit={fit} style={{ marginLeft: SIDE - HERO_PAD, marginRight: SIDE - HERO_PAD }} />
-          <Level2 style={{ marginTop: 7 - HERO_PAD, marginHorizontal: SIDE }}>
-            {item.done ? `${sheetLine(item, today)} · Done` : sheetLine(item, today)}
-          </Level2>
+          <Level2 style={{ marginTop: 7 - HERO_PAD, marginHorizontal: SIDE }}>{sheet.line}</Level2>
+          {!!sheet.total && <MonoText style={{ marginTop: 6, marginHorizontal: SIDE }}>{sheet.total}</MonoText>}
         </View>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: SIDE, paddingTop: 28, paddingBottom: insets.bottom + 24 }} showsVerticalScrollIndicator={false}>
-          {item.workout && parts.length > 0 ? (
-            <TimeColumn parts={parts} height={columnH} />
-          ) : !item.workout ? (
-            <Text style={{ fontFamily: font.body, fontSize: 16, lineHeight: 22, color: t.muted }}>
-              Your coach will add the workout for this class.
-            </Text>
+        <ScrollView contentContainerStyle={{ paddingHorizontal: SIDE, paddingTop: 24, paddingBottom: insets.bottom + 24 }} showsVerticalScrollIndicator={false}>
+          {sheet.parts.length > 0 ? (
+            <TimeColumn parts={sheet.parts} height={columnH} detailWidth={DETAIL_W} />
+          ) : sheet.empty ? (
+            <Text style={{ fontFamily: font.body, fontSize: 16, lineHeight: 22, color: t.muted }}>{sheet.empty}</Text>
           ) : null}
-          {item.atClass && (
-            <MonoLink
-              label="Change this class"
-              onPress={() => {
-                onClose()
-                router.push("/(tabs)/(buttonTabs)/schedule" as any)
-              }}
-              style={{ marginTop: 22 }}
-            />
-          )}
+          {sheet.link && <MonoLink label={sheet.link.label} onPress={sheet.link.onPress} style={{ marginTop: 22 }} />}
           {actions && <View style={{ marginTop: 24, marginHorizontal: -8 }}>{actions}</View>}
+          {extra && <View style={{ marginTop: 32 }}>{extra}</View>}
         </ScrollView>
       </Animated.View>
     </View>
