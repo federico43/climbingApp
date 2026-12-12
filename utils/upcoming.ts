@@ -214,12 +214,13 @@ export function cardioMinutes(session: TodaySession): number {
 }
 
 // "Short on time" on jump rope: the light week's share of the rounds (6 of
-// 10). None for the starting test, or when it wouldn't cut a round.
+// 10). None for the starting test, or when it wouldn't cut a round. Its
+// minutes count the questions too, like the full one's (cardioMinutes).
 export function cardioShort(session: TodaySession): { protocol: CardioProtocol; minutes: number; rounds: number; of: number } | null {
   if (session.kind === "test") return null
   const p = session.protocol
   const rounds = deloadSeries(p.series)
   if (rounds >= p.series) return null
   const protocol = { ...p, series: rounds }
-  return { protocol, minutes: protocolMinutes(protocol), rounds, of: p.series }
+  return { protocol, minutes: protocolMinutes(protocol) + QUESTIONS_MIN, rounds, of: p.series }
 }

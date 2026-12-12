@@ -126,9 +126,10 @@ const WED = "2026-12-16"
   ])
   assert.deepEqual(cardioParts(session, "now").map((p) => p.detail), ["10 × 30s on / 30s off", "1 min"])
   assert.equal(cardioMinutes(session), 11)
-  // Short on time: 6 of the 10 rounds.
+  // Short on time: 6 of the 10 rounds (6 min) and the questions.
   const short = cardioShort(session)!
-  assert.deepEqual([short.rounds, short.of, short.minutes], [6, 10, 6])
+  assert.deepEqual([short.rounds, short.of, short.minutes], [6, 10, 7])
+  assert.equal(cardioMinutes(todaySession(plan, WED, false, { short: true })), short.minutes)
   assert.equal(todaySession(plan, WED, false, { short: true }).protocol.series, 6)
   // The starting test doesn't shrink.
   const test = todaySession({ ...plan, state: null }, WED, false)
