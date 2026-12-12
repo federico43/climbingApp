@@ -448,16 +448,21 @@ export interface TodaySession {
   slowDown: boolean
 }
 
-/** What today's session is (the plan already normalized for today). */
-export function todaySession(plan: CardioPlan, today: string, climbedHard: boolean): TodaySession {
+/**
+ * What today's session is (the plan already normalized for today). `short`:
+ * the athlete is short on time (Home's "Short on time"), so it runs the
+ * light week's share of the rounds (6 of 10). The starting test never shrinks.
+ */
+export function todaySession(plan: CardioPlan, today: string, climbedHard: boolean, opts: { short?: boolean } = {}): TodaySession {
   const p = normalizePlan(plan, today)
   if (!p.state) return { kind: "test", step: 0, cycle: 1, protocol: CAPACITY_TEST, slowDown: false }
   const deload = isDeloadWeek(today, p.startedAt ?? today, p.lastDeloadWeek, p.forcedDeloadWeek)
+  const protocol = sessionProtocol(p.state.step, p.state.cycle, { deload, climbedHard })
   return {
     kind: deload ? "deload" : "session",
     step: p.state.step,
     cycle: p.state.cycle,
-    protocol: sessionProtocol(p.state.step, p.state.cycle, { deload, climbedHard }),
+    protocol: opts.short ? { ...protocol, series: deloadSeries(protocol.series) } : protocol,
     slowDown: p.state.slowDown,
   }
 }
@@ -469,15 +474,20 @@ export function recordTest(plan: CardioPlan, today: string, attempts: StopCount[
   return { plan: { ...plan, state, startedAt: plan.startedAt ?? today, lastSessionDate: today }, step }
 }
 
-/** Records a regular (or deload) session and moves the plan on. */
-export function recordSession(plan: CardioPlan, today: string, answers: CardioAnswers, climbedHard: boolean): { plan: CardioPlan; result: SessionResult; session: TodaySession } {
+/**
+ * Records a regular (or deload) session and moves the plan on. A short one
+ * (fewer rounds) counts like a deload: it never adds to a green streak.
+ */
+export function recordSession(
+  plan: CardioPlan, today: string, answers: CardioAnswers, climbedHard: boolean, opts: { short?: boolean } = {},
+): { plan: CardioPlan; result: SessionResult; session: TodaySession } {
   const p = normalizePlan(plan, today)
   if (!p.state) throw new Error("recordSession before the starting test")
-  const session = todaySession(p, today, climbedHard)
+  const session = todaySession(p, today, climbedHard, { short: opts.short })
   const deload = session.kind === "deload"
   const lastDeloadWeek = deload ? weekStart(today) : p.lastDeloadWeek
   const result = gradeSession(p.state, answers, {
-    counts: !deload && !climbedHard,
+    counts: !deload && !climbedHard && !opts.short,
     deloadDueSoon: deloadDueBeforePromotion(today, lastDeloadWeek),
   })
   const forcedDeloadWeek = result.needsDeload ? addDaysStr(weekStart(today), 7) : result.next.pendingUp ? p.forcedDeloadWeek : null
