@@ -1,3 +1,4 @@
+import { RoundButton } from "@/components/paper/ScreenTop"
 import { usePopupTurn } from "@/utils/popupTurn"
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { Ionicons } from "@expo/vector-icons"
@@ -46,12 +47,7 @@ export function markIntroSeen(id: string) {
 
 // Small "i" button that opens the screen's pop-ups again.
 export function IntroButton({ id }: { id: string }) {
-  const C = useC()
-  return (
-    <Pressable hitSlop={10} onPress={() => replay.forEach((l) => l(id))} accessibilityLabel="How this screen works">
-      <Ionicons name="information-circle-outline" size={24} color={C.textSecondary} />
-    </Pressable>
-  )
+  return <RoundButton icon="information" label="How this screen works" onPress={() => replay.forEach((l) => l(id))} />
 }
 
 // A centered pop-up that explains a new feature the first time a screen opens
@@ -121,7 +117,7 @@ export function FeatureIntro({ id, pages }: { id: string; pages: IntroPage[] }) 
 const sSheet = paperSheet((C) => StyleSheet.create({
   scrim: { flex: 1, backgroundColor: "rgba(0,0,0,0.7)", alignItems: "center", justifyContent: "center", padding: 28 },
   card: { width: "100%", maxWidth: 380, backgroundColor: C.surface, borderRadius: 20, overflow: "hidden" },
-  art: { height: 190, backgroundColor: "#1B2A22", alignItems: "center", justifyContent: "center" },
+  art: { height: 190, backgroundColor: "rgba(138,214,162,0.16)", alignItems: "center", justifyContent: "center" },
   ring: {
     width: 112, height: 112, borderRadius: 56, backgroundColor: "rgba(111,207,151,0.12)",
     borderWidth: 1, borderColor: "rgba(111,207,151,0.35)", alignItems: "center", justifyContent: "center",
@@ -134,5 +130,5 @@ const sSheet = paperSheet((C) => StyleSheet.create({
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.surfaceHigh },
   dotOn: { backgroundColor: C.green, width: 18 },
   btn: { marginTop: 8, backgroundColor: C.green, borderRadius: 24, paddingVertical: 13, paddingHorizontal: 40 },
-  btnText: { fontSize: 15, fontWeight: "800", color: "#10251A", letterSpacing: 0.3 },
+  btnText: { fontSize: 15, fontWeight: "800", color: "#1D1430", letterSpacing: 0.3 },
 }))

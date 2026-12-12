@@ -1,5 +1,5 @@
 import { paperSheet, useSheet } from "@/theme/paper/legacy"
-import { ConsumeAuth } from "@/components/auth-context"
+import { useAuth } from "@/components/auth-context"
 import { FeedbackViewer } from "@/components/FeedbackViewer"
 import { MonoLink, MonoText } from "@/components/home/day/parts"
 import { usePaper } from "@/components/paper"
@@ -31,7 +31,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 const sentence = (n: { pre: string; hi: string; post: string }) => `${n.pre}*${n.hi}*${n.post}`
 
 export default function ProjectsScreen() {
-  const { User } = ConsumeAuth()
+  const { User } = useAuth()
   const { list } = useProjects(User?.$id ?? null)
   const [openId, setOpenId] = useState<string | null>(null)
   const open = openId ? findProject(list, openId) : null
@@ -63,7 +63,7 @@ function ProjectList({ onOpen }: { onOpen: (id: string) => void }) {
   const t = usePaper()
   const styles = useSheet(stylesSheet)
   const insets = useSafeAreaInsets()
-  const { User } = ConsumeAuth()
+  const { User } = useAuth()
   const { list } = useProjects(User?.$id ?? null)
   const lead = homeProjects(list)[0] ?? null
   const groups = projectGroups(list)
@@ -126,7 +126,7 @@ function ProjectPage({ projectId, onBack }: { projectId: string; onBack: () => v
   const styles = useSheet(stylesSheet)
   const insets = useSafeAreaInsets()
   const router = useRouter()
-  const { User } = ConsumeAuth()
+  const { User } = useAuth()
   const { list } = useProjects(User?.$id ?? null)
   const project = findProject(list, projectId)
   const detail = useMemo(() => (project ? projectDetail(project) : null), [project])

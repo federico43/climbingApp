@@ -1,5 +1,5 @@
 import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
-import { ConsumeAuth } from "@/components/auth-context"
+import { useAuth } from "@/components/auth-context"
 import { InitialButton, MonoText, OutlineButton } from "@/components/home/day/parts"
 import { RoundButton, ScreenTop } from "@/components/paper/ScreenTop"
 import { font } from "@/theme/paper/tokens"
@@ -40,7 +40,7 @@ export default function DesignScreen() {
   const P = usePaperScope()
   const styles = useSheet(stylesSheet)
   const router = useRouter()
-  const { User, userName } = ConsumeAuth()
+  const { User, userName } = useAuth()
   const initial = (userName || User?.email || "?").trim().charAt(0).toUpperCase() || "?"
   const { width } = useWindowDimensions()
   const isWide = width >= WIDE
