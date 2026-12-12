@@ -1,6 +1,6 @@
-import { PaperScope, paperSheet, useC, usePaperScope, useSheet, type Palette } from "@/theme/paper/legacy"
+import { paperSheet, useC, usePaperScope, useSheet, type Palette } from "@/theme/paper/legacy"
 import { font, type PaperTheme } from "@/theme/paper/tokens"
-import { Mono, Options, PaperThemeOverride } from "@/components/paper"
+import { Mono, Options, StartBar } from "@/components/paper"
 import { AthleteWorkoutBuilder } from "@/components/AthleteWorkoutBuilder"
 import { TrainingPlanModal } from "@/components/TrainingPlanModal"
 import { ExtraSessionRow } from "@/components/coach/ExtraSessionRow"
@@ -560,7 +560,16 @@ export function PlanCard({
         <Text style={t.card.outlineBtnText}>Add to a class</Text>
       </Pressable>
     )
-    const create = (
+    const create = t.P && nextSpec ? (
+      // Paper: the ink Start bar, what it does under the label.
+      <StartBar
+        label={busy === "create" ? "Creating…" : `Create workout ${nextSpec.index}`}
+        sub={`Sends it to ${athlete.username || "the athlete"}`}
+        icon="checkmark"
+        onPress={() => { if (busy === null) void handleCreate() }}
+        style={stacked ? undefined : { width: 300 }}
+      />
+    ) : (
       <Pressable style={[t.card.primaryBtn, stacked ? t.styles.actionFull : { alignSelf: "auto" }]} onPress={() => handleCreate()} disabled={busy !== null} accessibilityRole="button">
         <Text style={t.card.primaryBtnText}>{busy === "create" ? "Creating…" : t.P && nextSpec ? `Create workout ${nextSpec.index}` : "Create"}</Text>
       </Pressable>
@@ -570,6 +579,13 @@ export function PlanCard({
         <View style={t.styles.actionsStacked}>
           {create}
           <View style={t.styles.actionPair}>{edit}{assign}</View>
+        </View>
+      )
+    }
+    if (t.P) {
+      return (
+        <View style={[t.styles.actions, { alignItems: "center", justifyContent: "flex-start" }]}>
+          {edit}{assign}<View style={{ flex: 1 }} />{create}
         </View>
       )
     }
@@ -641,41 +657,34 @@ export function PlanCard({
     </>
   )
 
+  // Paper (canvas batch 3a, Federico 2026-12-12): the plan and the next
+  // workout are two sections straight on the paper, each under its mono
+  // name and ink rule (not an ink card any more).
   if (P) {
     return (
       <>
-        {/* The ink card: dark theme inside, whatever the app's mode. */}
-        {/* Inverted card: ink on light paper, light on dark (Federico 2026-11-23). */}
-        <PaperThemeOverride mode={P.mode === "dark" ? "light" : "dark"}>
-         <PaperScope>
-          <Themed>
-            {(t) => (
-              <View style={[t.card.card, t.styles.inkCard]}>
-                <View style={t.card.headerRow}>
-                  <Text style={[t.card.title, { color: t.P?.mintText }]}>Training plan</Text>
-                  {editLink(t)}
-                </View>
-                {planInfo(t)}
-                {planNotice(t)}
-                {extraSession}
-              </View>
-            )}
-          </Themed>
-         </PaperScope>
-        </PaperThemeOverride>
+        <View style={card.card}>
+          <View style={card.headerRow}>
+            <Text style={card.title}>Training plan</Text>
+            {editLink(look)}
+          </View>
+          {planInfo(look)}
+          {planNotice(look)}
+          {extraSession}
+        </View>
 
         {showNext && nextSpec && (
-          <View style={[card.card, styles.nextCard]}>
-            <View style={{ gap: 4 }}>
-              <Text style={[card.title, { color: P.mintText }]}>Next workout</Text>
-              <Text style={styles.nextHeadline}>
-                Workout {nextSpec.index} · {conditioning && nextSpec.scFocus ? FOCUS_LABEL[nextSpec.scFocus] : mainTypeLabel(nextSpec.mainType)}
-              </Text>
-              <Text style={styles.planEyebrow}>Week {Math.max(1, planWeek(plan!.windowStart, today, plan!.pauses))} of {PLAN_WEEKS}</Text>
+          <View style={[card.card, styles.nextSection]}>
+            <View style={card.headerRow}>
+              <Text style={card.title}>Next workout</Text>
+              <Text style={styles.headRight}>Week {Math.max(1, planWeek(plan!.windowStart, today, plan!.pauses))} of {PLAN_WEEKS}</Text>
             </View>
+            <Text style={styles.nextHeadline}>
+              Workout {nextSpec.index} · {conditioning && nextSpec.scFocus ? FOCUS_LABEL[nextSpec.scFocus] : mainTypeLabel(nextSpec.mainType)}
+            </Text>
             {nextStatus(look)}
             <View>{nextRows(look, changeOnCard)}</View>
-            <Text style={styles.note}>Session and Swap only change this workout. Create sends it to {athlete.username || "the athlete"} as it is; Add to a class puts it on a day.</Text>
+            <Text style={[styles.note, styles.noteRule]}>Session and Swap only change this workout. Create sends it to {athlete.username || "the athlete"} as it is; Add to a class puts it on a day.</Text>
             {nextActions(look)}
           </View>
         )}
@@ -708,24 +717,16 @@ export function PlanCard({
   )
 }
 
-// The styles a piece of the card is drawn with — from the scope it sits in
-// (the ink plan card is dark inside, whatever the app's mode).
+// The styles a piece of the card is drawn with.
 type Look = { C: Palette; P: PaperTheme | null; card: ReturnType<typeof cardSheet.get>; styles: ReturnType<typeof stylesSheet.get> }
-function Themed({ children }: { children: (t: Look) => React.ReactNode }) {
-  const C = useC()
-  const P = usePaperScope()
-  const card = useSheet(cardSheet)
-  const styles = useSheet(stylesSheet)
-  return <>{children({ C, P, card, styles })}</>
-}
 
 // "Workouts done 5/12" with a bar under it (Paper plan card).
 function BigStat({ label, value, of }: { label: string; value: number; of: number }) {
   const styles = useSheet(stylesSheet)
   return (
     <View style={styles.bigStat}>
-      <Text style={styles.bigStatLabel}>{label}</Text>
       <Text style={styles.bigStatNum}>{value}/{of}</Text>
+      <Text style={styles.bigStatLabel}>{label}</Text>
       <View style={styles.bar}>
         <View style={[styles.barFill, { width: `${Math.min(100, Math.round((value / Math.max(1, of)) * 100))}%` }]} />
       </View>
@@ -870,9 +871,16 @@ const stylesSheet = paperSheet((C, P) => StyleSheet.create({
     ? { backgroundColor: "#121014", borderColor: "rgba(255,255,255,0.08)" }
     : { backgroundColor: "#F6F3ED", borderColor: "rgba(18,16,20,0.12)" },
   nextCard: P ? { borderWidth: 2, borderColor: P.ink, backgroundColor: P.mode === "light" ? "#FBF9F5" : P.card } : {},
-  planEyebrow: { fontSize: 11, fontWeight: "600", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 1.2 },
-  editLink: P ? { fontSize: 13, fontWeight: "800", color: P.ink, textDecorationLine: "underline" } : { fontSize: 13, fontWeight: "700", color: C.green },
-  nextHeadline: P ? { fontFamily: font.title, fontSize: 30, letterSpacing: -0.3, color: P.ink } : {},
+  planEyebrow: P
+    ? { fontFamily: font.mono, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase", color: P.muted }
+    : { fontSize: 11, fontWeight: "600", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 1.2 },
+  editLink: P
+    ? { fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase", color: P.ink, textDecorationLine: "underline" }
+    : { fontSize: 13, fontWeight: "700", color: C.green },
+  nextHeadline: P ? { fontFamily: font.black, fontSize: 26, lineHeight: 30, color: P.ink } : {},
+  nextSection: { marginTop: 30 },
+  headRight: { fontFamily: font.mono, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase", color: P?.muted ?? C.textMuted },
+  noteRule: { paddingTop: 12, borderTopWidth: 1, borderTopColor: P?.hairline ?? C.border },
   nextRows: { borderTopWidth: 1, borderTopColor: C.border },
   // Paper next workout (docs/design-system.md §5 "Forms and coach cards"): mono
   // numbers 10.5, names 17/800, details and notes 13 muted.
@@ -896,16 +904,24 @@ const stylesSheet = paperSheet((C, P) => StyleSheet.create({
   builderPanel: P
     ? { borderWidth: 2, borderColor: P.ink, borderRadius: 28, padding: 18, gap: 8, marginTop: 14, backgroundColor: P.mode === "light" ? "#FBF9F5" : P.card }
     : { backgroundColor: C.surfaceHigh, borderRadius: 12, padding: 12, gap: 8, marginBottom: 8 },
-  bigStats: { flexDirection: "row", gap: 16, flexWrap: "wrap" },
-  bigStat: { flex: 1, minWidth: 110, gap: 4 },
-  bigStatLabel: { fontSize: 10.5, fontWeight: "600", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 1.3 },
-  bigStatNum: P ? { fontFamily: font.title, fontSize: 44, lineHeight: 48, color: P.ink, fontVariant: ["tabular-nums"] } : {},
-  bar: { height: 6, borderRadius: 3, backgroundColor: C.surfaceHigh, overflow: "hidden" },
-  barFill: { height: 6, borderRadius: 3, backgroundColor: C.green },
-  planName: { fontSize: 18, fontWeight: "800", color: C.textPrimary },
-  planWindow: { fontSize: 13, color: C.textSecondary, fontVariant: ["tabular-nums"] },
+  bigStats: { flexDirection: "row", gap: 16, flexWrap: "wrap", marginTop: 6 },
+  bigStat: { flex: 1, minWidth: 90, gap: 3 },
+  bigStatLabel: P
+    ? { fontFamily: font.mono, fontSize: 9, letterSpacing: 1.1, textTransform: "uppercase", color: P.muted }
+    : { fontSize: 10.5, fontWeight: "600", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 1.3 },
+  bigStatNum: P ? { fontFamily: font.black, fontSize: 26, lineHeight: 30, color: P.ink, fontVariant: ["tabular-nums"] } : {},
+  bar: P
+    ? { height: 4, borderRadius: 2, backgroundColor: P.rail, overflow: "hidden", marginTop: 6 }
+    : { height: 6, borderRadius: 3, backgroundColor: C.surfaceHigh, overflow: "hidden" },
+  barFill: P ? { height: 4, borderRadius: 2, backgroundColor: P.ink } : { height: 6, borderRadius: 3, backgroundColor: C.green },
+  planName: P ? { fontFamily: font.black, fontSize: 24, lineHeight: 28, color: P.ink } : { fontSize: 18, fontWeight: "800", color: C.textPrimary },
+  planWindow: P
+    ? { fontFamily: font.body, fontSize: 15, lineHeight: 21, color: P.textMuted }
+    : { fontSize: 13, color: C.textSecondary, fontVariant: ["tabular-nums"] },
   chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  chip: { backgroundColor: C.surfaceHigh, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  chip: P
+    ? { borderWidth: 1.5, borderColor: P.outline, borderRadius: 11, paddingHorizontal: 9, paddingVertical: 3 }
+    : { backgroundColor: C.surfaceHigh, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   chipText: { fontSize: 11.5, fontWeight: "600", color: C.textSecondary },
   statsRow: { flexDirection: "row", gap: 8 },
   benchRow: { gap: 2 },

@@ -1,4 +1,5 @@
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { paperSheet, useC, useSheet, usePaperScope } from "@/theme/paper/legacy"
+import { font } from "@/theme/paper/tokens"
 import { AthleteWorkoutBuilder } from "@/components/AthleteWorkoutBuilder"
 import { pickLatestWorkout } from "@/components/LatestWorkoutCard"
 import { cardSheet } from "@/components/coach/styles"
@@ -52,6 +53,7 @@ export function TemplatesCard({ athlete, roster, wide, onHomeworkChanged }: {
 }) {
   const C = useC()
   const card = useSheet(cardSheet)
+  const P = usePaperScope()
   const styles = useSheet(stylesSheet)
   const workoutCtx = useWorkoutContext()
   const [templates, setTemplates] = useState<ProtocolRow[]>([])
@@ -165,39 +167,52 @@ export function TemplatesCard({ athlete, roster, wide, onHomeworkChanged }: {
     <View style={card.card}>
       <View style={card.headerRow}>
         <Text style={card.title}>Templates · {templates.length}</Text>
-        <Pressable style={card.primaryBtn} onPress={() => { setEditProtocol(null); setBuilding(true) }}>
-          <Ionicons name="add" size={15} color={C.bg} />
-          <Text style={card.primaryBtnText}>Add</Text>
-        </Pressable>
+        {P ? (
+          // Paper (canvas batch 3a): a small outlined pill.
+          <Pressable style={styles.addPill} onPress={() => { setEditProtocol(null); setBuilding(true) }} accessibilityRole="button" accessibilityLabel="Add a template">
+            <Ionicons name="add" size={15} color={P.ink} />
+            <Text style={styles.addPillText}>Add</Text>
+          </Pressable>
+        ) : (
+          <Pressable style={card.primaryBtn} onPress={() => { setEditProtocol(null); setBuilding(true) }}>
+            <Ionicons name="add" size={15} color={C.bg} />
+            <Text style={card.primaryBtnText}>Add</Text>
+          </Pressable>
+        )}
       </View>
 
       {loading ? (
         <ActivityIndicator color={C.green} />
       ) : templates.length === 0 ? (
         <Text style={card.empty}>No templates yet — add one to get started.</Text>
-      ) : shown.map((p) => (
-        <View key={p.$id} style={styles.row}>
+      ) : shown.map((p, i) => (
+        <View key={p.$id} style={[styles.row, P && i === 0 && { borderTopWidth: 0, paddingTop: 2 }]}>
           <View style={styles.rowTop}>
             <View style={{ flex: 1 }}>
               <View style={styles.nameRow}>
                 <Text style={[styles.name, { flexShrink: 1 }]} numberOfLines={1}>{p.name}</Text>
-                {p.$id === onHomeId && (
+                {p.$id === onHomeId && (P ? (
+                  <View style={styles.homeTag}>
+                    <View style={styles.homeDot} />
+                    <Text style={styles.homeTagText}>On home</Text>
+                  </View>
+                ) : (
                   <View style={styles.homeTag}>
                     <Ionicons name="home" size={10} color={C.green} />
                     <Text style={styles.homeTagText}>On home</Text>
                   </View>
-                )}
+                ))}
               </View>
-              <Text style={card.sub}>{blockCount(p)} block{blockCount(p) !== 1 ? "s" : ""}</Text>
+              <Text style={P ? styles.rowMono : card.sub}>{blockCount(p)} block{blockCount(p) !== 1 ? "s" : ""}</Text>
             </View>
             <Pressable style={styles.iconBtn} onPress={() => handleTest(p)} accessibilityLabel="Test">
-              <Ionicons name="play" size={15} color={C.green} />
+              <Ionicons name="play" size={15} color={P ? P.ink : C.green} />
             </Pressable>
             <Pressable style={styles.iconBtn} onPress={() => { setEditProtocol(p); setBuilding(true) }} accessibilityLabel="Edit">
-              <Ionicons name="create-outline" size={15} color={C.green} />
+              <Ionicons name={P ? "pencil" : "create-outline"} size={15} color={P ? P.ink : C.green} />
             </Pressable>
             <Pressable style={styles.menuBtn} onPress={() => openMenu(p)} hitSlop={6} accessibilityLabel="More">
-              <Ionicons name="ellipsis-vertical" size={16} color={C.textSecondary} />
+              <Ionicons name={P ? "ellipsis-horizontal" : "ellipsis-vertical"} size={P ? 20 : 16} color={P ? P.muted : C.textSecondary} />
             </Pressable>
           </View>
           {wide && (
@@ -271,20 +286,39 @@ export function TemplatesCard({ athlete, roster, wide, onHomeworkChanged }: {
   )
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
-  showAll: { alignSelf: "center", paddingVertical: 8 },
-  showAllText: { fontSize: 13, fontWeight: "700", color: C.green },
-  row: { gap: 8, paddingVertical: 10, borderTopWidth: 1, borderTopColor: C.border },
+// Paper (canvas batch 3a): rows on the paper, names 17/800, mono details,
+// round outlined Test / Edit buttons and a ⋯.
+const stylesSheet = paperSheet((C, P) => StyleSheet.create({
+  showAll: P ? { alignSelf: "flex-start", paddingVertical: 8 } : { alignSelf: "center", paddingVertical: 8 },
+  showAllText: P
+    ? { fontFamily: font.mono, fontSize: 11, letterSpacing: 1.4, textTransform: "uppercase", color: P.ink, textDecorationLine: "underline" }
+    : { fontSize: 13, fontWeight: "700", color: C.green },
+  row: P
+    ? { gap: 8, paddingVertical: 13, borderTopWidth: 1, borderTopColor: P.hairline }
+    : { gap: 8, paddingVertical: 10, borderTopWidth: 1, borderTopColor: C.border },
   rowTop: { flexDirection: "row", alignItems: "center", gap: 8 },
-  name: { fontSize: 14.5, fontWeight: "700", color: C.textPrimary },
+  name: P ? { fontFamily: font.bold, fontSize: 17, color: P.ink } : { fontSize: 14.5, fontWeight: "700", color: C.textPrimary },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  homeTag: {
-    flexDirection: "row", alignItems: "center", gap: 3,
-    borderWidth: 1, borderColor: C.green, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1,
-  },
-  homeTagText: { fontSize: 10, fontWeight: "800", color: C.green },
-  iconBtn: { borderWidth: 1, borderColor: C.green, borderRadius: 10, padding: 7 },
+  rowMono: { marginTop: 4, fontFamily: font.mono, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase", color: P?.muted ?? C.textMuted },
+  homeTag: P
+    ? { flexDirection: "row", alignItems: "center", gap: 5, marginLeft: 2 }
+    : {
+      flexDirection: "row", alignItems: "center", gap: 3,
+      borderWidth: 1, borderColor: C.green, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1,
+    },
+  homeDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: P?.mintDeep ?? C.green },
+  homeTagText: P
+    ? { fontFamily: font.mono, fontSize: 9.5, letterSpacing: 1.1, textTransform: "uppercase", color: P.mintText }
+    : { fontSize: 10, fontWeight: "800", color: C.green },
+  iconBtn: P
+    ? { width: 36, height: 36, borderRadius: 18, borderWidth: 1.5, borderColor: P.outline, alignItems: "center", justifyContent: "center" }
+    : { borderWidth: 1, borderColor: C.green, borderRadius: 10, padding: 7 },
   menuBtn: { paddingHorizontal: 4, paddingVertical: 6 },
+  addPill: {
+    flexDirection: "row", alignItems: "center", gap: 6, height: 32, paddingHorizontal: 12,
+    borderRadius: 16, borderWidth: 1.5, borderColor: P?.outline ?? C.border,
+  },
+  addPillText: { fontFamily: font.bodyBold, fontSize: 13, color: P?.ink ?? C.textPrimary },
   previewWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   previewChip: {
     flexDirection: "row", alignItems: "center", gap: 5,

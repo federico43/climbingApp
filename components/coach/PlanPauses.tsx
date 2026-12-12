@@ -1,4 +1,5 @@
-import { PaperAppTheme, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { PaperAppTheme, paperSheet, useC, useSheet, usePaperScope } from "@/theme/paper/legacy"
+import { PaperRow, PlusCircle } from "@/components/paper/PaperRows"
 import { cardSheet } from "@/components/coach/styles"
 import { getActiveTrainingPlan, TrainingPlanRow } from "@/services/BoulderGraphService"
 import { savePlanPauses } from "@/services/classSchedule"
@@ -29,6 +30,7 @@ export function PlanPauses({ plan, onPlanChanged, onHomeworkChanged }: {
 }) {
   const styles = useSheet(stylesSheet)
   const card = useSheet(cardSheet)
+  const P = usePaperScope()
   const today = localDateStr(new Date())
   const [adding, setAdding] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -84,9 +86,22 @@ export function PlanPauses({ plan, onPlanChanged, onHomeworkChanged }: {
           </View>
         )
       })}
-      <Pressable onPress={() => setAdding(true)} hitSlop={8} style={{ alignSelf: "flex-start" }} disabled={saving}>
-        <Text style={card.link}>{saving ? "Saving…" : "+ Add pause"}</Text>
-      </Pressable>
+      {P ? (
+        // Paper (canvas batch 3a): a row with a round + on the right edge.
+        <PaperRow
+          first
+          name={saving ? "Saving…" : "Pause the plan"}
+          line="Holidays, injury or illness: the end moves back."
+          right={<PlusCircle />}
+          chevron={false}
+          onPress={saving ? undefined : () => setAdding(true)}
+          accessibilityLabel="Pause the plan"
+        />
+      ) : (
+        <Pressable onPress={() => setAdding(true)} hitSlop={8} style={{ alignSelf: "flex-start" }} disabled={saving}>
+          <Text style={card.link}>{saving ? "Saving…" : "+ Add pause"}</Text>
+        </Pressable>
+      )}
       <PaperAppTheme>
         <AddPauseModal
           visible={adding}

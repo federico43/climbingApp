@@ -68,7 +68,7 @@ export function RoundButton({ icon, label, onPress, outlined = true, size = 40, 
 }
 
 export function ScreenTop({
-  name, hero, l2, l2Lines = 1, back = "back", onBack, action, right, max = 66, heroLines, onL2, style,
+  name, hero, l2, l2Lines = 1, back = "back", onBack, action, right, max = 66, heroLines, onL2, style, width: paneWidth, maxWidth,
 }: {
   /** The screen's name, in mono next to Back ("Settings · Videos"). */
   name?: string
@@ -89,14 +89,19 @@ export function ScreenTop({
   /** Level 2 as a link (a chevron after it). */
   onL2?: () => void
   style?: StyleProp<ViewStyle>
+  /** The pane it sits in, when narrower than the window (a Mac's detail pane). */
+  width?: number
+  /** Room for level 1 (default: a phone's 345). */
+  maxWidth?: number
 }) {
   const t = usePaper()
   const router = useRouter()
   const insets = useSafeAreaInsets()
-  const { width } = useWindowDimensions()
+  const { width: windowWidth } = useWindowDimensions()
+  const width = paneWidth && paneWidth > 0 ? paneWidth : windowWidth
   const goBack = onBack ?? (() => router.back())
 
-  const fit = fitHero(hero || " ", { maxWidth: Math.min(345, width - SIDE * 2), max, lines: heroLines })
+  const fit = fitHero(hero || " ", { maxWidth: Math.min(maxWidth ?? 345, width - SIDE * 2), max, lines: heroLines })
   const heroTop = TEXT_TOP - HERO_PAD
   const capTop = insets.top + heroTop + heroCapOffset(fit)
   const { box, touch } = sideMeltBox(fit, SIDE, capTop)

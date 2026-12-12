@@ -36,7 +36,8 @@ import { ActivityIndicator, Pressable, Text, useWindowDimensions, View, type Lay
 // projects (users.project) and the class store's packages.
 
 const BAR_MAX = 50
-const CARD_PAD = 20 // cardSheet: padding 20, border 1
+// cardSheet on the paper: a section with no padding or border (batch 3a).
+const CARD_PAD = 0
 const plain = (s: string) => s.replace(/\*/g, "")
 
 export function ClimbingStatsCard({ athlete, sessions, loading, wide }: {
@@ -50,7 +51,7 @@ export function ClimbingStatsCard({ athlete, sessions, loading, wide }: {
   const { width: screen } = useWindowDimensions()
   // A card's content width, once laid out (both cards are as wide on wide screens).
   const [inner, setInner] = useState(0)
-  const onLayout = (e: LayoutChangeEvent) => setInner(Math.round(e.nativeEvent.layout.width) - 2 * (CARD_PAD + 1))
+  const onLayout = (e: LayoutChangeEvent) => setInner(Math.round(e.nativeEvent.layout.width) - 2 * CARD_PAD)
   const pkg = useClassSchedule().left[athlete.$id] ?? null
 
   const auto = useMemo(() => homeFocus(sessions) ?? "exploration", [sessions])
@@ -75,7 +76,7 @@ export function ClimbingStatsCard({ athlete, sessions, loading, wide }: {
   }
 
   // Before the first layout: a phone's card width (screen, page gutters, card padding).
-  const room = inner > 0 ? inner : Math.max(200, screen - 32 - 2 * (CARD_PAD + 1))
+  const room = inner > 0 ? inner : Math.max(200, screen - 48 - 2 * CARD_PAD)
   const fitOf = (name: string) => fitHero(name, { maxWidth: room, max: 66 })
   const exploreFit = fitOf(last ? `${formatPoints(last.points)} ${last.points === 1 ? "point" : "points"}` : "No points yet")
   const projectFit = fitOf(cards[0]?.name ?? "No project yet")
@@ -87,12 +88,12 @@ export function ClimbingStatsCard({ athlete, sessions, loading, wide }: {
       <View style={{ gap: 14 }}>
         <View style={{ flexDirection: "row", alignItems: "stretch", gap: 14 }}>
           <View style={[card.card, { flex: 1, minWidth: 0, gap: 0 }]} onLayout={onLayout}>
-            <Text style={card.title}>Route exploration</Text>
+            <View style={card.headerRow}><Text style={card.title}>Route exploration</Text></View>
             <Hero fit={exploreFit} top={4} />
             {exploration}
           </View>
           <View style={[card.card, { flex: 1, minWidth: 0, gap: 0 }]}>
-            <Text style={card.title}>Project bouldering</Text>
+            <View style={card.headerRow}><Text style={card.title}>Project bouldering</Text></View>
             <Hero fit={projectFit} top={4} />
             {project}
           </View>

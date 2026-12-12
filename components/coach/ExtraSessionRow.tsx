@@ -1,4 +1,5 @@
 import { paperSheet, useSheet } from "@/theme/paper/legacy"
+import { font } from "@/theme/paper/tokens"
 import { cardSheet } from "@/components/coach/styles"
 import {
   createProtocol, getSessionsByUserId, listBlocks, listExercises, listPlanWorkouts,
@@ -105,12 +106,16 @@ export function ExtraSessionRow({ athlete, plan, sessions, homework, flashLevel,
   )
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
-  box: { backgroundColor: C.surfaceHigh, borderRadius: 12, padding: 12, gap: 6 },
+// Paper (canvas batch 3a): a row on the paper under a hairline (no box, no
+// dot), its line, and Send as an outlined full-width pill.
+const stylesSheet = paperSheet((C, P) => StyleSheet.create({
+  box: P
+    ? { gap: 4, paddingTop: 14, borderTopWidth: 1, borderTopColor: P.hairline }
+    : { backgroundColor: C.surfaceHigh, borderRadius: 12, padding: 12, gap: 6 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
-  dot: { width: 10, height: 10, borderRadius: 5 },
-  title: { fontSize: 13.5, fontWeight: "700", color: C.textPrimary },
-  text: { fontSize: 12.5, color: C.textSecondary, marginLeft: 18 },
-  sent: { fontSize: 12.5, fontWeight: "600", color: C.green, marginLeft: 18 },
-  btn: { alignSelf: "flex-end", marginTop: 2 },
+  dot: P ? { display: "none" } : { width: 10, height: 10, borderRadius: 5 },
+  title: P ? { fontFamily: font.bold, fontSize: 17, color: P.ink } : { fontSize: 13.5, fontWeight: "700", color: C.textPrimary },
+  text: P ? { fontFamily: font.body, fontSize: 13, lineHeight: 18, color: P.textMuted } : { fontSize: 12.5, color: C.textSecondary, marginLeft: 18 },
+  sent: P ? { fontFamily: font.bodyBold, fontSize: 13, color: P.mintText } : { fontSize: 12.5, fontWeight: "600", color: C.green, marginLeft: 18 },
+  btn: P ? { alignSelf: "stretch", minHeight: 48, marginTop: 10 } : { alignSelf: "flex-end", marginTop: 2 },
 }))

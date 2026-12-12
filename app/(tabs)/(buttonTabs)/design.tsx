@@ -1,5 +1,8 @@
 import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
-import { Melt, Mono, PosterHeadline } from "@/components/paper"
+import { ConsumeAuth } from "@/components/auth-context"
+import { InitialButton, MonoText, OutlineButton } from "@/components/home/day/parts"
+import { RoundButton, ScreenTop } from "@/components/paper/ScreenTop"
+import { font } from "@/theme/paper/tokens"
 import { ScalePressable } from "@/components/ScalePressable"
 import { ScreenEntry } from "@/components/ScreenEntry"
 import { ScreenGradient } from "@/components/ScreenGradient"
@@ -21,6 +24,7 @@ import { freshReads } from "@/utils/readCache"
 // <900: roster screen → detail screen.
 
 const LAST_ATHLETE_KEY = "coach.lastAthleteId"
+const todayLabel = () => new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })
 const WIDE = 900
 const SPLIT = 1200
 
@@ -36,6 +40,8 @@ export default function DesignScreen() {
   const P = usePaperScope()
   const styles = useSheet(stylesSheet)
   const router = useRouter()
+  const { User, userName } = ConsumeAuth()
+  const initial = (userName || User?.email || "?").trim().charAt(0).toUpperCase() || "?"
   const { width } = useWindowDimensions()
   const isWide = width >= WIDE
   const split = width >= SPLIT
@@ -126,8 +132,21 @@ export default function DesignScreen() {
     />
   )
   // The coach's tools: the top bar on a phone, the athlete header's top row
-  // on wide Paper layouts (design chat 2026-11-22).
-  const toolButtons = (
+  // on wide layouts. Paper (canvas batch 3a): round outlined buttons on a
+  // phone, labelled pills on wide, and the coach's initial (Settings).
+  const toolButtons = P ? (
+    <View style={styles.tools}>
+      {TOOLS.map((t) => isWide ? (
+        <OutlineButton key={t.key} label={t.label} icon={t.icon} compact onPress={() => router.push(t.route as any)} />
+      ) : (
+        <RoundButton key={t.key} icon={t.icon} label={t.label} onPress={() => router.push(t.route as any)} />
+      ))}
+      {isWide && (refreshing
+        ? <View style={styles.toolBtn}><ActivityIndicator size="small" color={P.ink} /></View>
+        : <RoundButton icon="refresh" label="Refresh" onPress={pullRefresh} />)}
+      <InitialButton initial={initial} style={{ width: 40, height: 40, borderRadius: 20 }} />
+    </View>
+  ) : (
     <View style={styles.tools}>
       {TOOLS.map((t) => (
         <ScalePressable
@@ -137,16 +156,16 @@ export default function DesignScreen() {
           accessibilityRole="button"
           accessibilityLabel={t.label}
         >
-          <Ionicons name={t.icon} size={18} color={P ? P.ink : C.green} />
+          <Ionicons name={t.icon} size={18} color={C.green} />
           {isWide && <Text style={styles.toolLabel}>{t.label}</Text>}
         </ScalePressable>
       ))}
       {isWide && (
         <Pressable style={styles.toolBtn} onPress={pullRefresh} accessibilityLabel="Refresh">
-          {refreshing ? <ActivityIndicator size="small" color={C.green} /> : <Ionicons name="refresh" size={18} color={P ? P.ink : C.green} />}
+          {refreshing ? <ActivityIndicator size="small" color={C.green} /> : <Ionicons name="refresh" size={18} color={C.green} />}
         </Pressable>
       )}
-      <SettingsButton paper={!!P} />
+      <SettingsButton />
     </View>
   )
   // Wide Paper: no screen header — the roster has its own, the athlete's
@@ -164,35 +183,34 @@ export default function DesignScreen() {
       onChanged={refresh}
       onRefresh={() => { freshReads(); setDetailReloads((n) => n + 1); refresh() }}
       toolbar={paperWide ? toolButtons : undefined}
+      underStatusBar={!!P && !isWide}
     />
   )
 
+  const activeCount = roster.summaries.filter((a) => a.active).length
   return (
     <ScreenGradient>
-      <SafeAreaView style={styles.safe} edges={["top"]}>
+      {/* Paper phone: the athlete's page runs under the status bar itself. */}
+      <SafeAreaView style={styles.safe} edges={P && phoneDetail ? [] : ["top"]}>
         <ScreenEntry>
-          {!phoneDetail && !paperWide && (
+          {!phoneDetail && !paperWide && (P ? (
+            // The Home-style top (canvas batch 3a): COACH · date, ATHLETES
+            // with the side melt, how many are active; the tools on the right.
+            <ScreenTop
+              back="none"
+              name={`Coach · ${todayLabel()}`}
+              hero="Athletes"
+              l2={roster.loading ? "" : `${activeCount} active`}
+              right={toolButtons}
+            />
+          ) : (
             <View style={styles.topWrap}>
-              {/* Melt behind the headline only: clipped to the header so the
-                  athlete list below sits on plain paper (design system §4). */}
-              {P && (
-                <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: "hidden" }]}>
-                  <Melt top={40} height={200} />
-                </View>
-              )}
               <View style={styles.topBar}>
-                {!P && <Text style={styles.title}>Coach</Text>}
-                {P && <View style={{ flex: 1 }} />}
+                <Text style={styles.title}>Coach</Text>
                 {toolButtons}
               </View>
-              {P && (
-                <View style={{ paddingHorizontal: 16, paddingTop: 10 }}>
-                  <Mono>{`Your athletes · ${roster.summaries.length}`}</Mono>
-                  <PosterHeadline size={64} style={{ marginTop: 6 }}>Coach</PosterHeadline>
-                </View>
-              )}
             </View>
-          )}
+          ))}
 
           {roster.loading ? (
             <ActivityIndicator style={{ marginTop: 60 }} color={C.green} />
@@ -207,7 +225,7 @@ export default function DesignScreen() {
                 {paperWide && (
                   <View style={styles.rosterHead}>
                     <Text style={styles.rosterTitle}>Athletes</Text>
-                    <Mono>{`${roster.summaries.filter((a) => a.active).length} active`}</Mono>
+                    <MonoText>{`${activeCount} active`}</MonoText>
                   </View>
                 )}
                 {rosterList}
@@ -253,9 +271,11 @@ const stylesSheet = paperSheet((C, P) => StyleSheet.create({
   },
   toolLabel: { fontSize: 13, fontWeight: "700", color: C.textPrimary },
   wide: { flex: 1, flexDirection: "row" },
-  rosterPane: { borderRightWidth: 1, borderRightColor: C.border, paddingTop: 10 },
-  rosterHead: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6 },
-  rosterTitle: { fontSize: 30, fontWeight: "800", color: C.textPrimary },
+  rosterPane: { borderRightWidth: 1, borderRightColor: P?.hairline ?? C.border, paddingTop: 10 },
+  rosterHead: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 14, paddingBottom: 6 },
+  rosterTitle: P
+    ? { fontFamily: font.black, fontSize: 30, textTransform: "uppercase", color: P.heroInk }
+    : { fontSize: 30, fontWeight: "800", color: C.textPrimary },
   emptyTools: { position: "absolute", top: 8, right: 16 },
   detailPane: { flex: 1, minWidth: 0 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, padding: 32 },

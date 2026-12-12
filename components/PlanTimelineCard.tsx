@@ -40,9 +40,13 @@ export function PlanTimelineCard({
   sessions,
   homework,
   squares,
+  bare,
 }: {
   plan: TrainingPlanRow
   sessions: SessionRow[]
+  // The coach's athlete page (canvas batch 3a): a section on the paper, its
+  // mono name over an ink rule, instead of a card.
+  bare?: boolean
   // Coach dashboard (design chat 2026-11-22): the square day grid — each
   // trained day shows what was trained, homework days outlined in pink.
   squares?: boolean
@@ -77,7 +81,7 @@ export function PlanTimelineCard({
         : `Week ${week} of ${PLAN_WEEKS}`
 
   if (squares) {
-    return <SquaresTimeline plan={plan} sessions={sessions} homework={homework} today={today} statusLine={statusLine} left={over ? null : left} />
+    return <SquaresTimeline plan={plan} sessions={sessions} homework={homework} today={today} statusLine={statusLine} left={over ? null : left} bare={bare} />
   }
 
   const legend: DayState[] = ["trained", "today", "upcoming"]
@@ -191,8 +195,8 @@ function sessionAdaptation(s: SessionRow): Adaptation | null {
     ?? (all.includes("conditioning") ? "conditioning" : all.find((a) => a !== "general") ?? null)
 }
 
-function SquaresTimeline({ plan, sessions, homework, today, statusLine, left }: {
-  plan: TrainingPlanRow; sessions: SessionRow[]; homework: ProtocolRow[]; today: string; statusLine: string; left: number | null
+function SquaresTimeline({ plan, sessions, homework, today, statusLine, left, bare }: {
+  plan: TrainingPlanRow; sessions: SessionRow[]; homework: ProtocolRow[]; today: string; statusLine: string; left: number | null; bare?: boolean
 }) {
   const t = usePaper()
   const { windowStart, windowEnd, pauses } = plan
@@ -228,11 +232,17 @@ function SquaresTimeline({ plan, sessions, homework, today, statusLine, left }: 
   const kinds = ([...MAIN_FIRST, "conditioning", "technique", "balance", "fear_management", "test"] as Adaptation[]).filter((a) => seen.has(a))
   const hwKinds = new Set(hwDays.values())
 
+  const Wrap = bare ? View : Card
   return (
-    <Card>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-        <Mono color={t.ink} size={11}>Timeline</Mono>
-        <Mono color={t.ink}>{left === null ? statusLine : `${statusLine} · ${left} day${left !== 1 ? "s" : ""} left`}</Mono>
+    <Wrap>
+      <View
+        style={[
+          { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+          bare && { alignItems: "flex-end", minHeight: 30, paddingBottom: 8, borderBottomWidth: 1.5, borderBottomColor: t.ink, marginBottom: 12 },
+        ]}
+      >
+        <Mono color={t.ink} size={bare ? 10.5 : 11}>Timeline</Mono>
+        <Mono color={bare ? t.muted : t.ink}>{left === null ? statusLine : `${statusLine} · ${left} day${left !== 1 ? "s" : ""} left`}</Mono>
       </View>
       <Text style={{ fontFamily: font.body, fontSize: 13, color: t.textMuted, marginTop: 4, marginBottom: 12 }}>
         Each trained day shows what was trained.
@@ -308,7 +318,7 @@ function SquaresTimeline({ plan, sessions, homework, today, statusLine, left }: 
         <LegendItem label="Today" swatch={{ borderWidth: 2.5, borderColor: t.ink }} />
         {benchDays.size > 0 && <LegendItem label="Benchmark" dot />}
       </View>
-    </Card>
+    </Wrap>
   )
 }
 

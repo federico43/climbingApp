@@ -1,6 +1,8 @@
-import { paperSheet, useC, usePaperScope, useSheet, onInk } from "@/theme/paper/legacy"
-import { IconButton, Melt, Mono, PosterHeadline, posterSize } from "@/components/paper"
-import { font } from "@/theme/paper/tokens"
+import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
+import { ScreenTop } from "@/components/paper/ScreenTop"
+import { PillTabs } from "@/components/paper/PillTabs"
+import { HoldDot } from "@/components/paper/PaperRows"
+import { MonoText, OutlineButton } from "@/components/home/day/parts"
 import { BoulderLevelOptions } from "@/utils/boulderColours"
 import { AthleteWorkoutBuilder } from "@/components/AthleteWorkoutBuilder"
 import { AthleteVideos } from "@/components/AthleteVideos"
@@ -33,9 +35,12 @@ import {
 import { addDays, localDateStr, PLAN_WEEKS, planWeek } from "@/utils/planRotation"
 import { pauseOn } from "@/utils/planPauses"
 import { Ionicons } from "@expo/vector-icons"
+import { useFocusEffect } from "@react-navigation/native"
 import { useRouter } from "expo-router"
+import { setStatusBarStyle } from "expo-status-bar"
 import { useCallback, useEffect, useState } from "react"
-import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native"
+import { ActivityIndicator, Animated, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 type Tab = "overview" | "stats" | "templates" | "videos" | "home"
 const TABS: { key: Tab; label: string }[] = [
@@ -47,6 +52,8 @@ const TABS: { key: Tab; label: string }[] = [
 ]
 
 const shortDate = (d: string) => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })
+// The tabs' room above them in the page (the canvas: 22 under the pills).
+const TABS_TOP = 22
 const todayLabel = () => new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })
 function daysBetween(from: string, to: string): number {
   let n = 0
@@ -65,6 +72,7 @@ export function AthleteDetail({
   onChanged,
   onRefresh,
   toolbar,
+  underStatusBar,
 }: {
   athlete: AppUser
   roster: AppUser[]
@@ -77,10 +85,12 @@ export function AthleteDetail({
   onRefresh?: () => void
   // Paper: the coach's tool buttons, in the header's top row.
   toolbar?: React.ReactNode
+  // Paper, phone: the page runs under the status bar (its melt starts at
+  // the top edge) and keeps the inset itself.
+  underStatusBar?: boolean
 }) {
   const C = useC()
   const P = usePaperScope()
-  const { width } = useWindowDimensions()
   const card = useSheet(cardSheet)
   const styles = useSheet(stylesSheet)
   const router = useRouter()
@@ -154,6 +164,31 @@ export function AthleteDetail({
 
   const stats = useAthleteStats({ athlete, plan, sessions, planWorkouts })
 
+  // Paper: the page scrolls under the status bar on a phone, the section
+  // tabs stick there once it scrolls past them, and the status bar's text
+  // turns ink once the melt has scrolled away.
+  const insets = useSafeAreaInsets()
+  const top = underStatusBar ? insets.top : 0
+  const [paneWidth, setPaneWidth] = useState(0)
+  const [tabsY, setTabsY] = useState(0)
+  const [scrollY] = useState(() => new Animated.Value(0))
+  const [stuck, setStuck] = useState(false)
+  const [pastTop, setPastTop] = useState(false)
+  const stickAt = tabsY > 0 ? tabsY + TABS_TOP - top - 6 : 1e7
+  const stuckOpacity = scrollY.interpolate({ inputRange: [stickAt - 1, stickAt], outputRange: [0, 1], extrapolate: "clamp" })
+  const onScroll = Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
+    useNativeDriver: true,
+    listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = e.nativeEvent.contentOffset.y
+      setStuck(y >= stickAt)
+      setPastTop(y > 24)
+    },
+  })
+  const inkBar = !!P && P.mode !== "dark" && pastTop
+  useFocusEffect(useCallback(() => {
+    if (P) setStatusBarStyle(inkBar ? "dark" : "light", true)
+  }, [P, inkBar]))
+
   const today = localDateStr(new Date())
   const subtitle = loadingPlan ? " " : !plan ? "No training plan"
     : today < plan.windowStart ? `${plan.name} · starts soon`
@@ -187,7 +222,7 @@ export function AthleteDetail({
     />
   )
   const timelineCard = plan && (
-    <PlanTimelineCard plan={plan} sessions={sessions} homework={homework} squares={!!P} />
+    <PlanTimelineCard plan={plan} sessions={sessions} homework={homework} squares={!!P} bare={!!P} />
   )
   const activityCard = loadingSessions
     ? <View style={card.card}><ActivityIndicator color={C.green} /></View>
@@ -230,81 +265,80 @@ export function AthleteDetail({
 
   const refreshControl = onRefresh ? <RefreshControl refreshing={false} onRefresh={onRefresh} tintColor={C.green} colors={[C.green]} /> : undefined
 
-  // Paper Mint page (design chat 2026-11-22): poster header, sticky section
-  // tabs, Overview in two columns on the widest layout.
+  // Paper (canvas "App screens in the Home style", batch 3a, Federico
+  // 2026-12-12): the Home-style top (Back, COACH · date, the athlete's name
+  // as level 1 with the side melt, the plan's week as level 2), one mono
+  // line, the Role / Active pills and New workout, then the sections as pill
+  // tabs that scroll sideways and stick under the status bar. The sections
+  // sit straight on the paper (cardSheet), Overview in two columns on the
+  // widest layout.
   if (P) {
     const name = (athlete.username || athlete.$id).trim()
-    const first = name.split(/\s+/)[0]
     const daysLeft = plan && today >= plan.windowStart && today <= plan.windowEnd ? daysBetween(today, plan.windowEnd) : null
     const flash = BoulderLevelOptions.find((g) => g.value === flashLevel)
-    const posterBase = wide ? 132 : 82
-    const chips = [
+    const weekLine = loadingPlan ? "" : !plan ? "No training plan"
+      : today < plan.windowStart ? `Starts ${shortDate(plan.windowStart)}`
+        : today > plan.windowEnd ? "Plan ended"
+          : `${pauseOn(plan.pauses, today) ? "Paused · " : ""}Week ${Math.min(Math.max(planWeek(plan.windowStart, today, plan.pauses), 1), PLAN_WEEKS)} of ${PLAN_WEEKS}`
+    const meta = [
       plan ? `${shortDate(plan.windowStart)} – ${shortDate(plan.windowEnd)}` : null,
       daysLeft !== null ? `${daysLeft} day${daysLeft === 1 ? "" : "s"} left` : null,
-      flash ? `Flash · ${flash.label}` : null,
-    ].filter(Boolean) as string[]
+    ].filter(Boolean).join(" · ")
+    const gutter = wide ? 32 : 24
     const pane = (t: Tab, node: React.ReactNode) => seen.has(t) && (
       <View key={t} style={tab === t ? styles.paneOn : styles.paneOff}>{node}</View>
     )
+    const tabs = <PillTabs tabs={TABS} value={tab} onChange={openTab} />
     return (
-      <View style={{ flex: 1 }}>
-        <ScrollView
+      <View style={{ flex: 1 }} onLayout={(e) => setPaneWidth(Math.round(e.nativeEvent.layout.width))}>
+        <Animated.ScrollView
           contentContainerStyle={styles.pScroll}
           showsVerticalScrollIndicator={false}
-          stickyHeaderIndices={[1]}
           refreshControl={refreshControl}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
         >
-          <View style={styles.pHeader}>
-            <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: "hidden" }]}>
-              <Melt top={wide ? 70 : 60} height={wide ? 260 : 210} />
-            </View>
-            <View style={styles.pTopRow}>
-              {onBack && <IconButton icon="chevron-back" onPress={onBack} label="Back to athletes" />}
-              <Mono style={{ flex: 1 }} numberOfLines={1}>{`Coach · ${todayLabel()}`}</Mono>
-              {toolbar}
-            </View>
-            <Mono color={P.ink} size={11.5} style={{ marginTop: wide ? 26 : 18 }} numberOfLines={1}>{subtitle.trim() || " "}</Mono>
-            <PosterHeadline size={Math.max(48, posterSize(first, posterBase, wide ? 390 : width))} wordPerLine={false} numberOfLines={1} style={{ marginTop: 8 }}>
-              {first}
-            </PosterHeadline>
-            {name !== first && <Text style={styles.pFullName} numberOfLines={1}>{name}</Text>}
-            {chips.length > 0 && (
-              <View style={styles.pChips}>
-                {chips.map((c) => <View key={c} style={styles.pChip}><Text style={styles.pChipText}>{c}</Text></View>)}
+          {top > 0 && <View style={{ height: top }} />}
+          <ScreenTop
+            back={onBack ? "back" : "none"}
+            onBack={onBack}
+            name={`Coach · ${todayLabel()}`}
+            hero={name}
+            l2={weekLine}
+            max={wide ? 120 : 80}
+            maxWidth={wide ? 560 : undefined}
+            width={paneWidth || undefined}
+            right={toolbar}
+          />
+          <View style={[styles.pMeta, { paddingHorizontal: gutter }]}>
+            {(!!meta || !!flash) && (
+              <View style={styles.pMetaLine}>
+                {!!meta && <MonoText color={P.ink} lines={1} style={{ flexShrink: 1 }}>{`${meta}${flash ? " · " : ""}`}</MonoText>}
+                {flash && (
+                  <>
+                    <MonoText color={P.ink}>Flash</MonoText>
+                    <HoldDot color={flash.color} size={9} />
+                    <MonoText color={P.ink}>{flash.label}</MonoText>
+                  </>
+                )}
               </View>
             )}
             <View style={styles.pActions}>
               <RolePill athlete={athlete} onChanged={onChanged} />
               <ActivePill athlete={athlete} onChanged={onChanged} />
               <View style={{ flex: 1 }} />
-              <Pressable style={card.primaryBtn} accessibilityLabel="New workout" onPress={() => setBuilding(true)}>
-                <Ionicons name="add" size={17} color={P.onMint} />
-                <Text style={card.primaryBtnText}>New workout</Text>
-              </Pressable>
+              <OutlineButton label="New workout" icon="add" compact onPress={() => setBuilding(true)} />
             </View>
           </View>
 
-          {/* Sticky section tabs. */}
-          <View style={styles.pTabsWrap}>
-            <View style={styles.pTabs}>
-              {TABS.map((t) => {
-                const on = tab === t.key
-                return (
-                  <Pressable
-                    key={t.key}
-                    onPress={() => openTab(t.key)}
-                    style={[styles.pTab, on && styles.pTabOn]}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: on }}
-                  >
-                    <Text style={[styles.pTabText, on && styles.pTabTextOn]}>{t.label}</Text>
-                  </Pressable>
-                )
-              })}
-            </View>
+          <View
+            style={[styles.pTabsWrap, { paddingLeft: gutter }]}
+            onLayout={(e) => setTabsY(Math.round(e.nativeEvent.layout.y))}
+          >
+            {tabs}
           </View>
 
-          <View style={styles.pBody}>
+          <View style={[styles.pBody, { paddingHorizontal: gutter }]}>
             {pane("overview", split ? (
               <View style={styles.columns}>
                 <View style={styles.mainCol}>
@@ -313,9 +347,9 @@ export function AthleteDetail({
                   {activityCard}
                 </View>
                 <View style={styles.sideCol}>
-                  {athleteCard}
                   {homeworkCard}
                   {tasksCard}
+                  {athleteCard}
                   {cardioCard}
                 </View>
               </View>
@@ -337,7 +371,15 @@ export function AthleteDetail({
             {pane("home", <AthleteHomePreview key={athlete.$id} athlete={athlete} plan={plan} sessions={sessions} planWorkouts={planWorkouts} />)}
           </View>
           <View style={{ height: 40 }} />
-        </ScrollView>
+        </Animated.ScrollView>
+
+        {/* The tabs again, stuck under the status bar once the page scrolls past them. */}
+        <Animated.View
+          pointerEvents={stuck ? "box-none" : "none"}
+          style={[styles.pStuck, { paddingTop: top + 6, paddingLeft: gutter, opacity: stuckOpacity }]}
+        >
+          <PillTabs tabs={TABS} value={tab} onChange={openTab} />
+        </Animated.View>
         {modals}
       </View>
     )
@@ -417,34 +459,21 @@ export function AthleteDetail({
 }
 
 const stylesSheet = paperSheet((C, P) => StyleSheet.create({
-  // Paper Mint page.
+  // Paper page.
   pScroll: { paddingBottom: 24 },
-  pHeader: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 18 },
-  pTopRow: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
-  pFullName: { fontSize: 18, fontWeight: "800", color: C.textPrimary, marginTop: 6, paddingLeft: 2 },
-  pChips: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 14 },
-  pChip: {
-    borderRadius: 999, paddingHorizontal: 11, paddingVertical: 5,
-    backgroundColor: P?.card, borderWidth: 1, borderColor: P?.cardBorder,
+  pMeta: { paddingTop: 12 },
+  pMetaLine: { flexDirection: "row", alignItems: "center", gap: 6 },
+  pActions: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 16 },
+  pTabsWrap: { paddingTop: TABS_TOP },
+  pStuck: {
+    position: "absolute", left: 0, right: 0, top: 0, paddingBottom: 10,
+    backgroundColor: P?.mode === "dark" ? "rgba(14,12,18,0.96)" : "rgba(242,241,240,0.96)",
+    borderBottomWidth: 1, borderBottomColor: P?.hairline ?? C.border,
   },
-  pChipText: { fontFamily: font.mono, fontSize: 11, letterSpacing: 0.5, color: P?.ink },
-  pActions: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10, marginTop: 16 },
-  // Opaque: sticky over the page, the cards' text showed through it (2026-12-06).
-  pTabsWrap: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10, backgroundColor: P?.paper ?? C.bg },
-  pTabs: {
-    flexDirection: "row", alignSelf: "flex-start", gap: 2, padding: 5, borderRadius: 999,
-    backgroundColor: P?.mode === "dark" ? "rgba(20,17,26,0.92)" : "rgba(251,249,245,0.94)",
-    borderWidth: 1, borderColor: P?.cardBorder,
-    shadowColor: "#121014", shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 3,
-  },
-  pTab: { paddingHorizontal: 15, paddingVertical: 8, borderRadius: 999 },
-  pTabOn: { backgroundColor: P?.ink },
-  pTabText: { fontFamily: font.bold, fontSize: 14, color: P?.ink },
-  pTabTextOn: { color: P ? onInk(P) : C.textPrimary },
-  pBody: { paddingHorizontal: 16, paddingTop: 4 },
+  pBody: { paddingTop: 32 },
   paneOn: {},
   paneOff: { display: "none" },
-  stack: { gap: 14 },
+  stack: { gap: P ? 44 : 14 },
   header: {
     flexDirection: "row", alignItems: "center", gap: 12,
     paddingHorizontal: 16, paddingVertical: 12,
@@ -456,7 +485,7 @@ const stylesSheet = paperSheet((C, P) => StyleSheet.create({
   name: { flexShrink: 1, fontSize: 22, fontWeight: "800", color: C.textPrimary, letterSpacing: -0.3 },
   subtitle: { fontSize: 13, color: C.textSecondary },
   scroll: { paddingHorizontal: 16, paddingTop: 4, gap: 14 },
-  columns: { flexDirection: "row", alignItems: "flex-start", gap: 14 },
-  mainCol: { flex: 1, gap: 14, minWidth: 0 },
-  sideCol: { width: 360, gap: 14 },
+  columns: { flexDirection: "row", alignItems: "flex-start", gap: P ? 40 : 14 },
+  mainCol: { flex: 1, gap: P ? 44 : 14, minWidth: 0 },
+  sideCol: { width: 360, gap: P ? 40 : 14 },
 }))
