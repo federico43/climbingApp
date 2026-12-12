@@ -8,12 +8,12 @@ import {
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
-// The day Home's pages (Today · Coming up · Stats), swiped sideways, with
-// the page dots at the bottom (canvas Home1–Home8). Each page scrolls on its
-// own and pulls to refresh. A page's melt is drawn behind its scroll and
-// moves with it, so it can run up under the status bar (where the scroll
-// can't draw) and the letters stay in it. A page's footer (the Start bar)
-// stays put above the dots.
+// The day Home's pages (Today · Coming up), swiped sideways, with the page
+// dots at the bottom (canvas Home1–Home6; Stats moved to the coach's athlete
+// page, 2026-12-12). Each page scrolls on its own and pulls to refresh. A
+// page's melt is drawn behind its scroll and moves with it, so it can run up
+// under the status bar (where the scroll can't draw) and the letters stay in
+// it. A page's footer (the Start bar) stays put above the dots.
 //
 // The status bar text is light while a page's melt is under it.
 
@@ -138,7 +138,7 @@ function Page({ page, width, refreshing, onRefresh, onPast }: {
 
 function Dots({ page, count, onGo }: { page: number; count: number; onGo: (i: number) => void }) {
   const t = usePaper()
-  const names = ["Today", "Coming up", "Stats"]
+  const names = ["Today", "Coming up"]
   return (
     <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: DOTS_BOTTOM, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 10 }}>
       {Array.from({ length: count }, (_, i) => (

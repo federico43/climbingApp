@@ -39,11 +39,12 @@ node --env-file=.env.local scripts/day-plan/assign.mjs --username=AleFuego --wor
 
 ## Home (`components/home/day/`)
 
-`DayHome.tsx` loads the plan, sessions, workouts and the class week, builds the day items and renders three pages in `DayPager.tsx` (dots at the bottom, the initial top right opens Settings, no tab bar for athletes):
+`DayHome.tsx` loads the plan, sessions, workouts and the class week, builds the day items and renders two pages in `DayPager.tsx` (dots at the bottom, the initial top right opens Settings, no tab bar for athletes):
 
 - **Today** (`TodayPage.tsx`, models in `utils/dayHome.ts` `todayModel`): the name with the curtain melt, when/where, the time column (`TimeColumn.tsx`), "Also today" rows, the new-feature row, the Start bar. REST / DONE / PAUSED / a class without a workout yet get the Next row instead.
 - **Coming up** (`ComingUpPage.tsx`, `comingUpModel`): the next thing with the side melt, "In 2 days", the week rail from today to Sunday; tap a day for its card (`DaySheet.tsx`, the lip melt, its column). Under the rail: next-session tasks, homework, the training plan, cardio, Conditioning basics.
-- **Stats** (`StatsPage.tsx`): route exploration points or the project, then the package.
+
+The third page, Stats (route exploration points or the project, then the package), left the athlete Home on 2026-12-12 (Federico: "ya no quiero que esté esa parte en la homepage"). It is now the first card of the coach's athlete page, Stats tab: `components/coach/ClimbingStatsCard.tsx`. Athletes still see their classes left in My week.
 
 Slots for "I can't today" / "Short on time" (thread "Build I can't today and Short on time"): `useTodayPage({ actions })` (above Start on Today) and `DaySheet({ actions })` (under the column on a day's card). Home passes nothing yet.
 
