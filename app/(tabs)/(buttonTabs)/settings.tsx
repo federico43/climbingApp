@@ -9,8 +9,16 @@ import { CheckinRow, getCheckinForToday } from "@/services/BoulderGraphService"
 import { usePaperPreference, type PaperPreference } from "@/theme/paper/PaperThemeProvider"
 import { useRouter } from "expo-router"
 import { useEffect, useState } from "react"
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
-import { SafeAreaView } from "react-native-safe-area-context"
+import { ScrollView, StyleSheet, Text, View } from "react-native"
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
+import { Ionicons } from "@expo/vector-icons"
+import { OutlineButton } from "@/components/home/day/parts"
+import { usePaper } from "@/components/paper"
+import { Options } from "@/components/paper/Options"
+import { PaperRow, PlusCircle, SectionLabel, SettingHelp, SettingName } from "@/components/paper/PaperRows"
+import { useProjects } from "@/services/projects"
+import { homeProjects } from "@/utils/projects"
+import { font } from "@/theme/paper/tokens"
 import { NewSequenceButton } from "@/components/NewSequenceButton"
 import { ConditioningBasicsOpener } from "@/components/ConditioningBasics"
 import { useActivePlan } from "@/contexts/ActivePlanContext"
@@ -30,14 +38,30 @@ const TRAINING_ROWS = [
   { label: "Projects", route: "/(tabs)/(buttonTabs)/past-projects" },
 ]
 
+// Settings (tap the F), canvas "App screens in the Home style" board Main
+// (2026-12-12): level 1 is the athlete's name, level 2 their role; the rows
+// sit straight on the paper under mono labels, split by hairlines; Theme is
+// a setting with its line of help and three equal options; Sign Out is an
+// outlined pill.
+const THEME_HELP: Record<PaperPreference, string> = {
+  system: "Phone: follows your phone's light or dark mode.",
+  light: "Light: always the light paper.",
+  dark: "Dark: always the dark paper.",
+}
+
 export default function SettingsScreen() {
   const styles = useSheet(stylesSheet)
-  const { User, signOut, role } = useAuth()
+  const t = usePaper()
+  const insets = useSafeAreaInsets()
+  const { User, signOut, role, userName } = useAuth()
   const router = useRouter()
   const { preference, setPreference } = usePaperPreference()
   // "How to train S&C" left the Home (Upcoming Workouts, 2026-12-12): it's here, for a plan with S&C.
   const { plan } = useActivePlan()
   const showSc = role !== "coach" && !!plan?.hasSc
+  // The project they're on (no new read: the Home loads the list).
+  const projects = useProjects(role === "coach" ? null : User?.$id ?? null)
+  const current = homeProjects(projects.list)[0] ?? null
 
   const [todayCheckin, setTodayCheckin] = useState<CheckinRow | null>(null)
   const [checkinVisible, setCheckinVisible] = useState(false)
@@ -47,167 +71,92 @@ export default function SettingsScreen() {
     getCheckinForToday(User.$id).then(setTodayCheckin)
   }, [User])
 
+  const name = (userName || User?.name || User?.email?.split("@")[0] || "Settings").trim()
+  const roleLabel = role === "coach" ? "Coach" : "Athlete"
+
   return (
     <ScreenGradient>
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <ScreenEntry>
-      <SubScreenHeader title="Settings" subtitle="Account & preferences" />
+      <SubScreenHeader title="Settings" name="Settings" hero={name} l2={roleLabel} />
 
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* Profile section */}
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Account</Text>
-          <View style={styles.card}>
-            <View style={styles.row}>
-              <Text style={styles.rowLabel}>Email</Text>
-              <Text style={styles.rowValue} numberOfLines={1}>{User?.email ?? "—"}</Text>
-            </View>
-            <View style={[styles.row, styles.rowLast]}>
-              <Text style={styles.rowLabel}>Role</Text>
-              <View style={styles.roleBadge}>
-                <Text style={styles.roleBadgeText}>{role ?? "athlete"}</Text>
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 40 }]} showsVerticalScrollIndicator={false}>
+        <SectionLabel>Training</SectionLabel>
+        {/* Home has no "+ Sequence" any more (2026-12-10): build one from here. */}
+        <NewSequenceButton>
+          {(open) => <PaperRow first name="New sequence" onPress={open} chevron={false} right={<PlusCircle />} />}
+        </NewSequenceButton>
+        {TRAINING_ROWS.map((r) => (
+          <PaperRow
+            key={r.route}
+            name={r.label}
+            value={r.label === "Projects" ? current?.name ?? null : null}
+            onPress={() => router.push(r.route as any)}
+          />
+        ))}
+        {showSc && (
+          <ConditioningBasicsOpener userId={User?.$id ?? null}>
+            {(open) => <PaperRow name={"How to train S&C"} onPress={open} />}
+          </ConditioningBasicsOpener>
+        )}
+
+        <SectionLabel style={styles.group}>Media</SectionLabel>
+        <PaperRow first name="Videos" onPress={() => router.push("/(tabs)/(buttonTabs)/library" as any)} />
+
+        <SectionLabel style={styles.group}>Today</SectionLabel>
+        <PaperRow
+          first
+          name="Daily check-in"
+          onPress={() => setCheckinVisible(true)}
+          chevron={false}
+          right={todayCheckin ? (
+            <View style={styles.done}>
+              <View style={[styles.doneDot, { backgroundColor: t.mint }]}>
+                <Ionicons name="checkmark" size={12} color={t.onMint} />
               </View>
+              <Text style={[styles.doneText, { color: t.ink }]}>Done</Text>
             </View>
-          </View>
-        </View>
+          ) : (
+            <Text style={[styles.doneText, { color: t.muted }]}>Not done yet</Text>
+          )}
+        />
 
-        {/* Today */}
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Today</Text>
-          <View style={styles.card}>
-            <Pressable
-              style={({ pressed }) => [styles.row, styles.rowLast, pressed && { opacity: 0.6 }]}
-              onPress={() => setCheckinVisible(true)}
-            >
-              <Text style={styles.rowLabel}>Daily check-in</Text>
-              <Text style={styles.rowValue}>{todayCheckin ? "Done ✓" : "Not done yet"}</Text>
-            </Pressable>
-          </View>
-        </View>
+        <SectionLabel style={styles.group}>Appearance</SectionLabel>
+        <SettingName style={{ marginTop: 14 }}>Theme</SettingName>
+        <SettingHelp>{THEME_HELP[preference]}</SettingHelp>
+        <Options
+          label="Theme"
+          options={APPEARANCE.map((o) => ({ key: o.value, label: o.label }))}
+          value={preference}
+          onChange={setPreference}
+          style={{ marginTop: 12 }}
+        />
 
-        {/* Appearance (redesigned screens) */}
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Appearance</Text>
-          <View style={styles.card}>
-            <View style={[styles.row, styles.rowLast]}>
-              <Text style={styles.rowLabel}>Theme</Text>
-              <View style={styles.segments}>
-                {APPEARANCE.map((o) => (
-                  <Pressable
-                    key={o.value}
-                    onPress={() => setPreference(o.value)}
-                    style={[styles.segment, preference === o.value && styles.segmentOn]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: preference === o.value }}
-                  >
-                    <Text style={[styles.segmentText, preference === o.value && styles.segmentTextOn]}>{o.label}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          </View>
-        </View>
-
-        {/* Training */}
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Training</Text>
-          <View style={styles.card}>
-            {/* Home has no "+ Sequence" any more (2026-12-10): build one from here. */}
-            <NewSequenceButton>
-              {(open) => (
-                <Pressable style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]} onPress={open} accessibilityRole="button">
-                  <Text style={styles.rowLabel}>New sequence</Text>
-                  <Text style={styles.rowValue}>+</Text>
-                </Pressable>
-              )}
-            </NewSequenceButton>
-            {TRAINING_ROWS.map((r, i) => (
-              <Pressable
-                key={r.route}
-                style={({ pressed }) => [
-                  styles.row,
-                  i === TRAINING_ROWS.length - 1 && !showSc && styles.rowLast,
-                  pressed && { opacity: 0.6 },
-                ]}
-                onPress={() => router.push(r.route as any)}
-              >
-                <Text style={styles.rowLabel}>{r.label}</Text>
-                <Text style={styles.rowValue}>›</Text>
-              </Pressable>
-            ))}
-            {showSc && (
-              <ConditioningBasicsOpener userId={User?.$id ?? null}>
-                {(open) => (
-                  <Pressable style={({ pressed }) => [styles.row, styles.rowLast, pressed && { opacity: 0.6 }]} onPress={open} accessibilityRole="button">
-                    <Text style={styles.rowLabel}>{"How to train S&C"}</Text>
-                    <Text style={styles.rowValue}>›</Text>
-                  </Pressable>
-                )}
-              </ConditioningBasicsOpener>
-            )}
-          </View>
-        </View>
-
-        {/* Media */}
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Media</Text>
-          <View style={styles.card}>
-            <Pressable
-              style={({ pressed }) => [styles.row, styles.rowLast, pressed && { opacity: 0.6 }]}
-              onPress={() => router.push("/(tabs)/(buttonTabs)/library" as any)}
-            >
-              <Text style={styles.rowLabel}>Videos</Text>
-              <Text style={styles.rowValue}>›</Text>
-            </Pressable>
-          </View>
-        </View>
+        <SectionLabel style={[styles.group, { marginTop: 40 }]}>Account</SectionLabel>
+        <PaperRow first name="Email" value={User?.email ?? "—"} />
+        <PaperRow name="Role" value={roleLabel} />
 
         {/* Coach: notification log, to spot push bugs */}
         {role === "coach" ? (
-          <View style={styles.section}>
-            <Text style={styles.sectionLabel}>Coach</Text>
-            <View style={styles.card}>
-              <Pressable
-                style={({ pressed }) => [styles.row, styles.rowLast, pressed && { opacity: 0.6 }]}
-                onPress={() => router.push("/(tabs)/(buttonTabs)/push-log" as any)}
-              >
-                <Text style={styles.rowLabel}>Notifications sent</Text>
-                <Text style={styles.rowValue}>›</Text>
-              </Pressable>
-            </View>
-          </View>
+          <>
+            <SectionLabel style={styles.group}>Coach</SectionLabel>
+            <PaperRow first name="Notifications sent" onPress={() => router.push("/(tabs)/(buttonTabs)/push-log" as any)} />
+          </>
         ) : null}
 
-        {/* About / debug */}
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>About</Text>
-          <View style={styles.card}>
-            <View style={styles.row}>
-              <Text style={styles.rowLabel}>Version</Text>
-              <VersionFooter />
-            </View>
-            <Pressable
-              style={({ pressed }) => [styles.row, styles.rowLast, pressed && { opacity: 0.6 }]}
-              onPress={() => router.push("/OnBoarding")}
-            >
-              <Text style={styles.rowLabel}>Welcome page</Text>
-              <Text style={styles.rowValue}>›</Text>
-            </Pressable>
-          </View>
-        </View>
+        <SectionLabel style={styles.group}>About</SectionLabel>
+        <PaperRow first name="Version" right={<VersionFooter />} />
+        <PaperRow name="Welcome page" onPress={() => router.push("/OnBoarding")} />
 
-        {/* Sign out */}
-        <View style={styles.section}>
-          <Pressable
-            style={({ pressed }) => [styles.signOutButton, pressed && { opacity: 0.7 }]}
-            onPress={async () => {
-              await signOut()
-              router.replace("/auth")
-            }}
-          >
-            <Text style={styles.signOutText}>Sign Out</Text>
-          </Pressable>
-        </View>
+        <OutlineButton
+          label="Sign Out"
+          icon="log-out-outline"
+          onPress={async () => {
+            await signOut()
+            router.replace("/auth")
+          }}
+          style={styles.signOut}
+        />
       </ScrollView>
       </ScreenEntry>
 
@@ -225,98 +174,12 @@ export default function SettingsScreen() {
   )
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
+const stylesSheet = paperSheet(() => StyleSheet.create({
   safe: { flex: 1, backgroundColor: "transparent" },
-  segments: { flexDirection: "row", gap: 6 },
-  segment: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: C.surfaceHigh },
-  segmentOn: { backgroundColor: C.green },
-  segmentText: { fontSize: 13, fontWeight: "700", color: C.textSecondary },
-  segmentTextOn: { color: C.bg },
-
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 20,
-    gap: 12,
-  },
-  backBtn: {
-    width: 36, height: 36, borderRadius: 18,
-    backgroundColor: C.surfaceHigh, alignItems: "center", justifyContent: "center",
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: "800",
-    color: C.textPrimary,
-    letterSpacing: -0.5,
-  },
-  subtitle: {
-    fontSize: 13,
-    color: C.textSecondary,
-    fontWeight: "500",
-  },
-
-  scroll: {
-    paddingHorizontal: 16,
-    paddingBottom: 40,
-    gap: 24,
-  },
-
-  section: { gap: 8 },
-  sectionLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: C.textMuted,
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
-    paddingHorizontal: 4,
-  },
-
-  card: {
-    backgroundColor: C.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: C.border,
-    overflow: "hidden",
-  },
-  row: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: C.border,
-  },
-  rowLast: { borderBottomWidth: 0 },
-  rowLabel: { fontSize: 15, color: C.textPrimary, fontWeight: "500" },
-  rowValue: { fontSize: 15, color: C.textSecondary, maxWidth: "60%" },
-
-  roleBadge: {
-    backgroundColor: C.surfaceHigh,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 8,
-  },
-  roleBadgeText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: C.green,
-    textTransform: "capitalize",
-  },
-
-  signOutButton: {
-    backgroundColor: C.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: C.red,
-    paddingVertical: 16,
-    alignItems: "center",
-  },
-  signOutText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: C.red,
-  },
+  scroll: { paddingHorizontal: 24, paddingTop: 30 },
+  group: { marginTop: 34 },
+  done: { flexDirection: "row", alignItems: "center", gap: 6 },
+  doneDot: { width: 18, height: 18, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+  doneText: { fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase" },
+  signOut: { marginTop: 34, height: 48, borderRadius: 24, justifyContent: "center" },
 }))
