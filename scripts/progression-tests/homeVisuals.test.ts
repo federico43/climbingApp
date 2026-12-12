@@ -113,4 +113,15 @@ import { ADAPTATION_COLOR } from "@/utils/adaptations"
   assert.ok(f.size > 0 && f.widths.every((w) => w > 0))
 }
 
+// A forced line count (a short screen name kept on one line).
+{
+  const free = fitHero("1 problem", { max: 66 })
+  const one = fitHero("1 problem", { max: 66, lines: 1 })
+  assert.equal(one.lines.length, 1)
+  assert.equal(one.lines[0], "1 PROBLEM")
+  assert.ok(one.size <= 66 && free.size <= 66)
+  // Two lines asked for, one word: it stays one line.
+  assert.equal(fitHero("Jump", { lines: 2 }).lines.length, 1)
+}
+
 console.log("homeVisuals: all tests passed")

@@ -49,7 +49,12 @@ function splits(words: string[], n: number): string[][] {
 
 export function fitHero(
   text: string,
-  { maxWidth = 345, min = HERO_MIN, max = HERO_MAX }: { maxWidth?: number; min?: number; max?: number } = {},
+  { maxWidth = 345, min = HERO_MIN, max = HERO_MAX, lines: force }: {
+    maxWidth?: number; min?: number; max?: number
+    // Exactly this many lines (when there are enough words): a short screen
+    // name that should stay on one line ("1 PROBLEM"), or a 4x4 kept small.
+    lines?: number
+  } = {},
 ): HeroFit {
   const words = text.trim().toUpperCase().split(/\s+/).filter(Boolean)
   // No room measured yet (a static web render has no window): fit a phone's width.
@@ -67,11 +72,15 @@ export function fitHero(
     return pick
   }
   let pick = best(1)!
-  const two = words.length >= 2 ? best(2) : null
-  if (two && two.size > pick.size + 0.01) pick = two
-  if (pick.size < min && words.length >= 3) {
-    const three = best(3)
-    if (three && three.size > pick.size + 0.01) pick = three
+  if (force && force > 1 && words.length >= force) {
+    pick = best(force)!
+  } else if (!force) {
+    const two = words.length >= 2 ? best(2) : null
+    if (two && two.size > pick.size + 0.01) pick = two
+    if (pick.size < min && words.length >= 3) {
+      const three = best(3)
+      if (three && three.size > pick.size + 0.01) pick = three
+    }
   }
   // Below the minimum only when nothing else fits (one very long word):
   // shrink rather than run off the screen.
