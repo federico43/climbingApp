@@ -4,9 +4,9 @@
 
 import assert from "node:assert/strict"
 import {
-  alsoRows, columnParts, comingUpModel, dateBlock, nextLine, sheetLine, todayModel, type InfoOf,
+  alsoRows, cardioTodayModel, columnParts, dateBlock, nextLine, sheetLine, todayModel, todayWithCardio, type InfoOf,
 } from "@/utils/dayHome"
-import { dayItems, todayView, weekView, type AthleteClass, type PlanWorkout } from "@/utils/dayPlan"
+import { dayItems, todayView, type AthleteClass, type PlanWorkout } from "@/utils/dayPlan"
 import { summarizeColumn } from "@/utils/workoutSummary"
 
 type W = PlanWorkout
@@ -109,36 +109,43 @@ function cls(id: string, date: string, start: number): AthleteClass {
   ])
 }
 
-// Coming up (Home5b): today, a class in 2 days, a home workout in 4, empty days between.
+// The day card's line (Home5b): "In 4 days · Home", a class with its time.
 {
   const ws = [
-    row("Workout 12", { plannedDate: THU, place: "gym" }),
     row("Starter class", { plannedDate: "2026-12-12", plannedClassStart: 8 }),
     row("Jump rope", { plannedDate: "2026-12-14", place: "home" }),
-    row("Done Monday", { plannedDate: "2026-12-07", place: "gym" }),
   ]
-  const its = items(ws, [cls("sat", "2026-12-12", 8)], ["Done Monday"])
-  const m = comingUpModel(weekView(its, THU), THU, info)
-  assert.equal(m.head, "This week · 1 of 3 done")
-  assert.equal(m.when, "In 2 days")
-  assert.equal(m.hero, "Starter class")
-  assert.equal(m.line2, "8:00 AM · Trepa")
-  assert.deepEqual(m.rows.map((r) => [r.role, r.name, r.line]), [
-    ["today", "Workout 12", "Today · Trepa"],
-    ["later", "", ""],
-    ["next", "Starter class", "In 2 days · 8:00 AM"],
-    ["later", "", ""],
-  ])
-  // Monday (the 14th) is next week: the rail stops at Sunday; the card line.
+  const its = items(ws, [cls("sat", "2026-12-12", 8)])
   assert.equal(sheetLine(its.find((i) => i.workout?.name === "Jump rope")!, THU), "In 4 days · Home")
-  // Nothing after today.
-  const empty = comingUpModel(weekView(items([ws[0]]), THU), THU, info)
-  assert.equal(empty.when, null)
-  assert.equal(empty.hero, "Rest")
-  // An own-time next thing: place and minutes.
-  const home = comingUpModel(weekView(items([ws[2]]), "2026-12-12"), "2026-12-12", info)
-  assert.equal(home.when, "In 2 days")
-  assert.equal(home.line2, "Home · 20 min")
+  assert.equal(sheetLine(its.find((i) => i.workout?.name === "Starter class")!, THU), "In 2 days · 8:00 AM · Trepa")
+}
+
+// A jump rope day on Today (Upcoming Workouts board 7).
+{
+  const m = cardioTodayModel(11, "Home", null)
+  assert.equal(m.kind, "cardio")
+  assert.equal(m.hero, "Jump rope")
+  assert.equal(m.line2, "Today · Home")
+  assert.deepEqual(m.start, { label: "Start jump rope", sub: "11 min · Home" })
+
+  // It's Today when nothing else is left; else a row under Also today.
+  const rest = todayModel(todayView([], "2026-12-16"), info)
+  const rope = { minutes: 11, place: "Home", status: null }
+  assert.equal(todayWithCardio(rest, rope, false).model.kind, "cardio")
+  assert.equal(todayWithCardio(rest, rope, false).also, null)
+  const planned = todayModel(todayView(items([row("w1", { plannedDate: "2026-12-16" })]), "2026-12-16"), info)
+  assert.equal(planned.kind, "workout")
+  const withRow = todayWithCardio(planned, rope, false)
+  assert.equal(withRow.model, planned)
+  assert.deepEqual(withRow.also, { key: "cardio", workout: null, name: "Jump rope", line: "11 min · Home" })
+  assert.equal(todayWithCardio(planned, { ...rope, minutes: 7, status: "short" }, false).also?.line, "Short · 7 min · Home")
+  assert.equal(todayWithCardio(planned, { ...rope, status: "cant" }, false).also, null)
+  // Said "I can't" on a rest day: still Today, with the answer and Undo.
+  assert.equal(todayWithCardio(rest, { ...rope, status: "cant" }, false).model.kind, "cardio")
+  // Done, nothing else planned.
+  const done = todayWithCardio(rest, null, true).model
+  assert.deepEqual([done.kind, done.hero, done.line2], ["done", "Done", "Jump rope · done"])
+  assert.equal(todayWithCardio(planned, null, true).model, planned)
 }
 
 // The column: one part per main block; the first says what's in it.

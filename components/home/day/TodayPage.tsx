@@ -2,7 +2,6 @@ import { NewFeatureRow } from "@/components/FeatureIntros"
 import { StartBar, usePaper } from "@/components/paper"
 import { font } from "@/theme/paper/tokens"
 import { dateBlock, nextLine, itemName, type AlsoRow, type TodayModel } from "@/utils/dayHome"
-import type { PlanWorkout } from "@/utils/dayPlan"
 import { fitHero } from "@/utils/heroFit"
 import { curtainMelt } from "@/utils/meltShape"
 import type { ColumnPart } from "@/utils/timeColumn"
@@ -15,11 +14,11 @@ import { HERO_PAD, heroCapOffset, HeroName } from "./HeroName"
 import { DayRow, Level2, MonoLink, MonoText, OutlineButton } from "./parts"
 import { TimeColumn } from "./TimeColumn"
 
-// Today (canvas Home1 class day, Home2 workout day, Home3 nothing planned):
-// the name of what's on today as level 1, centred, with the melt falling
-// on it from the top; when and where under it; the session as one column
-// split by time; Start at the bottom. Nothing planned: REST and what comes
-// next.
+// Today (canvas Home1 class day, Home2 workout day, Home3 nothing planned;
+// Upcoming Workouts board 7, a jump rope day): the name of what's on today
+// as level 1, centred, with the melt falling on it from the top; when and
+// where under it; the session as one column split by time; Start at the
+// bottom. Nothing planned: REST and what comes next.
 
 const SIDE = 24
 const COLUMN_MIN = 180
@@ -49,7 +48,7 @@ export function useTodayPage({
   actions?: ReactNode
   today: string
   onStart: () => void
-  onStartAlso: (w: PlanWorkout) => void
+  onStartAlso: (row: AlsoRow) => void
   onResume: () => void
   onComingUp: () => void
   // No workout from the coach yet: a way to the workout library.
@@ -78,7 +77,7 @@ export function useTodayPage({
     <StartBar label={model.start.label} sub={model.start.sub} onPress={onStart} />
   ) : undefined
 
-  const showColumn = (model.kind === "class" || model.kind === "workout") && parts.length > 0
+  const showColumn = (model.kind === "class" || model.kind === "workout" || model.kind === "cardio") && parts.length > 0
 
   const content = (viewport: number) => (
     <View style={{ minHeight: viewport }}>
@@ -100,7 +99,7 @@ export function useTodayPage({
                 <Text numberOfLines={1} style={{ fontFamily: font.bold, fontSize: 17, lineHeight: 21, color: t.ink }}>{a.name}</Text>
                 <MonoText style={{ marginTop: 2 }} lines={1}>{a.line}</MonoText>
               </View>
-              {!inProgress && <OutlineButton compact icon="play" label="Start" onPress={() => onStartAlso(a.workout)} />}
+              {!inProgress && <OutlineButton compact icon="play" label="Start" onPress={() => onStartAlso(a)} />}
             </View>
           ))}
         </View>
@@ -115,11 +114,11 @@ export function useTodayPage({
         <View style={{ marginTop: model.note ? 28 : 38, marginHorizontal: SIDE }}>
           <MonoText size={11}>Next</MonoText>
           <DayRow {...dateBlock(model.next.date)} name={itemName(model.next)} line={nextLine(model.next, today)} />
-          <MonoLink label="See what's coming up" onPress={onComingUp} style={{ marginTop: 12 }} />
+          <MonoLink label="See upcoming workouts" onPress={onComingUp} style={{ marginTop: 12 }} />
         </View>
       )}
       {!showColumn && !model.next && (
-        <MonoLink label="See your week" onPress={onComingUp} style={{ marginTop: 38, marginHorizontal: SIDE }} />
+        <MonoLink label="See upcoming workouts" onPress={onComingUp} style={{ marginTop: 38, marginHorizontal: SIDE }} />
       )}
       {!showColumn && onLibrary && (
         <MonoLink label="Browse the workout library" onPress={onLibrary} style={{ marginTop: 18, marginHorizontal: SIDE }} />
