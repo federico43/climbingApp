@@ -43,6 +43,7 @@ import {
 import { readRound, setsAtFinalLoad } from "@/utils/scHistory"
 import { basisLine, planNextForFocus, type FocusEntry, type NextPlan } from "@/utils/scNext"
 import { planFromHistory, type ExerciseSetting } from "@/utils/scPrefill"
+import { isRepsOnly } from "@/utils/scRepsOnly"
 import { chainIds, chainIndexOf, findLibraryRow, isWeightedStep, usableAt, type ResolvedChain } from "@/utils/levelChain"
 import { getExerciseLibrary } from "@/utils/exerciseLibraryCache"
 import { MOVEMENT_TYPE_LABEL, MOVEMENT_TYPES, type MovementType } from "@/utils/movementTypes"
@@ -258,6 +259,10 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
   const [suggestionNotes, setSuggestionNotes] = useState<Record<number, string>>({})
   // What each note is based on ("Last time · Sep 30 · 10, 9, 8 reps").
   const [suggestionDetails, setSuggestionDetails] = useState<Record<number, string>>({})
+  // Joints and balance (reps only, utils/scRepsOnly.ts): today's target from
+  // last time — one more than every set reached, up to 15 — in place of the
+  // reps the workout was built with.
+  const [repsTargets, setRepsTargets] = useState<Record<number, string>>({})
   // An exercise's last round came in under the floor: its next round is one
   // step easier (already applied to lastWeights / lastLevels), with this
   // banner + Undo. Cleared once that round is logged.
@@ -323,8 +328,10 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
   function effectiveExercise(idx: number): Exercise {
     const ex = block.exercises[idx]
     const swap = swaps[idx]
-    if (!swap || ex.type === "7/3s") return ex
-    return swappedExercise(ex, swap.row) as Exercise
+    if (ex.type === "7/3s") return ex
+    const done = swap ? swappedExercise(ex, swap.row) as RepExercise | BothSidesExercise : ex
+    const reps = repsTargets[idx]
+    return reps && isRepsOnly(done) && done.unit !== "seconds" ? { ...done, reps } : done
   }
 
   // One exercise's prefill / in-session state, read from (or written to) the
@@ -334,6 +341,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     return {
       chain: chains[idx], loadStep: loadSteps[idx], setting: settings[idx], weight: lastWeights[idx], level: lastLevels[idx],
       note: suggestionNotes[idx], detail: suggestionDetails[idx], hardest: lastHardest[idx], past: pastSessions[idx],
+      reps: repsTargets[idx],
     }
   }
   function applyPrefill(idx: number, p: Prefill | null) {
@@ -348,6 +356,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     put(setSuggestionDetails, p?.detail)
     put(setLastHardest, p?.hardest)
     put(setPastSessions, p?.past)
+    put(setRepsTargets, p?.reps)
   }
 
   function swapExercise(idx: number, row: LibraryExercise, reason: SwapReason, scope: SwapScope = "session") {
@@ -443,6 +452,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
         const details: Record<number, string> = {}
         const hardest: Record<number, boolean> = {}
         const past: Record<number, FocusEntry[]> = {}
+        const repsTo: Record<number, string> = {}
 
         sessionsRef.current = sessions
         block.exercises.forEach((ex, idx) => {
@@ -457,6 +467,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
           if (p.weight != null) weights[idx] = p.weight
           if (p.note) notes[idx] = p.note
           if (p.detail) details[idx] = p.detail
+          if (p.reps) repsTo[idx] = p.reps
           // Band-assisted: bands move before the level (planBandNext).
           if (ex.type !== "7/3s" && ex.focus) {
             const basis = p.basis
@@ -509,6 +520,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
         setSuggestionDetails(details)
         setLastHardest((prev) => ({ ...hardest, ...prev }))
         setPastSessions(past)
+        setRepsTargets(repsTo)
         setLastWeights((prev) => ({ ...weights, ...prev }))
         setLastLevels((prev) => ({ ...levels, ...prev }))
         setSuggestionNotes((prev) => ({ ...notes, ...prev }))
@@ -707,6 +719,8 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
   function dropFor(idx: number, log: ExerciseLog, round: number): RoundDrop | null {
     const ex = effectiveExercise(idx)
     if (!ex || ex.type === "7/3s" || ex.movementType === "mobility" || round >= block.rounds - 1) return null
+    // Joints and balance: reps only, never a weight or level change.
+    if (isRepsOnly(ex)) return null
     const setting = settingFor(idx)
     const chain = chains[idx]
     const bandAt = log.band != null ? ladderIndexOf(log.band) : -1
@@ -1055,8 +1069,10 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
       // progression rule.
       if (ex.maxTest || (edgeMax != null && needsWarmup(ex)) || hangMaxOf(ex) != null) return ""
       const summary = todaySets(ex, roundLogs)
-      const today: FocusEntry | null = summary ? { focus: ex.focus, date: new Date().toISOString(), prescribed: ex.reps, unit: ex.unit === "seconds" ? "seconds" : "reps", summary } : null
-      return today ? planNextForFocus({ ...ex, setting: p.setting }, p.chain, p.loadStep, weightUnit, [today, ...(p.past ?? [])], "today").note : ""
+      // Joints and balance: judged on the target the athlete was given today.
+      const reps = p.reps && isRepsOnly(ex) ? p.reps : ex.reps
+      const today: FocusEntry | null = summary ? { focus: ex.focus, date: new Date().toISOString(), prescribed: reps, unit: ex.unit === "seconds" ? "seconds" : "reps", summary } : null
+      return today ? planNextForFocus({ ...ex, reps, setting: p.setting }, p.chain, p.loadStep, weightUnit, [today, ...(p.past ?? [])], "today").note : ""
     }
     const nextTime = block.exercises.flatMap((ex, idx) => {
       const out: { name: string; note: string }[] = []
@@ -1513,6 +1529,7 @@ interface Prefill {
   past?: FocusEntry[] // recent sessions, any focus, newest first
   basis?: FocusEntry  // the session the plan is based on
   direction?: Direction // its decision, same focus only
+  reps?: string       // joints and balance: today's target (utils/scRepsOnly.ts)
 }
 
 // null for exercises that don't progress (mobility, 7/3s).
@@ -1526,6 +1543,7 @@ function prefillFor(ex: Exercise, sessions: SessionRow[] | null, library: Librar
   if (next.note) out.note = next.note
   if (next.basis) out.basis = next.basis
   if (next.decision) out.direction = next.decision.direction
+  if (next.reps != null) out.reps = String(next.reps)
   const basis = basisLine(next, ex.focus, next.level?.name ?? ex.name, unit)
   if (basis) out.detail = basis
   return out

@@ -8,7 +8,7 @@
 // source of truth for both StrengthConditioningBlock.tsx (where it reads
 // history to prefill) and any future coach-facing view of the same call.
 
-import { skipsExplosiveness } from "@/utils/movementTypes"
+import { isRepsOnlyPattern, skipsExplosiveness } from "@/utils/movementTypes"
 
 export type Focus = "max_force" | "hypertrophy" | "explosiveness"
 export type LoadMode = "weight" | "level"
@@ -16,9 +16,11 @@ export type LoadMode = "weight" | "level"
 export const FOCUSES: Focus[] = ["max_force", "hypertrophy", "explosiveness"]
 
 // The focuses an exercise of this movement pattern can be trained at. Core
-// and the joint patterns never train explosiveness — they only alternate max
-// force and hypertrophy (coach 2026-10-21, 2026-11-04).
+// never trains explosiveness — it only alternates max force and hypertrophy
+// (coach 2026-10-21). The joints and balance have none: reps only
+// (isRepsOnlyPattern, coach 2026-12-09).
 export function focusesFor(movementType?: string): Focus[] {
+  if (isRepsOnlyPattern(movementType)) return []
   return skipsExplosiveness(movementType) ? FOCUSES.filter((f) => f !== "explosiveness") : FOCUSES
 }
 

@@ -20,6 +20,19 @@ assert.equal(mainSwapFor([{ blockName: "Base 1", type: "free_session" }], 0), nu
 assert.equal(mainSwapFor([{ blockName: "Power boulders", type: "free_session" }], 0), null) // only one power block
 assert.equal(mainSwapFor([{ blockName: " max BOULDERING ", type: "sequence" }], 0)?.to.name, "Project Bouldering")
 assert.equal(mainSwapFor(blocks, 9), null)
+// Fixed order workouts (plan redesign 2026-12-10) already hold every block of
+// their session: no switch on any of them
+const maxB = { blockName: "Max bouldering", type: "sequence" }
+const sc = { blockName: "S&C 1", type: "strength_conditioning" }
+const strengthDay = [warmup, project("p1"), sc, maxB, project("p2")]
+assert.deepEqual(strengthDay.map((_, i) => mainSwapFor(strengthDay, i)), [null, null, null, null, null])
+const powerDay = [warmup, { blockName: "Power boulders", type: "free_session" }, sc, { blockName: "Coordination boulders", type: "free_session" }, project("p1")]
+assert.equal(mainSwapFor(powerDay, 4), null)
+const peDay = [project("p1"), sc, fourByFour("a"), { blockName: "Base 1", type: "sequence" }]
+assert.deepEqual(peDay.map((_, i) => mainSwapFor(peDay, i)), [null, null, null, null])
+// …while an Alternate route exploration day keeps it
+const exploDay = [{ blockName: "Route exploration", type: "route_exploration" }, sc, project("m1"), project("m2")]
+assert.equal(mainSwapFor(exploDay, 2)?.to.name, "Max bouldering")
 
 // swapping replaces this copy and the untouched copies right after it
 const max = { blockName: "Max bouldering", type: "sequence", libraryBlockId: "x" }

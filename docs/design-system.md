@@ -111,6 +111,33 @@ The look: a poster on paper. One big name per screen, in purplish black, with a 
 
 **Links:** L4 ink, underlined ("SEE COLOURS AND WALLS", "ADD A TASK").
 
+### Forms and coach cards (Federico, 2026-12-10: "no se entiende desde el celular")
+
+Three rules for every form, sheet and coach card on a phone. First used on the plan form (`components/TrainingPlanModal.tsx`) and the Next workout card (`components/coach/PlanCard.tsx`).
+
+**1. Hierarchy: one thing per level.**
+- One title per screen: the nav bar's (on a card, its headline).
+- Sections with `SectionHeader` (mono label + ink rule): THE PLAN, SESSIONS, WARM-UP, S&C.
+- Each setting reads top to bottom: its **name**, then **one line of help** that says what the current choice does (it changes with the choice: "Right after the session's first block."), then its **control**.
+- What's missing to save is one line under the nav bar ("To save: pick at least 1 Push exercise."); Save stays off until then. Delete goes last, at the bottom of the page.
+
+**2. Alignment: one left edge.**
+- Everything starts on the 16pt gutter; on iPad and web the content column is at most 640 wide, centred.
+- The options of one choice have **equal widths**: one row (2–3 options) or a grid of 2 columns (4 or more), with the `Options` component (`components/paper/Options.tsx`: picked = ink fill, the rest outlined, 44pt tall, an optional mono line and colour dot). Never chips that wrap wherever their text ends.
+- Switches and Swap buttons sit on the right edge of their row.
+- Things in an order are numbered rows (mono 01, 02…): the names start on one edge after the numbers; a remove or Swap button sits on the right edge.
+- On a phone a card's actions stack: the main one at full width, the others in equal halves under it.
+
+**3. Typography: three sizes for the text around the controls.**
+- **Mono capitals 10.5** (L4): section headers, labels, numbers, a preset's cycle.
+- **13**: help, details and notes (Archivo SemiBold, `textMuted`); option labels and Swap (ExtraBold).
+- **17 ExtraBold ink** (L3's size for "the rest"): a setting's name, a step's name.
+- Components keep their own sizes (text inputs 15, buttons 14/800, the nav bar title 16, a card's condensed headline 30); nothing else in between.
+
+**Spacing:** 22 between settings, 4 from a name to its help, 12 from the help to its control.
+
+**A form on a phone is a full-screen page**, not a floating card: `presentationStyle="fullScreen"`, its own `SafeAreaProvider` (a Modal is its own native window), the insets on the page, the nav bar (Cancel · title + mono status · Save) at the top.
+
 ### Older screens (until redesigned)
 
 **Primary CTA** (Start workout): height 60, radius 30, mint fill, 2px ink border, onMint text 18/800, leading 30px ink circle with a mint play triangle.

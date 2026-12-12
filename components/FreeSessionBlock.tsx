@@ -35,12 +35,16 @@ interface Block {
   wallImageUri?: string
   wallWidth?: number
   wallHeight?: number
+  // A plan block the athlete may leave out today (Mental's Fall practice,
+  // utils/planDrills.ts): "Not today" on its first screen skips it.
+  skippable?: boolean
 }
 
 interface Props {
   block: Block
   goToNextBlock?: () => void
   goToPreviousBlock?: () => void
+  skipBlock?: () => void
   logAttempt?: (attempt: Omit<Attempt, "blockIndex" | "type" | "timestamp">) => void
 }
 
@@ -60,7 +64,7 @@ function formatElapsed(seconds: number): string {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, logAttempt }: Props) {
+export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, skipBlock, logAttempt }: Props) {
   const C = useC()
   const shared_styles = useSheet(shared_stylesSheet)
   const styles = useSheet(sheet)
@@ -138,6 +142,7 @@ export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, logA
         note={block.description}
         startSub={["Free session", minutesLabel(block.timeLimit)].filter(Boolean).join(" · ")}
         onStart={start}
+        secondary={block.skippable && skipBlock ? { label: "Not today", onPress: skipBlock } : undefined}
       />
     )
   }

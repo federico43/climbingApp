@@ -24,7 +24,8 @@ import {
   ADAPTATION_LABEL,
   resolveAdaptation,
 } from "@/utils/adaptations"
-import { MOVEMENT_TYPE_COLOR, MOVEMENT_TYPE_LABEL, MovementType } from "@/utils/movementTypes"
+import { isRepsOnlyPattern, MOVEMENT_TYPE_COLOR, MOVEMENT_TYPE_LABEL, MovementType } from "@/utils/movementTypes"
+import { REPS_ONLY_MAX } from "@/utils/scRepsOnly"
 import { Focus, FOCUS_LABEL, FOCUS_REP_RANGE, focusesFor, LevelStep } from "@/utils/scProgression"
 import { HANG_EDGES, hangEdgeOf, isMaxHang } from "@/utils/maxHangs"
 import { authoredGrades, fitGrades, suggestNextFourByFour, type FourByFourSuggestion } from "@/utils/progression/fourByFour"
@@ -79,6 +80,7 @@ import ReAnimated, { LinearTransition, runOnJS, useAnimatedStyle, useSharedValue
 import { SafeAreaView } from "react-native-safe-area-context"
 import { LinearGradient } from "expo-linear-gradient"
 import { isSprayBlock, SPRAY_DEFAULT_REST_S } from "@/utils/sprayBlocks"
+import type { PlanBlockKey } from "@/utils/planDrills"
 
 const WALL_IMAGE = require("@/assets/images/spraywall.jpg")
 
@@ -217,6 +219,12 @@ interface FreeSessionBlock extends BaseBlock {
   // Example text shown as the notes field's placeholder, e.g. "e.g. Tried
   // the blue overhang, fell on the last move".
   noteExample?: string
+  // A plan's Technique drill or Fall practice (utils/planDrills.ts), so the
+  // rotation can tell them apart whatever their text says.
+  planBlock?: PlanBlockKey
+  // The athlete can skip it from its first screen ("Not today", Fall
+  // practice). A skip logs nothing.
+  skippable?: boolean
   // Optional attached sequence — shown to the athlete during the session for
   // reference, with no attempt tracking (that's what the "sequence" block
   // type is for).
@@ -2538,7 +2546,7 @@ function StrengthConditioningFields({ block, onUpdate }: { block: StrengthCondit
     const harder = row?.settingHarder || ex.settingHarder || undefined
     const easier = row?.settingEasier || ex.settingEasier || undefined
     const setting = harder || easier ? { harder, easier } : undefined
-    const plan = planNextForFocus({ focus: ex.focus, reps: ex.reps, unit: ex.unit, setting }, resolved, loadStep, "kg", history, "last time")
+    const plan = planNextForFocus({ focus: ex.focus, reps: ex.reps, unit: ex.unit, movementType: ex.movementType, setting }, resolved, loadStep, "kg", history, "last time")
     const out: AthleteProgress = { ...(plan.note ? { next: plan.note } : {}), flags: plan.flags }
 
     if (resolved) {
@@ -2682,6 +2690,9 @@ function ExerciseEditorRow({ exercise, athleteProgress, onUpdate, onDelete }: {
   useEffect(() => {
     const isRepCounted = (exercise.type === "reps" || exercise.type === "both_sides") && exercise.unit !== "seconds"
     if (!isRepCounted || !exercise.focus) return
+    // The joints and balance have no focus any more (utils/scRepsOnly.ts):
+    // one added before that loses it and keeps its reps.
+    if (isRepsOnlyPattern(exercise.movementType)) { update({ focus: undefined }); return }
     const range = FOCUS_REP_RANGE[exercise.focus]
     const expected = `${range.low}-${range.high}`
     if (exercise.reps !== expected) update({ reps: expected })
@@ -2690,6 +2701,9 @@ function ExerciseEditorRow({ exercise, athleteProgress, onUpdate, onDelete }: {
 
   const movementType = exercise.movementType as MovementType | undefined
   const isMobility = movementType === "mobility"
+  // Joints and balance: no focus, a target in reps that the athlete's
+  // history moves (utils/scRepsOnly.ts).
+  const repsOnly = isRepsOnlyPattern(movementType)
 
   return (
     <View style={styles.exerciseRow}>
@@ -2736,6 +2750,9 @@ function ExerciseEditorRow({ exercise, athleteProgress, onUpdate, onDelete }: {
           {!!athleteProgress.flags?.stalled && (
             <Text style={[styles.athleteProgressText, { color: C.yellow }]}>Same load three sessions running — consider a different exercise or rep target.</Text>
           )}
+          {!!athleteProgress.flags?.topReps && (
+            <Text style={[styles.athleteProgressText, { color: C.green }]}>{`${REPS_ONLY_MAX} reps on every set — the target stays at ${REPS_ONLY_MAX}. Nothing changes by itself: make it harder or change the exercise if you want more.`}</Text>
+          )}
         </View>
       )}
 
@@ -2749,9 +2766,10 @@ function ExerciseEditorRow({ exercise, athleteProgress, onUpdate, onDelete }: {
       <FieldLabel label="Exercise name" />
       <FieldInput value={exercise.name} onChange={(v) => update({ name: v })} placeholder="Exercise name" />
 
-      {/* Mobility has no focus or progression — just a target. */}
-      {!isMobility && <FieldLabel label="Focus" />}
-      {!isMobility && <View style={styles.adaptationRow}>
+      {/* Mobility has no focus or progression — just a target. Joints and
+          balance have no focus either: reps only. */}
+      {!isMobility && !repsOnly && <FieldLabel label="Focus" />}
+      {!isMobility && !repsOnly && <View style={styles.adaptationRow}>
         {/* Core has no explosiveness (focusesFor). */}
         {focusesFor(exercise.movementType).map((f) => {
           const selected = exercise.focus === f
@@ -2827,10 +2845,13 @@ function ExerciseEditorRow({ exercise, athleteProgress, onUpdate, onDelete }: {
         </>
       )}
       {(exercise.type === "reps" || exercise.type === "both_sides") && (
-        isMobility && exercise.unit !== "seconds" ? (
+        (isMobility || repsOnly) && exercise.unit !== "seconds" ? (
           <>
             <FieldLabel label="Target reps" />
             <FieldInput value={exercise.reps ?? ""} onChange={(v) => update({ reps: v })} placeholder="10" />
+            {repsOnly && (
+              <Text style={styles.repRangeHint}>{`The first time. Then one more rep than every set reached last time, up to ${REPS_ONLY_MAX}; the weight and level stay.`}</Text>
+            )}
           </>
         ) : exercise.unit === "seconds" ? (
           <>

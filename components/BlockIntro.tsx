@@ -1,5 +1,5 @@
 import { BlockNotes } from "@/components/BlockNotes"
-import { Melt, Mono, PosterHeadline, posterSize, StartBar } from "@/components/paper"
+import { Melt, Mono, PosterHeadline, posterSize, StartBar, TextButton } from "@/components/paper"
 import { usePaper } from "@/theme/paper/PaperThemeProvider"
 import { introMeta, shortNoteParts } from "@/utils/blockIntro"
 import { useHeaderBack } from "@/utils/blockTimer"
@@ -21,7 +21,7 @@ type IconName = React.ComponentProps<typeof Ionicons>["name"]
 // block-specific content (`children`).
 export function BlockIntro({
   title, onBack, facts = [], note, notesTitle, children,
-  startLabel = "Start", startSub, startIcon = "play", onStart, startDisabled,
+  startLabel = "Start", startSub, startIcon = "play", onStart, startDisabled, secondary,
 }: {
   title: string
   onBack?: () => void
@@ -37,6 +37,8 @@ export function BlockIntro({
   startIcon?: IconName
   onStart: () => void
   startDisabled?: boolean
+  /** A second, quieter action under the Start bar (Fall practice's "Not today"). */
+  secondary?: { label: string; onPress: () => void }
 }) {
   const t = usePaper()
   const { width } = useWindowDimensions()
@@ -69,6 +71,11 @@ export function BlockIntro({
       <View style={styles.footer}>
         {!!meta && <Mono color={t.ink} numberOfLines={2} style={styles.meta}>{meta}</Mono>}
         <StartBar label={startLabel} sub={startSub} icon={startIcon} onPress={onStart} disabled={startDisabled} />
+        {secondary && (
+          <View style={styles.secondary}>
+            <TextButton label={secondary.label} onPress={secondary.onPress} />
+          </View>
+        )}
       </View>
     </View>
   )
@@ -80,4 +87,5 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 24, paddingBottom: 12, gap: 16 },
   footer: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 12 },
   meta: { lineHeight: 16 },
+  secondary: { alignItems: "center", justifyContent: "center", minHeight: 44 },
 })

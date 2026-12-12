@@ -4,7 +4,8 @@ import { createExercise, ExerciseRow, listExercises, updateExercise, uploadPhoto
 import { ExerciseUnit } from "@/utils/exerciseUnit"
 import { invalidateExerciseLibrary } from "@/utils/exerciseLibraryCache"
 import { chainTailFor, ladderHasFork, mergeIntoLadder, resolveFullChain } from "@/utils/levelChain"
-import { MOVEMENT_TYPE_LABEL, MOVEMENT_TYPES, MovementType } from "@/utils/movementTypes"
+import { isRepsOnlyPattern, MOVEMENT_TYPE_LABEL, MOVEMENT_TYPES, MovementType } from "@/utils/movementTypes"
+import { REPS_ONLY_MAX, REPS_ONLY_START } from "@/utils/scRepsOnly"
 import { Focus, FOCUS_LABEL, focusesFor, LevelStep, LoadMode } from "@/utils/scProgression"
 import { useEffect, useState } from "react"
 import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
@@ -116,8 +117,10 @@ export function ExerciseForm({
   const [focuses, setFocuses] = useState<Focus[]>(exercise?.focuses ?? [])
   // Mobility has no focus or progression — just a target (default below).
   const isMobility = movementType === "mobility"
-  // Core has no explosiveness (focusesFor).
+  // Core has no explosiveness; the joints and balance have no focus at all,
+  // reps only (focusesFor, utils/scRepsOnly.ts).
   const allowedFocuses = focusesFor(movementType)
+  const repsOnly = isRepsOnlyPattern(movementType)
   const [defaultRepsText, setDefaultRepsText] = useState(exercise?.unit !== "seconds" ? exercise?.defaultReps ?? "" : "")
   // Mobility done by reps that can also be held (passive) — with its own
   // default hold. Stored as unit "reps" + defaultHold.
@@ -190,7 +193,7 @@ export function ExerciseForm({
       if (measurable) {
         payload.unit = unit
         if (unit === "seconds" && defaultSeconds.trim()) payload.defaultReps = defaultSeconds.trim()
-        if (unit === "reps" && isMobility && defaultRepsText.trim()) payload.defaultReps = defaultRepsText.trim()
+        if (unit === "reps" && (isMobility || repsOnly) && defaultRepsText.trim()) payload.defaultReps = defaultRepsText.trim()
         if (isBoth && defaultHoldText.trim()) payload.defaultHold = defaultHoldText.trim()
         else if (exercise?.defaultHold) payload.defaultHold = ""
       } else {
@@ -312,6 +315,12 @@ export function ExerciseForm({
 
         {!isMobility && (
         <>
+        {repsOnly ? (
+          <Text style={styles.levelsHint}>
+            {`No focus for ${MOVEMENT_TYPE_LABEL[movementType!].toLowerCase()}: reps only. In a plan the target is one more rep than every set reached last time, up to ${REPS_ONLY_MAX}; the weight and level stay as they are.`}
+          </Text>
+        ) : (
+        <>
         <Text style={styles.label}>Used for</Text>
         <Text style={styles.levelsHint}>
           Which S&C focuses this exercise can be programmed for in a training plan. None picked = {allowedFocuses.length === 2 ? "both" : "all three"}.
@@ -330,6 +339,8 @@ export function ExerciseForm({
             )
           })}
         </View>
+        </>
+        )}
 
         <Text style={styles.label}>How does it get harder?</Text>
         <View style={styles.chipRow}>
@@ -586,12 +597,12 @@ export function ExerciseForm({
               </Text>
             )}
 
-            {unit === "reps" && isMobility && (
+            {unit === "reps" && (isMobility || repsOnly) && (
               <>
-                <Text style={styles.label}>Default reps (optional)</Text>
+                <Text style={styles.label}>{repsOnly ? "First-time reps (optional)" : "Default reps (optional)"}</Text>
                 <TextInput
                   style={styles.input}
-                  placeholder="e.g. 10"
+                  placeholder={repsOnly ? `e.g. ${REPS_ONLY_START}` : "e.g. 10"}
                   placeholderTextColor="#aaa"
                   value={defaultRepsText}
                   onChangeText={setDefaultRepsText}

@@ -583,6 +583,7 @@ export function WorkOutState({
               currentBlockIndex={currentBlockIndex}
               goToNextBlock={goToNextBlock}
               goToPreviousBlock={goToPreviousBlock}
+              skipBlock={skipBlock}
               blockStartTime={blockStartTime}
             />
           </LastBlockContext.Provider>

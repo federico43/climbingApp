@@ -26,6 +26,7 @@ export interface PrefillExercise extends ChainSource {
   focus?: Focus
   reps?: string
   unit?: string
+  movementType?: string   // joints and balance: reps only (utils/scRepsOnly.ts)
   loadStep?: number
   settingHarder?: string
   settingEasier?: string
@@ -57,7 +58,7 @@ export function planFromHistory(ex: PrefillExercise, sessions: SessionRow[] | nu
   if (history.length === 0) return out
   out.past = history
   const timed = ex.unit === "seconds" ? "seconds" : "reps"
-  out.next = planNextForFocus({ focus: ex.focus, reps: ex.reps, unit: timed, setting }, chain ?? undefined, out.loadStep, unit, history, "last time")
+  out.next = planNextForFocus({ focus: ex.focus, reps: ex.reps, unit: timed, movementType: ex.movementType, setting }, chain ?? undefined, out.loadStep, unit, history, "last time")
   return out
 }
 

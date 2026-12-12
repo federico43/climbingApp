@@ -1,19 +1,21 @@
 import type { Exercise, StrengthConditioningBlock } from "@/components/workoutBlocks"
 import type { ExerciseRow, SessionRow } from "@/services/BoulderGraphService"
-import { MOVEMENT_TYPE_LABEL, skipsExplosiveness, type MovementType } from "@/utils/movementTypes"
+import { isRepsOnlyPattern, MOVEMENT_TYPE_LABEL, skipsExplosiveness, type MovementType } from "@/utils/movementTypes"
 import { noPowerFocusFor, type PlanShape, type ScPattern, type WorkoutSpec } from "@/utils/planRotation"
 import { needsWarmup } from "@/utils/edgeWarmup"
 import { DEFAULT_HANG_EDGE, isMaxHang, normalizeEdge } from "@/utils/maxHangs"
 import { FOCUS_LABEL, FOCUS_REP_RANGE, focusesFor, type Focus } from "@/utils/scProgression"
-import { startingLevelRow, testLevelRow } from "@/utils/scPrefill"
+import { planFromHistory, startingLevelRow, testLevelRow } from "@/utils/scPrefill"
+import { isRepsOnly, repsOnlyStart } from "@/utils/scRepsOnly"
 import type { SavedPullupTest } from "@/utils/pullupAssessment"
 
 // The S&C part of a training-plan workout (docs/training-plan.md §9.5). Not
 // a library template: generated from the plan's 1–4 movement patterns plus
 // mobility (the coach's chosen exercises, or app-picked), with every exercise programmed for the day's S&C focus
-// (core and joints: their own max force ↔ hypertrophy cycle).
-//   · 2–4 patterns: one of each pattern's two exercises per workout, done as
-//     circuits of two (patterns 1+2, 3+4; a 3rd pattern alone).
+// (core: its own max force ↔ hypertrophy cycle; joints and balance: no
+// focus, reps from last time, utils/scRepsOnly.ts).
+//   · 2–6 patterns: one of each pattern's two exercises per workout, done as
+//     circuits (groupSizes: 3 in one block, 4 = 2 + 2, 5 = 3 + 2, 6 = 3 + 3).
 //   · 1 pattern: both its exercises every workout, done by sets — all
 //     rounds of one, then all rounds of the other (coach 2026-11-04).
 //   · 0 patterns (mobility only): just the mobility. A ladder exercise is prescribed at the step the
@@ -59,18 +61,23 @@ export function exerciseDraftFromLibrary(ex: ExerciseRow): ExerciseDraft {
   // library's default (utils/maxHangs.ts).
   if (isMaxHang(ex)) return { ...base, reps: ex.defaultReps ?? "10", edge: normalizeEdge(ex.defaultEdge) || DEFAULT_HANG_EDGE }
   if (ex.unit === "seconds") return { ...base, reps: ex.defaultReps ?? "20-30" }
+  // Joints and balance have no focus: the first time, the library's default
+  // reps (the athlete's history moves it, utils/scRepsOnly.ts).
+  if (isRepsOnlyPattern(ex.movementType)) return { ...base, reps: repsOnlyStart(ex.defaultReps) }
   return { ...base, reps: ex.movementType === "mobility" ? (ex.defaultReps ?? "") : "" }
 }
 
 // Whether an exercise can be programmed for a focus — exercises with no
-// `focuses` set work for all three.
-export function fitsFocus(ex: ExerciseRow, focus: Focus): boolean {
-  return !ex.focuses || ex.focuses.length === 0 || ex.focuses.includes(focus)
+// `focuses` set work for all three. No focus (joints and balance): any.
+export function fitsFocus(ex: ExerciseRow, focus: Focus | undefined): boolean {
+  return !focus || !ex.focuses || ex.focuses.length === 0 || ex.focuses.includes(focus)
 }
 
 // The exercise programmed for a focus: rep-counted targets follow the
-// focus's rep range, as the block editor does when a focus is picked.
-export function withFocus<T extends ExerciseDraft>(ex: T, focus: Focus): T {
+// focus's rep range, as the block editor does when a focus is picked. No
+// focus (joints and balance): left as it is.
+export function withFocus<T extends ExerciseDraft>(ex: T, focus: Focus | undefined): T {
+  if (!focus) return ex
   const isRepCounted = (ex.type === "reps" || ex.type === "both_sides") && ex.unit !== "seconds"
   const range = FOCUS_REP_RANGE[focus]
   return { ...ex, focus, ...(isRepCounted ? { reps: `${range.low}-${range.high}` } : {}) } as T
@@ -83,38 +90,57 @@ export function withFocus<T extends ExerciseDraft>(ex: T, focus: Focus): T {
 // or mobility: left as it is.
 export function inheritFocus<T extends ExerciseDraft>(ex: T, siblings: { focus?: Focus; movementType?: string }[]): T {
   if (ex.movementType === "mobility" || ex.type === "7/3s" || ex.focus) return ex
-  const shared = new Set(siblings.filter((s) => s.movementType !== "mobility").map((s) => s.focus))
+  // The joints and balance have no focus (reps only): they don't count.
+  const shared = new Set(siblings.filter((s) => s.movementType !== "mobility" && !isRepsOnlyPattern(s.movementType)).map((s) => s.focus))
   if (shared.size !== 1) return ex
   const f = [...shared][0]
   return f && focusesFor(ex.movementType).includes(f) ? withFocus(ex, f) : ex
 }
 
-// Squat and hinge can't share a block: blocks take patterns in pairs
-// (1+2, 3+4, 5+6), so if both land in one pair, swap the hinge with the
-// first pattern of another pair. With only 2 patterns there's no other
-// pair — patternGroups splits them.
-export function orderPatterns(patterns: ScPattern[]): ScPattern[] {
+// How many patterns go in each S&C block (coach 2026-12-09): 3 patterns =
+// one block of 3, 4 = 2 + 2, 5 = 3 + 2, 6 = 3 + 3 (conditioning plans).
+export function groupSizes(n: number): number[] {
+  const sizes: number[] = []
+  for (let left = n; left > 0; left -= sizes[sizes.length - 1]) sizes.push(left === 4 ? 2 : Math.min(3, left))
+  return sizes
+}
+
+type HasPattern = { movementType?: string }
+
+const isSquatHingePair = (group: HasPattern[]) => {
+  const types = group.map((p) => p.movementType)
+  return group.length === 2 && types.includes("squat") && types.includes("hinge")
+}
+
+// Squat and hinge may share a block of 3 (coach OK 2026-12-10), never a
+// block of 2: if both land in one pair, swap the hinge with the first
+// pattern of another block. With only 2 patterns there's no other block —
+// patternGroups splits them.
+export function orderPatterns<P extends HasPattern>(patterns: P[]): P[] {
   const out = [...patterns]
-  const pairOf = (i: number) => Math.floor(i / 2)
+  const sizes = groupSizes(out.length)
+  const starts = sizes.map((_, g) => sizes.slice(0, g).reduce((t, k) => t + k, 0))
+  const groupOf = (i: number) => starts.filter((s) => s <= i).length - 1
   const squat = out.findIndex((p) => p.movementType === "squat")
   const hinge = out.findIndex((p) => p.movementType === "hinge")
-  if (squat < 0 || hinge < 0 || pairOf(squat) !== pairOf(hinge)) return out
-  const target = out.findIndex((_, i) => i % 2 === 0 && pairOf(i) !== pairOf(hinge))
-  if (target < 0) return out
+  if (squat < 0 || hinge < 0 || groupOf(squat) !== groupOf(hinge) || sizes[groupOf(hinge)] !== 2) return out
+  const target = starts.find((_, g) => g !== groupOf(hinge))
+  if (target == null) return out
   ;[out[hinge], out[target]] = [out[target], out[hinge]]
   return out
 }
 
-// The plan's patterns (2+) as blocks: pairs in order, a 3rd pattern alone,
-// and a squat + hinge pair split into two blocks.
-export function patternGroups(patterns: ScPattern[]): ScPattern[][] {
+// The plan's patterns (2+) as blocks (groupSizes), with a squat + hinge
+// pair split into two blocks.
+export function patternGroups<P extends HasPattern>(patterns: P[]): P[][] {
   const ordered = orderPatterns(patterns)
-  const groups: ScPattern[][] = []
-  for (let i = 0; i < ordered.length; i += 2) {
-    const pair = ordered.slice(i, i + 2)
-    const types = pair.map((p) => p.movementType)
-    if (types.includes("squat") && types.includes("hinge")) groups.push([pair[0]], [pair[1]])
-    else groups.push(pair)
+  const groups: P[][] = []
+  let i = 0
+  for (const size of groupSizes(ordered.length)) {
+    const group = ordered.slice(i, i + size)
+    i += size
+    if (isSquatHingePair(group)) groups.push([group[0]], [group[1]])
+    else groups.push(group)
   }
   return groups
 }
@@ -125,12 +151,12 @@ const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 function exerciseForPattern(
   pattern: ScPattern,
   spec: WorkoutSpec,
-  focus: Focus,
+  focus: Focus | undefined,
   byId: Map<string, ExerciseRow>,
   exercises: ExerciseRow[],
   warnings: string[],
 ): ExerciseRow | null {
-  const special = SPECIAL_CASE_EXERCISES[pattern.movementType]?.[focus]
+  const special = focus ? SPECIAL_CASE_EXERCISES[pattern.movementType]?.[focus] : undefined
   if (special) {
     const found = exercises.find((e) => sameName(e.name, special))
     if (found) return found
@@ -148,11 +174,14 @@ function exerciseForPattern(
   const fallback = exercises
     .filter((e) => e.movementType === pattern.movementType && fitsFocus(e, focus))
     .sort((a, b) => a.name.localeCompare(b.name))[0]
+  const label = MOVEMENT_TYPE_LABEL[pattern.movementType]
   if (fallback) {
-    warnings.push(`The plan's ${MOVEMENT_TYPE_LABEL[pattern.movementType]} exercises aren't used for ${FOCUS_LABEL[focus]} — using "${fallback.name}" instead.`)
+    warnings.push(focus
+      ? `The plan's ${label} exercises aren't used for ${FOCUS_LABEL[focus]} — using "${fallback.name}" instead.`
+      : `The plan's ${label} exercises aren't in the library — using "${fallback.name}" instead.`)
     return fallback
   }
-  warnings.push(`No ${MOVEMENT_TYPE_LABEL[pattern.movementType]} exercise for ${FOCUS_LABEL[focus]} — left out.`)
+  warnings.push(focus ? `No ${label} exercise for ${FOCUS_LABEL[focus]} — left out.` : `No ${label} exercise in the library — left out.`)
   return null
 }
 
@@ -198,7 +227,7 @@ export function mobilityByRecency(exercises: ExerciseRow[], sessions: SessionRow
 function secondExercise(
   pattern: ScPattern,
   spec: WorkoutSpec,
-  focus: Focus,
+  focus: Focus | undefined,
   byId: Map<string, ExerciseRow>,
   first: ExerciseRow | null,
 ): ExerciseRow | null {
@@ -223,11 +252,18 @@ export function buildScBlocks(
   if (!plan.hasSc || !focus) return { blocks: [], warnings }
 
   const byId = new Map(exercises.map((e) => [e.$id, e]))
-  // Core and joints follow their own max force ↔ hypertrophy cycle.
-  const focusOf = (p: ScPattern) => (skipsExplosiveness(p.movementType) ? noPowerFocusFor(spec.index, plan.scFocuses) : focus)
-  const draftFor = (row: ExerciseRow, f: Focus): ExerciseDraft => {
+  // Core follows its own max force ↔ hypertrophy cycle; the joints and
+  // balance have no focus (reps only).
+  const focusOf = (p: ScPattern): Focus | undefined => (isRepsOnlyPattern(p.movementType)
+    ? undefined
+    : skipsExplosiveness(p.movementType) ? noPowerFocusFor(spec.index, plan.scFocuses) : focus)
+  const draftFor = (row: ExerciseRow, f: Focus | undefined): ExerciseDraft => {
     const draftOf = (r: ExerciseRow) => withFocus(exerciseDraftFromLibrary(r), f)
-    return draftOf(testLevelRow(row, draftOf(row), f, sessions, exercises, pullupTest) ?? startingLevelRow(row, draftOf, sessions, exercises))
+    const draft = draftOf(testLevelRow(row, draftOf(row), f, sessions, exercises, pullupTest) ?? startingLevelRow(row, draftOf, sessions, exercises))
+    if (!isRepsOnly(draft) || draft.unit === "seconds") return draft
+    // Reps only: one more than every set reached last time, up to 15.
+    const reps = planFromHistory(draft, sessions, exercises, "kg").next?.reps
+    return reps != null ? { ...draft, reps: String(reps) } : draft
   }
   // Edge Lifts (max force) go first in their block: their warm-up runs
   // before the block's first round (utils/edgeWarmup.ts).
@@ -260,10 +296,10 @@ export function buildScBlocks(
     exercises: exs,
   })
   // Rest without mobility follows the day's focus — or the block's own, when
-  // all its exercises share another one (a core / joint block on its own
-  // cycle).
+  // all its exercises share another one (a core block on its own cycle).
+  // The joints and balance (no focus, by reps) rest as hypertrophy.
   const restFor = (exs: ExerciseDraft[]) => {
-    const own = new Set(exs.map((e) => e.focus))
+    const own = new Set(exs.map((e) => e.focus ?? (isRepsOnly(e) ? "hypertrophy" : undefined)))
     const f = own.size === 1 ? [...own][0] ?? focus : focus
     return f === "hypertrophy" ? SC_PLAN_RULES.restHypertrophy : SC_PLAN_RULES.restOther
   }
