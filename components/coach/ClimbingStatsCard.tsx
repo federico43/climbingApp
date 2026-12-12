@@ -9,19 +9,21 @@ import { useSheet } from "@/theme/paper/legacy"
 import { font } from "@/theme/paper/tokens"
 import { colourLabel } from "@/utils/boulderColours"
 import { useClassSchedule, type PackageInfo } from "@/utils/classScheduleStore"
-import { explorationDays, hardestTop, pointsDelta, wallsTopped, type ExplorationDay } from "@/utils/explorationStats"
+import { explorationAnswers, explorationDays, hardestTop, pointsDelta, wallsTopped, type AnswerNote, type ChipCount, type ExplorationAnswers, type ExplorationDay } from "@/utils/explorationStats"
 import { fitHero, type HeroFit } from "@/utils/heroFit"
 import { homeFocus, lastClimbLine, type HomeFocus } from "@/utils/homeStatus"
 import { localDateStr } from "@/utils/planRotation"
+import { fallReasonLabel } from "@/utils/progression/projectBouldering"
 import { homeProjects, parseProjectList, projectMessages, type ProjectCard } from "@/utils/projects"
-import { formatPoints, WALLS } from "@/utils/routeExploration"
+import { formatPoints, WALLS, wentWellLabel } from "@/utils/routeExploration"
 import { useMemo, useState } from "react"
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from "react-native"
 
 // The athlete's climbing, first on their Stats tab. It was the third page of
 // the athlete's Home (canvas Home7/Home8) until Federico moved all of it here
 // (2026-12-12, mockup https://claude.ai/artifact/XetA4qkEAWx23j2evWtdEF):
-// Route exploration (points per session, tops, hardest top, walls) and
+// Route exploration (points per session, tops, hardest top, walls, and
+// what they noticed after part 1: canvas BBjnWtB6Wmj2qyjmmD76aN) and
 // Project bouldering (their project, what's next, its keys, the notes), then
 // the classes left in their package. Same look as on Home (level 1 with the
 // mint outline, the thin level 2 under it, mono labels), without the melt:
@@ -58,6 +60,7 @@ export function ClimbingStatsCard({ athlete, sessions, loading, wide }: {
 
   const today = localDateStr(new Date())
   const days = useMemo(() => explorationDays(sessions), [sessions])
+  const answers = useMemo(() => explorationAnswers(sessions), [sessions])
   const last = days.length ? days[days.length - 1] : null
   const projects = useMemo(() => parseProjectList(athlete.project), [athlete.project])
   const cards = useMemo(() => homeProjects(projects), [projects])
@@ -76,7 +79,7 @@ export function ClimbingStatsCard({ athlete, sessions, loading, wide }: {
   const fitOf = (name: string) => fitHero(name, { maxWidth: room, max: 66 })
   const exploreFit = fitOf(last ? `${formatPoints(last.points)} ${last.points === 1 ? "point" : "points"}` : "No points yet")
   const projectFit = fitOf(cards[0]?.name ?? "No project yet")
-  const exploration = <Exploration days={days} last={last} status={status} wide={wide} />
+  const exploration = <Exploration days={days} last={last} status={status} wide={wide} answers={answers} room={room} />
   const project = <Projects cards={cards} notes={notes} />
 
   if (wide) {
@@ -145,7 +148,14 @@ function Toggle({ value, onChange }: { value: HomeFocus; onChange: (f: HomeFocus
   )
 }
 
-function Exploration({ days, last, status, wide }: { days: ExplorationDay[]; last: ExplorationDay | null; status: string | null; wide: boolean }) {
+function Exploration({ days, last, status, wide, answers, room }: {
+  days: ExplorationDay[]
+  last: ExplorationDay | null
+  status: string | null
+  wide: boolean
+  answers: ExplorationAnswers
+  room: number // the card's content width
+}) {
   const t = usePaper()
   const [open, setOpen] = useState(false)
   if (!last) {
@@ -211,7 +221,103 @@ function Exploration({ days, last, status, wide }: { days: ExplorationDay[]; las
         <Fact value={`${wallsTopped(last)} of ${WALLS.length}`} label="Walls" divider />
       </View>
       <MonoLink label="See colours and walls" onPress={() => setOpen(true)} style={{ marginTop: 18 }} />
+      <Noticed answers={answers} columns={room >= NOTICED_COLUMNS} />
       <ExplorationDetail days={days} visible={open} onClose={() => setOpen(false)} voice="coach" />
+    </View>
+  )
+}
+
+// What they noticed after part 1 over their last explorations (Federico
+// 2026-12-12, canvas https://claude.ai/artifact/BBjnWtB6Wmj2qyjmmD76aN):
+// for each question, every chip they picked with a bar for how many of
+// those sessions it came up in (ink = went wrong, mint = went well), then
+// their latest "Anything else?" note. Side by side when the card is wide
+// enough. Nothing until they have answered once.
+const NOTICED_COLUMNS = 556 // two lists of label 128 + bar + count, 24 apart
+const CHIP_LABEL_W = 128
+
+function Noticed({ answers, columns }: { answers: ExplorationAnswers; columns: boolean }) {
+  const t = usePaper()
+  const n = answers.sessions
+  if (n === 0) return null
+  const wrong = <ChipBars title="Went wrong" chips={answers.wrong} total={n} colour={t.ink} label={fallReasonLabel} note={answers.wrongNote} />
+  const well = answers.wellSessions === 0 ? (
+    <View>
+      <GroupTitle title="Went well" />
+      <Text style={{ marginTop: 6, fontFamily: font.body, fontSize: 14, lineHeight: 19, color: t.muted }}>Asked from their next exploration.</Text>
+    </View>
+  ) : (
+    <ChipBars title="Went well" since={answers.wellSince} chips={answers.well} total={answers.wellSessions} colour={t.mint} label={wentWellLabel} note={answers.wellNote} />
+  )
+  return (
+    <View style={{ marginTop: 24, paddingTop: 16, borderTopWidth: 1, borderTopColor: t.hairline }}>
+      <MonoText>{`What they noticed · last ${n === 1 ? "session" : `${n} sessions`}`}</MonoText>
+      {columns ? (
+        <View style={{ flexDirection: "row", gap: 24, marginTop: 14 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>{wrong}</View>
+          <View style={{ flex: 1, minWidth: 0 }}>{well}</View>
+        </View>
+      ) : (
+        <View style={{ gap: 20, marginTop: 14 }}>
+          {wrong}
+          {well}
+        </View>
+      )}
+    </View>
+  )
+}
+
+function GroupTitle({ title, since }: { title: string; since?: string | null }) {
+  const t = usePaper()
+  return (
+    <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
+      <Text style={{ fontFamily: font.bold, fontSize: 15, lineHeight: 20, color: t.ink }}>{title}</Text>
+      {!!since && <MonoText size={9.5}>{`since ${shortDay(since)}`}</MonoText>}
+    </View>
+  )
+}
+
+function ChipBars({ title, since, chips, total, colour, label, note }: {
+  title: string
+  since?: string | null
+  chips: ChipCount[]
+  total: number
+  colour: string
+  label: (key: string) => string
+  note: AnswerNote | null
+}) {
+  const t = usePaper()
+  const of = `of ${total === 1 ? "1 session" : `${total} sessions`}`
+  return (
+    <View>
+      <GroupTitle title={title} since={since} />
+      {chips.length === 0 ? (
+        <Text style={{ marginTop: 6, fontFamily: font.body, fontSize: 14, lineHeight: 19, color: t.muted }}>Nothing picked</Text>
+      ) : (
+        <View style={{ marginTop: 6 }}>
+          {chips.map((c) => (
+            <View
+              key={c.key}
+              accessible
+              accessibilityLabel={`${label(c.key)}: ${c.count} ${of}`}
+              style={{ flexDirection: "row", alignItems: "center", gap: 10, height: 30 }}
+            >
+              <Text numberOfLines={1} style={{ width: CHIP_LABEL_W, fontFamily: font.body, fontSize: 15, lineHeight: 19, color: t.ink }}>{label(c.key)}</Text>
+              <View style={{ flex: 1, flexDirection: "row", height: 10, borderRadius: 5, overflow: "hidden", backgroundColor: hexAlpha(t.ink, 0.08) }}>
+                <View style={{ flex: c.count, borderRadius: 5, backgroundColor: colour }} />
+                <View style={{ flex: Math.max(0, total - c.count) }} />
+              </View>
+              <Text style={{ width: 18, textAlign: "right", fontFamily: font.black, fontSize: 15, lineHeight: 19, color: t.ink }}>{String(c.count)}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+      {!!note && (
+        <Text numberOfLines={4} style={{ marginTop: 8, fontFamily: font.body, fontSize: 14, lineHeight: 19, color: t.muted }}>
+          {`“${note.text}” `}
+          <Text style={{ fontFamily: font.mono, fontSize: 9.5, letterSpacing: 1, textTransform: "uppercase", color: t.muted }}>{shortDay(note.day)}</Text>
+        </Text>
+      )}
     </View>
   )
 }

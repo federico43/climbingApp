@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict"
 import { buildStatusMessages, durationLabel, highlightParts, homeFocus, lastClimb, lastClimbLine, NUDGE_AFTER_DAYS } from "@/utils/homeStatus"
-import { colourPyramid, explorationDays, hardestEver, hardestTop, nextColour, pointsDelta, wallGrid, wallInsight, wallsTopped } from "@/utils/explorationStats"
+import { colourPyramid, explorationAnswers, explorationDays, hardestEver, hardestTop, nextColour, pointsDelta, wallGrid, wallInsight, wallsTopped } from "@/utils/explorationStats"
 
 const at = (iso: string) => new Date(iso).getTime()
 const session = (iso: string, blocks: any[], durations: Record<number, number>, attempts: any[] = []) => ({
@@ -119,6 +119,52 @@ assert.equal(hardestTop({ day: "2026-12-01", tops: 0, sent: [], missed: [], poin
   assert.equal(wallInsight(wallGrid(explorationDays([ex("2026-12-01T12:00:00", [["blue", "placa1", true, 1], ["green", "slab", true, 1]])]))), "No tops on Placa 2 or Desplome yet. Your hardest top is on Slab.")
   assert.equal(wallInsight(wallGrid([])), "")
   assert.equal(nextColour([]), null)
+}
+
+// What they noticed after part 1 (coach Stats): chips per session, newest 5.
+{
+  const answered = (iso: string, wrong: string[], well: string[] | undefined, notes = "", wellNotes = "") => ({
+    $createdAt: iso,
+    attempts: JSON.stringify([
+      { type: "route_exploration", part: 1, level: "blue", wall: "slab", success: true, tries: 1, timestamp: at(iso) },
+      { type: "route_exploration", part: 2, success: false, fallReasons: wrong, notes, ...(well ? { wentWell: well } : {}), ...(wellNotes ? { wellNotes } : {}), timestamp: at(iso) + 60_000 },
+    ]),
+  })
+  const a = explorationAnswers([
+    answered("2026-12-07T12:00:00", ["beta"], ["commitment", "feet"], "Read the green on Placa 2 wrong.", "Breathing first, I went for every top."),
+    answered("2026-12-03T12:00:00", ["fatigue"], ["beta", "commitment"]),
+    // From before "what went well" was asked.
+    answered("2026-11-30T12:00:00", ["commitment"], undefined),
+    answered("2026-11-23T12:00:00", ["commitment", "beta"], undefined, "old note"),
+    answered("2026-11-16T12:00:00", ["commitment", "fatigue"], undefined),
+    // The sixth newest: left out.
+    answered("2026-11-09T12:00:00", ["slip"], undefined),
+    { $createdAt: "2026-11-20T12:00:00", attempts: JSON.stringify([{ type: "project_bouldering", success: false, fallReasons: ["slip"] }]) },
+  ])
+  assert.equal(a.sessions, 5)
+  // Most picked first; on a tie, the question's order (Wrong beta before Pumped / tired).
+  assert.deepEqual(a.wrong, [{ key: "commitment", count: 3 }, { key: "beta", count: 2 }, { key: "fatigue", count: 2 }])
+  assert.deepEqual(a.well, [{ key: "commitment", count: 2 }, { key: "beta", count: 1 }, { key: "feet", count: 1 }])
+  assert.deepEqual([a.wellSessions, a.wellSince], [2, "2026-12-03"])
+  assert.deepEqual(a.wrongNote, { text: "Read the green on Placa 2 wrong.", day: "2026-12-07" })
+  assert.deepEqual(a.wellNote, { text: "Breathing first, I went for every top.", day: "2026-12-07" })
+
+  // Two explorations the same day count as one session: chips joined, the later note kept.
+  const same = explorationAnswers([
+    answered("2026-12-07T18:00:00", ["beta"], [], "evening note"),
+    answered("2026-12-07T10:00:00", ["beta", "slip"], ["fresh"], "morning note", "felt light"),
+  ])
+  assert.equal(same.sessions, 1)
+  assert.deepEqual(same.wrong, [{ key: "beta", count: 1 }, { key: "slip", count: 1 }])
+  assert.deepEqual(same.well, [{ key: "fresh", count: 1 }])
+  assert.deepEqual([same.wellSessions, same.wellSince], [1, null])
+  assert.deepEqual(same.wrongNote, { text: "evening note", day: "2026-12-07" })
+  assert.deepEqual(same.wellNote, { text: "felt light", day: "2026-12-07" })
+
+  // Routes logged but the questions never answered (part 2 not done): nothing to show.
+  const none = explorationAnswers([{ $createdAt: "2026-12-01T12:00:00", attempts: JSON.stringify([{ type: "route_exploration", part: 1, level: "blue", success: true, timestamp: at("2026-12-01T12:00:00") }]) }])
+  assert.deepEqual([none.sessions, none.wrong, none.well, none.wellSessions, none.wellSince, none.wrongNote, none.wellNote], [0, [], [], 0, null, null, null])
+  assert.equal(explorationAnswers([]).sessions, 0)
 }
 
 // The coach's notes from Project bouldering: after the nudge, before "You last climbed…".
