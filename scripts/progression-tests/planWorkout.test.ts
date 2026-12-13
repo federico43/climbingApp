@@ -577,7 +577,7 @@ console.log("all plan-workout tests passed")
 // ── the coach changing one workout's focus, and swaps in the builder (2026-12-06) ──
 {
   const { mainBlockForType, specWithType, MAIN_BLOCKS: MB } = await import("@/utils/planRotation")
-  const { planPartOf, replacePlanParts } = await import("@/utils/planWorkout")
+  const { carryHomework, planPartOf, replacePlanParts } = await import("@/utils/planWorkout")
   const row = (planIndex: number, blocks: { blockName: string; type: string }[]) =>
     ({ planIndex, createdAt: `2026-10-${String(planIndex).padStart(2, "0")}T10:00:00Z`, blocks: JSON.stringify(blocks) })
   // Nothing built: the first block of the type.
@@ -642,6 +642,13 @@ console.log("all plan-workout tests passed")
   assert.equal(ids(replacePlanParts(cur, gen, ["warmup"])), "s1,I1,mine,m1,m2")
   assert.equal(ids(replacePlanParts(cur, gen, ["main", "sc"])), "S1,w1,w2,mine,P1,C1")
   assert.equal(ids(replacePlanParts(cur, gen, ["sc"])), "S1,w1,w2,mine,m1,m2")
+  // Homework marks follow a rebuilt part: the S&C marked, then rebuilt.
+  const sorted = (set: Set<string>) => [...set].sort().join(",")
+  assert.equal(sorted(carryHomework(cur, replacePlanParts(cur, gen, ["sc"]), new Set(["s1", "mine"]))), "S1,mine")
+  // A part that wasn't rebuilt keeps its marks; a rebuilt part with none gets none.
+  assert.equal(sorted(carryHomework(cur, replacePlanParts(cur, gen, ["sc"]), new Set(["w1"]))), "w1")
+  // A marked block taken out (no part) loses its mark.
+  assert.equal(sorted(carryHomework(cur, cur.filter((b) => b.id !== "mine"), new Set(["mine", "s1"]))), "s1")
 
   // Fixed order: block 1, S&C, then the rest. Strength → Power endurance
   // keeps the layout, each run of blocks replaced where it is.

@@ -19,6 +19,7 @@ import { defaultDueBy, homeworkName, shortDay } from "@/utils/homework"
 import { notifyHomeworkAssigned } from "@/services/homework"
 import { logVirtual, removeVirtual, virtualForWorkout, type VirtualClass } from "@/services/classSchedule"
 import { addDays, localDateStr } from "@/utils/planRotation"
+import { carryHomework } from "@/utils/planWorkout"
 import {
   AuthoringAthleteContext,
   Block,
@@ -143,6 +144,13 @@ export function AthleteWorkoutBuilder({
   const [homeworkOpen, setHomeworkOpen] = useState(false)
   function toggleHomework(id: string) {
     setHomeworkIds((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  }
+  // The plan panel's changes rebuild whole parts (new blocks, new ids): a
+  // part marked as homework stays marked (carryHomework).
+  function setPlanBlocks(f: (prev: Block[]) => Block[]) {
+    const next = f(blocks)
+    setHomeworkIds((ids) => carryHomework(blocks, next, ids))
+    setBlocks(next)
   }
   const [menuOpen, setMenuOpen] = useState(false)
   const [copyOpen, setCopyOpen] = useState(false)
@@ -547,7 +555,7 @@ export function AthleteWorkoutBuilder({
         </View>
       )}
       {athlete && <View style={{ marginTop: 14 }}><AthleteRecentSessionsSummary athleteId={athlete.$id} wide={wide} flat /></View>}
-      {planPanel?.({ setBlocks, setName })}
+      {planPanel?.({ setBlocks: setPlanBlocks, setName })}
       <SectionRule
         style={{ marginTop: 30 }}
         right={blocks.length > 0 ? <MonoText>{`${blocks.length} block${blocks.length === 1 ? "" : "s"} · ${totalMin} min`}</MonoText> : undefined}
@@ -595,7 +603,7 @@ export function AthleteWorkoutBuilder({
       </View>
       {athlete && <View style={{ marginTop: 14 }}><AthleteRecentSessionsSummary athleteId={athlete.$id} wide={wide} flat={spine} /></View>}
       {!spine && warmup}
-      {planPanel?.({ setBlocks, setName })}
+      {planPanel?.({ setBlocks: setPlanBlocks, setName })}
       <View style={s.pRule}>
         <Mono color={P.ink} size={11} style={{ flex: 1 }}>The workout</Mono>
         {blocks.length > 0 && <Mono color={P.ink} size={11}>{`${totalMin} min`}</Mono>}
@@ -772,7 +780,7 @@ export function AthleteWorkoutBuilder({
 
           {/* The constraint warm-up rotation for this athlete (3 blocks). */}
           {athlete && !plan && <SuggestedWarmupCard athleteId={athlete.$id} blocks={blocks} onApply={setBlocks} />}
-          {planPanel?.({ setBlocks, setName })}
+          {planPanel?.({ setBlocks: setPlanBlocks, setName })}
           </>)}
 
           {/* GestureHandlerRootView wraps ONLY the card grid. Wrapping the

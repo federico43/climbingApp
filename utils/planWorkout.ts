@@ -297,6 +297,26 @@ export function replacePlanParts<T extends PartBlock>(current: T[], generated: T
   return result
 }
 
+// The builder marks homework blocks by id, and a part rebuilt by
+// replacePlanParts gets new blocks (new ids): a part that had a marked
+// block that's now gone has its new blocks marked instead. Marks on blocks
+// still there stay; marks on blocks gone for good go.
+export function carryHomework<T extends PartBlock & { id: string }>(prev: T[], next: T[], marked: Set<string>): Set<string> {
+  const prevIds = new Set(prev.map((b) => b.id))
+  const nextIds = new Set(next.map((b) => b.id))
+  const rebuilt = new Set<PlanPart>()
+  for (const b of prev) {
+    const part = planPartOf(b)
+    if (part && marked.has(b.id) && !nextIds.has(b.id)) rebuilt.add(part)
+  }
+  const out = new Set([...marked].filter((id) => nextIds.has(id)))
+  for (const b of next) {
+    const part = planPartOf(b)
+    if (part && rebuilt.has(part) && !prevIds.has(b.id)) out.add(b.id)
+  }
+  return out
+}
+
 // Each run of part blocks with where it ends (the index after its last block).
 function partRunsAt<T extends PartBlock>(blocks: T[]): { part: PlanPart; end: number }[] {
   const runs: { part: PlanPart; end: number }[] = []
