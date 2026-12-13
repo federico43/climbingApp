@@ -1,4 +1,4 @@
-import { paperSheet, usePaperScope, useSheet } from "@/theme/paper/legacy"
+import { onInk, paperSheet, usePaperScope, useSheet } from "@/theme/paper/legacy"
 import { font } from "@/theme/paper/tokens"
 import { Options } from "@/components/paper/Options"
 import { SettingHelp, SettingName } from "@/components/paper/PaperRows"
@@ -181,5 +181,5 @@ const stylesSheet = paperSheet((C, P) => StyleSheet.create({
   applyBtn: P
     ? { backgroundColor: P.ink, borderRadius: 999, paddingHorizontal: 16, minHeight: 36, justifyContent: "center" }
     : { backgroundColor: C.green, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6 },
-  applyText: { fontSize: 13, fontWeight: "700", color: C.bg },
+  applyText: { fontSize: 13, fontWeight: "700", color: P ? onInk(P) : C.bg },
 }))

@@ -272,7 +272,7 @@ export default function LogPastSessionScreen() {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
-const sSheet = paperSheet((C) => StyleSheet.create({
+const sSheet = paperSheet((C, PT) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: "transparent" },
   header: {
     flexDirection: "row",
@@ -322,7 +322,7 @@ const sSheet = paperSheet((C) => StyleSheet.create({
   addBlockBtn: {
     flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6,
     borderRadius: 24, minHeight: 48, marginBottom: 12,
-    borderWidth: 1.5, borderColor: "rgba(29,20,48,0.25)",
+    borderWidth: 1.5, borderColor: PT?.outline ?? "rgba(29,20,48,0.25)",
   },
   addBlockBtnText: { fontFamily: font.bold, fontSize: 15, color: C.textPrimary },
 

@@ -130,7 +130,7 @@ export function AssignPanel({
       >
         <Text numberOfLines={1} style={[s.pBoxText, { color: on ? P.paper : P.ink }]}>{label}</Text>
         {subs.map((sub) => (
-          <Text key={sub} numberOfLines={1} style={[s.pBoxSub, { color: on ? "rgba(242,241,240,0.75)" : P.muted }]}>{sub}</Text>
+          <Text key={sub} numberOfLines={1} style={[s.pBoxSub, { color: on ? P.paper : P.muted, opacity: on ? 0.75 : 1 }]}>{sub}</Text>
         ))}
       </Pressable>
     )
@@ -215,7 +215,8 @@ export function AssignPanel({
             {first} sees {workoutName} on <Text style={{ fontFamily: font.black }}>{relativeDay(chosen.plannedDate, today).toLowerCase()}, {plannedLabel(chosen)}</Text>.
           </Text>
         )}
-        {!!onRemove && !!current && <MonoLink label="Remove the date" onPress={onRemove} style={{ marginTop: 14 }} />}
+        {/* Not while a move is saving: the two writes would race. */}
+        {!!onRemove && !!current && <MonoLink label="Remove the date" onPress={() => { if (!busy) onRemove() }} style={{ marginTop: 14, opacity: busy ? 0.4 : 1 }} />}
       </PaperSheet>
     )
   }

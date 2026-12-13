@@ -1,8 +1,9 @@
-import { paperSheet, useC, useSheet, type Palette } from "@/theme/paper/legacy"
+import { onInk, paperSheet, useC, useSheet, type Palette } from "@/theme/paper/legacy"
 import { useAuth } from "@/components/auth-context"
 import { ScreenGradient } from "@/components/ScreenGradient"
 import { ScreenTop } from "@/components/paper/ScreenTop"
-import { font } from "@/theme/paper/tokens"
+import { font, type PaperTheme } from "@/theme/paper/tokens"
+import { usePaper } from "@/theme/paper/PaperThemeProvider"
 import { loadPushLog, PushLogEntry, PushStatus } from "@/services/pushLog"
 import { groupByDay, humanize, timeLabel } from "@/utils/pushLog"
 import { useFocusEffect } from "@react-navigation/native"
@@ -129,6 +130,8 @@ function Row({ entry: e, last, onPerson }: { entry: PushLogEntry; last: boolean;
   const C = useC()
   const styles = useSheet(stylesSheet)
   const st = STATUS(C)[e.status] ?? STATUS(C).failed
+  const t = usePaper()
+  const badge = badgeFor(e.status, t)
   const meta = [humanize(e.type), humanize(e.source)].filter(Boolean).join(" · ")
   return (
     <View style={[styles.row, last && styles.rowLast]}>
@@ -137,8 +140,8 @@ function Row({ entry: e, last, onPerson }: { entry: PushLogEntry; last: boolean;
         <Pressable onPress={onPerson} hitSlop={6} style={{ flex: 1 }}>
           <Text style={styles.name} numberOfLines={1}>{e.userName || "athlete"}</Text>
         </Pressable>
-        <View style={[styles.badge, BADGE[e.status] ?? BADGE.failed]}>
-          <Text style={[styles.badgeText, { color: e.status === "sent" ? "#2A7A4E" : e.status === "no_token" ? "#5E5866" : "#1D1430" }]}>{st.label}</Text>
+        <View style={[styles.badge, badge.box]}>
+          <Text style={[styles.badgeText, { color: badge.text }]}>{st.label}</Text>
         </View>
       </View>
       {e.title ? <Text style={styles.title}>{e.title}</Text> : null}
@@ -159,21 +162,22 @@ function Chip({ label, active, onPress }: { label: string; active: boolean; onPr
 }
 
 // Sent = mint outline, Failed = the neutral alert chip (no red), No device
-// = grey outline (restyle 4b).
-const BADGE: Record<PushStatus, object> = {
-  sent: { borderWidth: 1.5, borderColor: "#2F9E63" },
-  failed: { borderWidth: 1.5, borderColor: "#1D1430", backgroundColor: "#CFC7DA" },
-  no_token: { borderWidth: 1.5, borderColor: "rgba(29,20,48,0.25)" },
+// = grey outline (restyle 4b). From the theme, so they read in dark mode too.
+function badgeFor(status: PushStatus, t: PaperTheme): { box: object; text: string } {
+  if (status === "sent") return { box: { borderWidth: 1.5, borderColor: t.mintDeep }, text: t.mintText }
+  if (status === "no_token") return { box: { borderWidth: 1.5, borderColor: t.outline }, text: t.muted }
+  // The alert chip is a fixed light fill: ink on it in both modes.
+  return { box: { borderWidth: 1.5, borderColor: "#1D1430", backgroundColor: "#CFC7DA" }, text: "#1D1430" }
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
+const stylesSheet = paperSheet((C, PT) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: "transparent" },
   filters: { paddingHorizontal: 24, paddingTop: 20, paddingBottom: 6, gap: 8, alignItems: "flex-start" },
   toggle: { alignSelf: "stretch", flexDirection: "row", gap: 4, padding: 4, borderRadius: 26, borderWidth: 1.5, borderColor: "rgba(29,20,48,0.14)" },
   toggleItem: { flex: 1, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
   toggleOn: { backgroundColor: C.textPrimary },
   toggleText: { fontFamily: font.bold, fontSize: 13, color: C.textPrimary },
-  toggleTextOn: { color: C.bg },
+  toggleTextOn: { color: PT ? onInk(PT) : C.bg },
   hint: { fontFamily: font.body, fontSize: 13, lineHeight: 18, color: C.textSecondary },
   chip: {
     height: 34, justifyContent: "center", paddingHorizontal: 12, borderRadius: 17,
@@ -181,7 +185,7 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   },
   chipActive: { backgroundColor: C.textPrimary, borderColor: C.textPrimary },
   chipText: { fontFamily: font.bold, fontSize: 13, color: C.textPrimary },
-  chipTextActive: { color: C.bg },
+  chipTextActive: { color: PT ? onInk(PT) : C.bg },
   scroll: { paddingHorizontal: 24, paddingBottom: 40, gap: 22 },
   empty: { fontFamily: font.body, color: C.textSecondary, fontSize: 14, textAlign: "center", marginTop: 32, paddingHorizontal: 24 },
   section: { gap: 2, marginTop: 4 },

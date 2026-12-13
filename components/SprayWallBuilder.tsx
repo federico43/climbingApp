@@ -868,7 +868,7 @@ function SprayWallBuilderBody({ imageSource, initialHolds = [], initialName = ""
               <Pressable key={t}
                 style={[styles.typeBtn, isActive && styles.typeBtnActive]}
                 onPress={() => setActiveType(t)}>
-                <Text style={styles.typeSymbol}>{TYPE_CONFIG[t].symbol}</Text>
+                <Text style={[styles.typeSymbol, isActive && styles.typeSymbolActive]}>{TYPE_CONFIG[t].symbol}</Text>
                 <Text style={[styles.typeLabel, isActive && styles.typeLabelActive]}>
                   {TYPE_CONFIG[t].label}
                 </Text>
@@ -1025,6 +1025,11 @@ function LevelStep({ name, level, saving, topInset, bottomInset, onPick, onBack,
 // Light, on the paper (restyle batch 5, Federico 2026-12-12: the spray wall
 // editor and its level step are not dark). §5 bar on top with the mint Save
 // pill; picks are ink, the rest outlined. The wall photo keeps its overlays.
+// Text on the editor's ink fills. Not the paper colour (#F2F1F0): the
+// old→Paper pass (theme/paper/legacy.tsx fix()) turns that into ink in light
+// mode, ink on ink.
+const ON_INK = "#F6F3ED"
+
 const stylesSheet = paperSheet((C) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#F2F1F0" },
 
@@ -1062,7 +1067,7 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   },
   varTabActive: { backgroundColor: "#1D1430" },
   varTabText: { fontFamily: font.bold, fontSize: 13, color: "#1D1430" },
-  varTabTextActive: { color: "#F2F1F0" },
+  varTabTextActive: { color: ON_INK },
   varDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#2F9E63" },
   metaRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   // Wraps to a second line on narrow screens.
@@ -1098,7 +1103,7 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   },
   typePillActive: { backgroundColor: "#1D1430", borderColor: "#1D1430" },
   typePillTxt: { fontFamily: font.bold, fontSize: 12, color: "#1D1430" },
-  typePillTxtActive: { color: "#F2F1F0" },
+  typePillTxtActive: { color: ON_INK },
 
   imageContainer: { flex: 1, overflow: "hidden" },
   darkOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.58)" },
@@ -1130,8 +1135,9 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   },
   typeBtnActive: { backgroundColor: "#1D1430", borderColor: "#1D1430" },
   typeSymbol: { fontSize: 16, color: "#1D1430" },
+  typeSymbolActive: { color: ON_INK },
   typeLabel: { fontFamily: font.bold, fontSize: 13, color: "#1D1430" },
-  typeLabelActive: { color: "#F2F1F0" },
+  typeLabelActive: { color: ON_INK },
 
   selectedControls: { gap: 14 },
   sliderRow: { flexDirection: "row", alignItems: "center", gap: 14 },
@@ -1144,14 +1150,14 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   },
   handBtnActive: { backgroundColor: "#1D1430", borderColor: "#1D1430" },
   handBtnText: { fontFamily: font.bold, fontSize: 13, color: "#1D1430" },
-  handBtnTextActive: { color: "#F2F1F0" },
+  handBtnTextActive: { color: ON_INK },
   matchBtn: {
     minHeight: 46, justifyContent: "center", borderRadius: 14, alignItems: "center",
     borderWidth: 1.5, borderColor: "rgba(29,20,48,0.25)",
   },
   matchBtnActive: { backgroundColor: "#1D1430", borderColor: "#1D1430" },
   matchBtnText: { fontFamily: font.bold, fontSize: 14, color: "#1D1430" },
-  matchBtnTextActive: { color: "#F2F1F0" },
+  matchBtnTextActive: { color: ON_INK },
   bounceHint: { fontFamily: font.body, fontSize: 12.5, color: "#5E5866", textAlign: "center" },
   removeBtn: {
     borderWidth: 1.5, borderColor: "#1D1430", borderRadius: 24,

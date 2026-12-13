@@ -1,5 +1,5 @@
 import { font } from "@/theme/paper/tokens"
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { onInk, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { MAX_LEVEL, MIN_LEVEL, ROUTE_TYPES, ROUTE_TYPE_LABEL } from "@/utils/sequenceVariations"
 import { Ionicons } from "@expo/vector-icons"
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
@@ -170,7 +170,7 @@ export function RouteFilterBar({ filters, onChange, walls }: Props) {
 }
 
 // Paper (restyle 4b): an outlined search pill, outlined chips, ink when on.
-const sheet = paperSheet((C) => StyleSheet.create({
+const sheet = paperSheet((C, PT) => StyleSheet.create({
   wrap: { gap: 8 },
   searchRow: {
     flexDirection: "row", alignItems: "center", gap: 8,
@@ -191,6 +191,6 @@ const sheet = paperSheet((C) => StyleSheet.create({
   },
   chipActive: { backgroundColor: C.textPrimary, borderColor: C.textPrimary },
   chipText: { fontFamily: font.bold, fontSize: 12.5, color: C.textPrimary },
-  chipTextActive: { color: C.bg },
+  chipTextActive: { color: PT ? onInk(PT) : C.bg },
   chipDivider: { width: 1, height: 18, backgroundColor: C.border, marginHorizontal: 2 },
 }))

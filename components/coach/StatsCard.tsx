@@ -1,4 +1,4 @@
-import { paperSheet, useC, useSheet, type Palette } from "@/theme/paper/legacy"
+import { onInk, paperSheet, useC, useSheet, type Palette } from "@/theme/paper/legacy"
 import { font } from "@/theme/paper/tokens"
 import { cardSheet } from "@/components/coach/styles"
 import { BlockReviewView } from "@/components/BlockReviewView"
@@ -657,7 +657,7 @@ const stylesSheet = paperSheet((C, P) => StyleSheet.create({
     },
   periodActive: P ? { backgroundColor: P.ink } : { borderColor: C.green, backgroundColor: C.surfaceHigh },
   periodText: P ? { fontFamily: font.bodyBold, fontSize: 13, color: P.ink } : { fontSize: 13, fontWeight: "600", color: C.textSecondary },
-  periodTextActive: P ? { color: P.paper } : { color: C.textPrimary, fontWeight: "700" },
+  periodTextActive: P ? { color: onInk(P) } : { color: C.textPrimary, fontWeight: "700" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   tile: P
     ? { minWidth: 0, gap: 2, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 13, borderRadius: 16, borderWidth: 1.5, borderColor: P.outline }

@@ -1,4 +1,4 @@
-import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
+import { onInk, paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
 import { ScreenTop } from "@/components/paper/ScreenTop"
 import { font } from "@/theme/paper/tokens"
 import { ScreenGradient } from "@/components/ScreenGradient"
@@ -563,7 +563,7 @@ export default function SprayWallScreen() {
   )
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
+const stylesSheet = paperSheet((C, PT) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   // Screen root over ScreenGradient (paper + glow + grain show through).
   screen: { flex: 1 },
@@ -600,7 +600,7 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
     backgroundColor: C.textPrimary, borderColor: C.textPrimary,
   },
   wallChipText: { fontFamily: font.bold, fontSize: 13, color: C.textPrimary },
-  wallChipTextActive: { color: C.bg },
+  wallChipTextActive: { color: PT ? onInk(PT) : C.bg },
   wallChipAdd: {
     width: 36, paddingHorizontal: 0, alignItems: "center",
   },
@@ -674,5 +674,5 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   },
   modalBtnPrimary: { backgroundColor: C.textPrimary, borderColor: C.textPrimary },
   modalBtnText: { fontFamily: font.bold, fontSize: 14, color: C.textPrimary },
-  modalBtnTextPrimary: { color: C.bg },
+  modalBtnTextPrimary: { color: PT ? onInk(PT) : C.bg },
 }))

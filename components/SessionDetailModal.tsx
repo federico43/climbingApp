@@ -1,4 +1,4 @@
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { onInk, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { TimeColumn } from "@/components/home/day/TimeColumn"
 import { SectionLabel } from "@/components/paper/PaperRows"
 import { RoundButton, ScreenTop } from "@/components/paper/ScreenTop"
@@ -1188,7 +1188,7 @@ export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdat
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
+const stylesSheet = paperSheet((C, PT) => StyleSheet.create({
   coachedText: { fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase", color: C.textPrimary },
   coachedSeqRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   coachedSeqSends: { marginLeft: "auto", fontSize: 13, fontWeight: "800", color: C.green },
@@ -1208,7 +1208,7 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   actionRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   cancelText: { fontFamily: font.bodyBold, fontSize: 15, color: C.textPrimary },
   saveBtn: { backgroundColor: C.textPrimary, borderRadius: 17, height: 34, paddingHorizontal: 16, justifyContent: "center" },
-  saveBtnText: { fontFamily: font.bold, fontSize: 14, color: C.bg },
+  saveBtnText: { fontFamily: font.bold, fontSize: 14, color: PT ? onInk(PT) : C.bg },
 
   // ── Block card ──
   blockCard: { marginTop: 40, gap: 8 },

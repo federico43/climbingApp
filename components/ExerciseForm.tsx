@@ -1,5 +1,5 @@
 import { useHoldUpdates } from "@/utils/updateHold"
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { onInk, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { NavBar } from "@/components/paper"
 import { font } from "@/theme/paper/tokens"
 import { createExercise, ExerciseRow, listExercises, updateExercise, uploadPhoto } from "@/services/BoulderGraphService"
@@ -724,7 +724,7 @@ function LevelExercisePicker({ visible, type, title = "Pick a level", excludeIds
 
 // Paper §5 looks (restyle 4b): mono labels, soft-filled fields, options
 // as equal boxes (ink when picked), the ladder as numbered rows.
-const stylesSheet = paperSheet((C) => StyleSheet.create({
+const stylesSheet = paperSheet((C, PT) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   form: { paddingHorizontal: 24, paddingTop: 8, paddingBottom: 48 },
   label: { fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase", color: C.textSecondary, marginTop: 24, marginBottom: 8 },
@@ -739,7 +739,7 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   },
   chipActive: { backgroundColor: C.textPrimary, borderColor: C.textPrimary },
   chipText: { fontFamily: font.bold, fontSize: 13, color: C.textPrimary, textAlign: "center" },
-  chipTextActive: { color: C.bg },
+  chipTextActive: { color: PT ? onInk(PT) : C.bg },
   photoAddBtn: {
     borderWidth: 1.5, borderColor: C.border, borderStyle: "dashed", borderRadius: 14,
     minHeight: 56, alignItems: "center", justifyContent: "center",
@@ -775,7 +775,7 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   },
   ladderStepSelf: { backgroundColor: C.textPrimary, borderColor: C.textPrimary },
   ladderStepText: { fontFamily: font.bold, fontSize: 13, color: C.textPrimary },
-  ladderStepTextSelf: { color: C.bg },
+  ladderStepTextSelf: { color: PT ? onInk(PT) : C.bg },
   ladderNameSelf: { fontFamily: font.bold },
   ladderTag: { fontFamily: font.mono, fontSize: 9, letterSpacing: 1, color: C.green, marginTop: 2, textTransform: "uppercase" },
   ladderConnector: { height: 0 },
