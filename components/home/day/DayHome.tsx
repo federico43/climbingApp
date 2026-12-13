@@ -43,7 +43,7 @@ import { cardioShortChoices, useCardioDay, type CardioData } from "./useCardioDa
 import { useUpcoming } from "./useUpcoming"
 
 // The athlete Home (canvas "Athlete Plan Screen", Federico 2026-12-10;
-// docs/day-plan.md): two pages, Today · Coming up. (The third, Stats, moved
+// docs/day-plan.md): two pages, Today · Upcoming workouts. (The third, Stats, moved
 // to the coach's athlete page, Stats tab, Federico 2026-12-12:
 // components/coach/ClimbingStatsCard.tsx.) What Today
 // shows depends on the day: the workout planned for today's class, or for

@@ -751,7 +751,7 @@ console.log("planWorkout tests: focus change + builder swaps OK")
   const order = (w: { blocks: any[] }) => w.blocks.map(label).filter((x, i, all) => !(x === "S&C" && all[i - 1] === "S&C"))
   const make = (traits: Partial<PlanTraitsT>, more: Partial<PlanShape> = {}): PlanShape => ({ ...plan, traits: { ...D, ...traits }, ...more })
   type PlanTraitsT = import("@/utils/planTraits").PlanTraits
-  const tuesday = "2026-10-06", thursday = "2026-10-08", monday = start
+  const tuesday = "2026-10-06", monday = start
   const build = (p: PlanShape, i: number, today: string, built: BuiltPlanWorkout[] = []) => {
     const sp = workoutSpec(p, i, built, today)
     return { spec: sp, w: buildPlanWorkout(p, sp, lib, exercises, [], "green") }
