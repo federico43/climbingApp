@@ -41,3 +41,7 @@ app-example
 # generated native folders
 /ios
 /android
+
+# read-only diagnose output
+scripts/diagnose/out/
+scripts/single-session/out/
