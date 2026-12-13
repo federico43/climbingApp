@@ -288,7 +288,7 @@ export function useWorkout(protocolInput: Block[]) {
   }, [currentBlockIndex])
 
   const logAttempt = useCallback(
-    ({ success, video, notes, level, scData, highPoint, projectId, rpe, routeId, variation, fallReasons, videoId, reviewClip, reviewPrompted, pbv, pe, part, wall, tries, scReview }: Omit<Attempt, "blockIndex" | "type" | "timestamp">) => {
+    ({ success, video, notes, level, scData, highPoint, projectId, rpe, routeId, variation, fallReasons, videoId, reviewClip, reviewPrompted, pbv, pe, part, wall, tries, scReview, wentWell, wellNotes }: Omit<Attempt, "blockIndex" | "type" | "timestamp">) => {
       if (status !== "running" || !currentBlock) return
 
       const newAttempt: Attempt = {
@@ -312,6 +312,10 @@ export function useWorkout(protocolInput: Block[]) {
         ...(part != null ? { part } : {}),
         ...(wall ? { wall } : {}),
         ...(tries != null ? { tries } : {}),
+        // What went well (route exploration part 2). An empty list is kept:
+        // it tells the coach's Stats the question was asked.
+        ...(wentWell ? { wentWell } : {}),
+        ...(wellNotes ? { wellNotes } : {}),
         ...(scReview ? { scReview } : {}),
         blockIndex: currentBlockIndex,
         type: currentBlock.type,
