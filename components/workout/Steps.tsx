@@ -105,7 +105,7 @@ export function StepDeck({ steps, words, eyebrow, hint = "Swipe for the next ste
       key={i}
       accessible
       accessibilityLabel={`${label(i)}. ${s.replace(/\*/g, "")}`}
-      onLayout={measure ? (e) => setTallest((h) => Math.max(h, Math.ceil(e.nativeEvent.layout.height))) : undefined}
+      onLayout={measure ? (e) => { const height = Math.ceil(e.nativeEvent.layout.height); setTallest((h) => Math.max(h, height)) } : undefined}
       style={{
         width: cardW, minHeight: measure ? undefined : tallest || undefined, borderRadius: 26, borderWidth: 1.5, borderColor: t.outline,
         backgroundColor: t.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.55)", padding: 22,

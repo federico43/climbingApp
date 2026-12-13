@@ -1153,7 +1153,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
 
                     {l.repsCompleted != null && (
                       <Text style={styles.reviewDetail}>
-                        {amountLabel(l.repsCompleted, exUnit)}
+                        {Number(l.repsCompleted) === 0 ? "Skipped" : amountLabel(l.repsCompleted, exUnit)}
                         {l.weight ? ` · ${l.weight}${l.weightUnit ?? "kg"}` : ""}
                         {l.band != null && ladderIndexOf(l.band) >= 0 ? ` · ${comboLabel(BAND_LADDER[ladderIndexOf(l.band)])}` : ""}
                         {l.rpe ? ` · RPE ${l.rpe}` : ""}
@@ -2967,7 +2967,7 @@ const sheet = paperSheet((C) => StyleSheet.create({
   roundDropText: { flex: 1, fontSize: 14, fontWeight: "600", color: C.textPrimary, lineHeight: 19 },
   roundDropUndo: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: C.surfaceHigh },
   roundDropUndoText: { fontSize: 13, fontWeight: "700", color: C.textPrimary },
-  nextTimeCard: { width: "100%", backgroundColor: C.surface, borderRadius: 22, borderWidth: 1, borderColor: C.border, padding: 20, gap: 12 },
+  nextTimeCard: { width: "100%", borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.border, paddingTop: 16, gap: 12 },
   nextTimeTitle: { fontSize: 12, fontWeight: "800", color: C.green, letterSpacing: 1, textTransform: "uppercase" },
   nextTimeRow: { gap: 2 },
   nextTimeName: { fontSize: 15, fontWeight: "700", color: C.textPrimary },
@@ -3111,7 +3111,8 @@ const sheet = paperSheet((C) => StyleSheet.create({
   levelEmptyHint: { fontSize: 12.5, color: C.textMuted, fontStyle: "italic" },
 
   reviewContainer: { padding: 20, gap: 16 },
-  reviewRound: { backgroundColor: C.surface, borderRadius: 22, borderWidth: 1, borderColor: C.border, padding: 20, gap: 12 },
+  // Rows on the paper with hairlines, no cards (restyle rule, docs/design-system.md §12).
+  reviewRound: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.border, paddingTop: 16, gap: 12 },
   reviewRoundTitle: { fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.8, color: C.textMuted },
   reviewRow: { gap: 2 },
   reviewExerciseName: { fontSize: 15, fontWeight: "600", color: C.textPrimary },

@@ -96,9 +96,12 @@ function TabsWithPlan() {
         <Tabs.Screen
           name="plan"
           options={{
-            title: "Plan",
+            // Plan and Home show the same day-based Home: one tab, never both
+            // (index redirects here when there is a plan).
+            title: "Home",
+            href: hasPlan ? undefined : null,
             tabBarIcon: ({ focused, color }) => (
-              <Ionicons name={focused ? "calendar" : "calendar-outline"} size={22} color={color} />
+              <Ionicons name={focused ? "home" : "home-outline"} size={22} color={color} />
             ),
           }}
         />
