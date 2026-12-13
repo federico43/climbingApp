@@ -23,7 +23,7 @@ import {
 import { takeServerProjects } from "@/services/projects"
 import { dayStatusFor, parseDayStatus, shortVersion, type DayStatusEntry } from "@/utils/dayStatus"
 import { refreshClassSchedule, useClassSchedule } from "@/utils/classScheduleStore"
-import { alsoRows, columnParts, todayModel, todayWithCardio, type WorkoutInfo } from "@/utils/dayHome"
+import { alsoRows, columnParts, optionalCardioRow, todayModel, todayWithCardio, type WorkoutInfo } from "@/utils/dayHome"
 import { classesOfWeek, dayItems, followsDays, todayView, type PlanWorkout } from "@/utils/dayPlan"
 import { trainingDays } from "@/utils/extraSession"
 import { addDays, localDateStr } from "@/utils/planRotation"
@@ -59,7 +59,8 @@ interface HomeData {
   homeWorkoutId: string | null
   defaultClasses: string[]
   // Jump rope (on the same users row) and its sessions, read only when it's on.
-  cardio: CardioData
+  // Null until both have been read once.
+  cardio: CardioData | null
 }
 
 const NO_SESSIONS: SessionRow[] = []
@@ -101,20 +102,24 @@ export function DayHome() {
     const cardioOn = row?.cardioEnabled === true
     const [planWorkouts, cardioSessions] = await Promise.all([
       plan ? listPlanWorkouts(plan.$id).catch(() => [] as ProtocolRow[]) : [],
-      cardioOn ? listCardioSessions(userId).catch(() => []) : [],
+      cardioOn ? listCardioSessions(userId).catch(() => null) : [],
     ])
-    setDayEntries(parseDayStatus(row?.dayStatus))
+    // A users row that couldn't be read (offline) changes nothing it holds.
+    if (row) setDayEntries(parseDayStatus(row.dayStatus))
     takeServerTasks(row?.nextTasks)
     if (row) takeServerProjects(userId, row.project)
-    setData({
+    // Jump rope only from a fresh read: otherwise the last one stays, so a
+    // lost connection doesn't look like "jump rope off" (that cancels its reminders).
+    const cardio = row && cardioSessions ? { enabled: cardioOn, plan: cardioPlanOf(row), sessions: cardioSessions } : null
+    setData((prev) => ({
       plan,
       planWorkouts,
       sessions,
       templates,
       homeWorkoutId: row?.homeWorkoutId ?? null,
       defaultClasses: row?.defaultClasses ?? [],
-      cardio: { enabled: cardioOn, plan: cardioPlanOf(row), sessions: cardioSessions },
-    })
+      cardio: cardio ?? prev?.cardio ?? null,
+    }))
   }, [userId, takeServerTasks])
 
   useFocusEffect(
@@ -179,11 +184,16 @@ export function DayHome() {
 
   // Jump rope: its days are cards on Upcoming Workouts; today's is Today
   // when nothing else is left, else a row under Also today.
+  const cantDays = useMemo(
+    () => dayEntries.filter((e) => e.ref === CARDIO_REF && e.status === "cant").map((e) => e.day),
+    [dayEntries],
+  )
   const cardio = useCardioDay({
     userId,
     data: data?.cardio ?? null,
     today,
-    onPlan: (p) => setData((d) => (d ? { ...d, cardio: { ...d.cardio, plan: p } } : d)),
+    cantDays,
+    onPlan: (p) => setData((d) => (d?.cardio ? { ...d, cardio: { ...d.cardio, plan: p } } : d)),
     onDone: load,
   })
   const ropeEntry = dayStatusFor(dayEntries, today, CARDIO_REF)
@@ -246,7 +256,10 @@ export function DayHome() {
   const todayPage = useTodayPage({
     model,
     parts,
-    also: ropeRow ? [...alsoRows(view, info), ropeRow] : alsoRows(view, info),
+    also: [
+      ...alsoRows(view, info),
+      ...(ropeRow ? [ropeRow] : cardio.extra ? [optionalCardioRow(cardioMinutes(cardio.extra), CARDIO_PLACE)] : []),
+    ],
     featureBlocks,
     inProgress,
     actions: todayActions,

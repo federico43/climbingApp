@@ -33,6 +33,9 @@ export interface CardioDay {
   // Today's session while it's still to do (a jump rope day, and allowed: not
   // done, not right after yesterday's, the week not full).
   todo: TodaySession | null
+  // Not a jump rope day, but allowed all the same: they can still go (the old
+  // card's "Not a cardio day, but you can go"). An optional row on Today.
+  extra: TodaySession | null
   doneToday: boolean
   // The session on a day; `short` = the fewer rounds of "Short on time".
   sessionOn: (day: string, short?: boolean) => TodaySession | null
@@ -57,10 +60,12 @@ export function cardioShortChoices(session: TodaySession | null): ShortChoice[] 
   }]
 }
 
-export function useCardioDay({ userId, data, today, onPlan, onDone }: {
+export function useCardioDay({ userId, data, today, cantDays, onPlan, onDone }: {
   userId: string | null
+  // Null until the users row has been read (offline: nothing read yet).
   data: CardioData | null
   today: string
+  cantDays: string[]                 // jump rope days they said "I can't" to: no reminder
   onPlan: (plan: CardioPlan) => void // saved: show it at once
   onDone: () => void                 // a session closed: read again
 }): CardioDay {
@@ -79,18 +84,23 @@ export function useCardioDay({ userId, data, today, onPlan, onDone }: {
   const committed = !!plan?.committedAt
   const sessionDates = useMemo(() => (data?.sessions ?? []).map((r) => r.date), [data?.sessions])
 
-  // Every time the Home reads them: reminders only on days still to do, none once it's off.
+  // Every time the Home reads them: reminders only on days still to do, none
+  // once it's off. Only on what was read: a failed read (offline) gives no
+  // data, and the reminders already set stay.
   useEffect(() => {
     if (!data) return
-    syncCardioReminders(enabled ? plan : null, today, sessionDates)
-  }, [data, enabled, plan, today, sessionDates])
+    syncCardioReminders(enabled ? plan : null, today, sessionDates, cantDays)
+  }, [data, enabled, plan, today, sessionDates, cantDays])
 
   const live = committed ? plan : null
   const dates = useMemo(() => (live ? cardioDates(live.days, today, UPCOMING_DAYS) : []), [live, today])
-  const todo = useMemo(() => {
-    if (!live || !live.days.includes(weekdayOf(today))) return null
-    return canTrainToday(today, sessionDates, !!live.state?.painCap).ok ? todaySession(live, today, false) : null
+  const allowed = useMemo(() => {
+    if (!live || !canTrainToday(today, sessionDates, !!live.state?.painCap).ok) return null
+    return todaySession(live, today, false)
   }, [live, today, sessionDates])
+  const ropeDay = !!live && live.days.includes(weekdayOf(today))
+  const todo = ropeDay ? allowed : null
+  const extra = ropeDay ? null : allowed
 
   async function commit(days: Weekday[], time: string) {
     if (!userId) return
@@ -132,6 +142,7 @@ export function useCardioDay({ userId, data, today, onPlan, onDone }: {
     invite: enabled && !committed && !dismissed,
     dates,
     todo,
+    extra,
     doneToday: !!live && sessionDates.includes(today),
     sessionOn: (day, short = false) => (live ? todaySession(live, day, false, { short }) : null),
     start: (short) => setRunning({ short }),

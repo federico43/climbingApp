@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict"
 import {
-  alsoRows, blocksLine, cardioTodayModel, columnParts, dateBlock, nextLine, plannedLine, sheetLine, todayModel, todayWithCardio,
+  alsoRows, blocksLine, cardioTodayModel, columnParts, dateBlock, nextLine, optionalCardioRow, plannedLine, sheetLine, todayModel, todayWithCardio,
   type InfoOf,
 } from "@/utils/dayHome"
 import { dayItems, todayView, type AthleteClass, type PlanWorkout } from "@/utils/dayPlan"
@@ -140,6 +140,8 @@ function cls(id: string, date: string, start: number): AthleteClass {
   assert.equal(withRow.model, planned)
   assert.deepEqual(withRow.also, { key: "cardio", workout: null, name: "Jump rope", line: "11 min · Home" })
   assert.equal(todayWithCardio(planned, { ...rope, minutes: 7, status: "short" }, false).also?.line, "Short · 7 min · Home")
+  // Not a jump rope day but allowed: an optional row that starts it.
+  assert.deepEqual(optionalCardioRow(12, "Home"), { key: "cardio", workout: null, name: "Jump rope", line: "Optional · 12 min · Home" })
   assert.equal(todayWithCardio(planned, { ...rope, status: "cant" }, false).also, null)
   // Said "I can't" on a rest day: still Today, with the answer and Undo.
   assert.equal(todayWithCardio(rest, { ...rope, status: "cant" }, false).model.kind, "cardio")

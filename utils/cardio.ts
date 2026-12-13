@@ -507,7 +507,9 @@ export function recordSession(
  * day with a session done never rings. `nowMinutes` = minutes since local
  * midnight.
  */
-export function reminderDates(plan: CardioPlan, today: string, nowMinutes: number, sessionDates: string[], horizon = 14): { date: string; hour: number; minute: number }[] {
+export function reminderDates(
+  plan: CardioPlan, today: string, nowMinutes: number, sessionDates: string[], horizon = 14, skip: string[] = [],
+): { date: string; hour: number; minute: number }[] {
   if (!plan.committedAt || plan.days.length === 0) return []
   const [hour, minute] = plan.reminderTime.split(":").map(Number)
   const out: { date: string; hour: number; minute: number }[] = []
@@ -515,6 +517,8 @@ export function reminderDates(plan: CardioPlan, today: string, nowMinutes: numbe
     const date = addDaysStr(today, i)
     if (!plan.days.includes(weekdayOf(date))) continue
     if (sessionDates.includes(date)) continue
+    // The athlete told their coach "I can't" that day (users.dayStatus).
+    if (skip.includes(date)) continue
     if (i === 0 && hour * 60 + minute <= nowMinutes) continue
     // No ring on a day the plan won't let them train (week full under the
     // pain cap, or a session the day before).

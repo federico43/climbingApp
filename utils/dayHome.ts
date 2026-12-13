@@ -140,6 +140,13 @@ export function todayWithCardio(
   return { model, also: null }
 }
 
+// Jump rope on a day that isn't one of its days, when the plan allows it
+// (not done, nothing yesterday, the week not full): an optional row, like
+// the old cardio card's "Not a cardio day, but you can go".
+export function optionalCardioRow(minutes: number, place: string): AlsoRow {
+  return { key: "cardio", workout: null, name: "Jump rope", line: `Optional · ${minutes} min · ${place}` }
+}
+
 // The next thing, on the Rest page: "Tomorrow · From your coach · Trepa".
 export function nextLine(i: DayItem, today: string): string {
   return [
