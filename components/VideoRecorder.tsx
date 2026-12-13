@@ -1,4 +1,5 @@
 import { useHoldUpdates } from "@/utils/updateHold"
+import { font } from "@/theme/paper/tokens"
 import { DebugLogOverlay } from '@/components/DebugLogOverlay';
 import { useHoldTimerSound } from "@/services/timerSound"
 import { describeRecordingAudio, holdRecordingAudio } from "@/services/recordingAudio"
@@ -550,7 +551,7 @@ export default function VideoRecorder({ onFinish, onClose }: any) {
                 onPress={b.onPress}
                 hitSlop={6}
               >
-                <Text style={[styles.previewBtnText, b.primary && { color: "#111" }]}>{b.label}</Text>
+                <Text style={[styles.previewBtnText, b.primary && { color: "#1D1430" }]}>{b.label}</Text>
               </Pressable>
             ))}
             {onClose && (
@@ -602,7 +603,7 @@ function RecordingPreview({ uri, onRetry, onUse }: { uri: string; onRetry: () =>
           onPress={onUse}
           hitSlop={10}
         >
-          <Text style={[styles.previewBtnText, { color: "#111" }]}>Use video</Text>
+          <Text style={[styles.previewBtnText, { color: "#1D1430" }]}>Use video</Text>
         </Pressable>
       </View>
       <DebugLogOverlay />
@@ -640,12 +641,14 @@ const styles = StyleSheet.create({
   recChip: {
     position: "absolute", top: 50, alignSelf: "center",
     flexDirection: "row", alignItems: "center", gap: 8,
-    paddingHorizontal: 14, paddingVertical: 7,
-    backgroundColor: "rgba(0,0,0,0.55)", borderRadius: 16,
+    paddingHorizontal: 14, height: 34,
+    backgroundColor: "rgba(14,12,18,0.62)", borderRadius: 17,
+    borderWidth: 1.5, borderColor: "rgba(255,255,255,0.28)",
   },
-  recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#FF3B30" },
+  // Media stay dark (restyle batch 5): the REC dot is mint, no red.
+  recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: "#8AD6A2" },
   recText: {
-    color: "white", fontSize: 13, fontWeight: "700", letterSpacing: 1.2,
+    color: "#F1ECE4", fontFamily: font.mono, fontSize: 12, letterSpacing: 1.4,
     fontVariant: ["tabular-nums"],
   },
 
@@ -653,8 +656,9 @@ const styles = StyleSheet.create({
   mutedChip: {
     position: "absolute", bottom: 190, alignSelf: "center",
     flexDirection: "row", alignItems: "center", gap: 6,
-    paddingHorizontal: 12, paddingVertical: 6,
-    backgroundColor: "rgba(0,0,0,0.55)", borderRadius: 14,
+    paddingHorizontal: 12, height: 32,
+    backgroundColor: "rgba(14,12,18,0.62)", borderRadius: 16,
+    borderWidth: 1.5, borderColor: "rgba(255,255,255,0.28)",
   },
   mutedText: { color: "white", fontSize: 12, fontWeight: "700" },
   mutedAction: { color: "white", fontSize: 12, fontWeight: "700", textDecorationLine: "underline", marginLeft: 4 },
@@ -665,18 +669,18 @@ const styles = StyleSheet.create({
     flexDirection: "row", gap: 10,
   },
   lensBtn: {
-    width: 36, height: 36, borderRadius: 18,
-    backgroundColor: "rgba(0,0,0,0.45)",
+    width: 40, height: 40, borderRadius: 20,
+    backgroundColor: "rgba(14,12,18,0.62)", borderWidth: 1.5, borderColor: "rgba(255,255,255,0.28)",
     alignItems: "center", justifyContent: "center",
   },
   lensBtnActive: {
-    backgroundColor: "rgba(255,255,255,0.9)",
+    backgroundColor: "#F1ECE4", borderColor: "#F1ECE4",
   },
   lensBtnText: {
-    color: "white", fontSize: 13, fontWeight: "700",
+    color: "#F1ECE4", fontFamily: font.bold, fontSize: 13,
   },
   lensBtnTextActive: {
-    color: "#111",
+    color: "#1D1430",
   },
 
   // Record button
@@ -690,7 +694,7 @@ const styles = StyleSheet.create({
     alignItems: "center", justifyContent: "center",
   },
   inner: {
-    backgroundColor: "#FF3B30",
+    backgroundColor: "#8AD6A2",
   },
 
   // Opaque cover over the (still mounted) camera: "Saving…" and failures
@@ -722,17 +726,18 @@ const styles = StyleSheet.create({
     flexDirection: "row", justifyContent: "space-between",
     paddingHorizontal: 20, gap: 12,
   },
+  // The dark tokens' bars: Retry outlined, Use video light with ink text.
   previewBtn: {
-    flex: 1, borderRadius: 24,
-    paddingVertical: 14, alignItems: "center", justifyContent: "center",
+    flex: 1, borderRadius: 32, minHeight: 64,
+    alignItems: "center", justifyContent: "center",
   },
   previewBtnSecondary: {
-    borderWidth: 1.5, borderColor: "white",
+    borderWidth: 1.5, borderColor: "rgba(255,255,255,0.28)", backgroundColor: "rgba(14,12,18,0.62)",
   },
   previewBtnPrimary: {
-    backgroundColor: "white",
+    backgroundColor: "#F1ECE4",
   },
   previewBtnText: {
-    fontSize: 16, fontWeight: "700", color: "white",
+    fontFamily: font.bold, fontSize: 16, color: "#F1ECE4",
   },
 })

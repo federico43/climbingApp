@@ -103,5 +103,5 @@ export default function SprayWallBuilderScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#0a0a0a" },
+  safe: { flex: 1, backgroundColor: "#F2F1F0" },
 })

@@ -2,7 +2,8 @@ import { handsAfterBounce, type HandLetter } from "@/utils/sprayHands"
 import { useHoldUpdates } from "@/utils/updateHold"
 import { BoulderLevelOptions } from "@/utils/boulderColours"
 import { sequenceLevelColour } from "@/utils/sprayBlocks"
-import { PaperDark, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { paperSheet, useSheet } from "@/theme/paper/legacy"
+import { font } from "@/theme/paper/tokens"
 import { getDisplayRadius, pixelsToFractionRadius } from "@/utils/holdRadius"
 import { useImageSize } from "@/utils/useImageSize"
 import {
@@ -55,12 +56,11 @@ function ResizeSlider({ value, onChange }: { value: number; onChange: (v: number
 }
 
 const sliderStylesSheet = paperSheet((C) => StyleSheet.create({
-  track: { flex: 1, height: 4, backgroundColor: "#333", borderRadius: 2, justifyContent: "center" },
-  fill:  { height: 4, backgroundColor: C.green, borderRadius: 2 },
+  track: { flex: 1, height: 4, backgroundColor: "rgba(29,20,48,0.14)", borderRadius: 2, justifyContent: "center" },
+  fill:  { height: 4, backgroundColor: "#1D1430", borderRadius: 2 },
   thumb: {
     position: "absolute", width: 22, height: 22, borderRadius: 11,
-    backgroundColor: "#fff", marginLeft: -11, top: -9,
-    shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 4, elevation: 4,
+    backgroundColor: "#FFFFFF", marginLeft: -11, top: -9, borderWidth: 1.5, borderColor: "#1D1430",
   },
 }))
 
@@ -143,17 +143,13 @@ interface Props {
   onSave?: (name: string, data: { variations: RouteVariations; level: number; type: string }) => void
 }
 
-// Media screen: always dark Paper (photos and video read best on a dark frame).
+// The route editor sits on the paper (restyle batch 5: Federico wanted it
+// light, not dark); only the wall photo keeps its dark overlays.
 export function SprayWallBuilder(props: Props) {
-  return (
-    <PaperDark>
-      <SprayWallBuilderBody {...props} />
-    </PaperDark>
-  )
+  return <SprayWallBuilderBody {...props} />
 }
 
 function SprayWallBuilderBody({ imageSource, initialHolds = [], initialName = "", initialVariations, initialLevel, initialType, saving = false, originalOnly = false, onBack, onSave }: Props) {
-  const C = useC()
   const styles = useSheet(stylesSheet)
   // A reload here would lose unsaved work — see utils/updateHold.ts.
   useHoldUpdates()
@@ -679,15 +675,16 @@ function SprayWallBuilderBody({ imageSource, initialHolds = [], initialName = ""
         </View>
 
         <TextInput value={routeName} onChangeText={setRouteName}
-          placeholder="Route name..." placeholderTextColor="#555"
+          placeholder="Route name..." placeholderTextColor="#5E5866"
           style={styles.topBarInput} returnKeyType="done"
           onSubmitEditing={() => Keyboard.dismiss()} />
 
         {/* Right: save */}
         <View style={[styles.topBarRight]}>
           <Pressable onPress={handleSave}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-            <Text style={[styles.saveText, saving && { opacity: 0.4 }]}>
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            style={[styles.savePill, saving && { opacity: 0.4 }]}>
+            <Text style={styles.saveText}>
               {saving ? "Saving…" : "Save"}
             </Text>
           </Pressable>
@@ -796,12 +793,13 @@ function SprayWallBuilderBody({ imageSource, initialHolds = [], initialName = ""
                         const by    = cy + dist * Math.sin(angle)
                         const badgeLabel = holdBadge(hold, displayNums, afterBounce)
                         const badgeBg =
-                          hold.type === "start"  ? C.green :
-                          hold.type === "finish" ? C.yellow :
+                          // On the photo the badges keep the dark tokens.
+                          hold.type === "start"  ? "#8AD6A2" :
+                          hold.type === "finish" ? "#C3BACF" :
                           hold.type === "foot"   ? FOOT_COLOR :
                           hold.bounce            ? BOUNCE_COLOR :
                           "rgba(0,0,0,0.75)"
-                        const badgeFg = hold.type === "move" && !hold.bounce ? "#fff" : C.bg
+                        const badgeFg = hold.type === "move" && !hold.bounce ? "#fff" : "#0E0C12"
                         // Scale the badge with the circle so small holds get small numbers.
                         const badgeFont = Math.max(6, Math.min(12, r * 0.5))
                         return (
@@ -987,7 +985,7 @@ function LevelStep({ name, level, saving, topInset, bottomInset, onPick, onBack,
           {!!name.trim() && <Text style={styles.lvlSub} numberOfLines={1}>{name.trim()}</Text>}
         </View>
       </View>
-      {/* 2 × 4 grid: dark tiles, number and border in the flash colour. */}
+      {/* 2 × 4 grid: outlined boxes, the level's colour as a dot. */}
       <View style={styles.lvlGrid}>
         {[0, 1, 2, 3].map((r) => (
           <View key={r} style={styles.lvlGridRow}>
@@ -995,14 +993,16 @@ function LevelStep({ name, level, saving, topInset, bottomInset, onPick, onBack,
               const opt = BoulderLevelOptions.find((o) => o.value === sequenceLevelColour(n))
               const on = level === n
               const dim = level != null && !on
-              // Black would vanish on the dark screen: it shows as light grey.
-              const accent = opt?.value === "black" ? "#BDBDBD" : opt?.color ?? "#888"
+              // Paper (restyle batch 5): an outlined box with the level's gym
+              // colour as a dot; the picked one is ink.
+              const accent = opt?.color ?? "#5E5866"
               return (
                 <Pressable key={n} onPress={() => onPick(n)}
-                  style={[styles.lvlTile, { borderColor: accent + "80" },
-                    on && { borderColor: accent, backgroundColor: accent + "26" }, dim && styles.lvlTileDim]}>
-                  <Text style={[styles.lvlNum, { color: accent }]}>{n}</Text>
-                  {on && <Text style={[styles.lvlCheck, { color: accent }]}>✓</Text>}
+                  accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={`Level ${n}`}
+                  style={[styles.lvlTile, on && styles.lvlTileOn, dim && styles.lvlTileDim]}>
+                  <View style={[styles.lvlDot, { backgroundColor: accent }, on && { borderWidth: 1.5, borderColor: "#F2F1F0" }]} />
+                  <Text style={[styles.lvlNum, on && { color: "#F2F1F0" }]}>{n}</Text>
+                  {on && <Text style={[styles.lvlCheck, { color: "#F2F1F0" }]}>✓</Text>}
                 </Pressable>
               )
             })}
@@ -1022,73 +1022,83 @@ function LevelStep({ name, level, saving, topInset, bottomInset, onPick, onBack,
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
+// Light, on the paper (restyle batch 5, Federico 2026-12-12: the spray wall
+// editor and its level step are not dark). §5 bar on top with the mint Save
+// pill; picks are ink, the rest outlined. The wall photo keeps its overlays.
 const stylesSheet = paperSheet((C) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#000" },
+  screen: { flex: 1, backgroundColor: "#F2F1F0" },
 
   topBar: {
     flexDirection: "row", alignItems: "center",
-    paddingHorizontal: 12, paddingVertical: 12,
-    backgroundColor: "#0a0a0a",
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#2a2a2a",
+    paddingHorizontal: 12, paddingVertical: 10,
+    backgroundColor: "#F2F1F0",
+    borderBottomWidth: 1.5, borderBottomColor: "#1D1430",
   },
-  topBarLeft:  { flexDirection: "row", alignItems: "center", width: 88 },
-  topBarRight: { width: 48, alignItems: "flex-end" },
-  topBarIconBtn: { paddingHorizontal: 4 },
-  topBarBack:   { fontSize: 22, color: "#fff", opacity: 0.55 },
-  topBarAction: { fontSize: 20, color: "#fff", opacity: 0.7 },
-  topBarActionDisabled: { opacity: 0.2 },
+  topBarLeft:  { flexDirection: "row", alignItems: "center", width: 96 },
+  topBarRight: { width: 80, alignItems: "flex-end" },
+  topBarIconBtn: { paddingHorizontal: 5 },
+  topBarBack:   { fontSize: 22, color: "#1D1430" },
+  topBarAction: { fontSize: 20, color: "#1D1430" },
+  topBarActionDisabled: { opacity: 0.25 },
   topBarInput: {
     flex: 1, textAlign: "center",
-    fontSize: 15, fontWeight: "600", color: "#fff", paddingVertical: 4,
+    fontFamily: font.bold, fontSize: 16, color: "#1D1430", paddingVertical: 4,
   },
-  saveText: { fontSize: 15, fontWeight: "700", color: C.green },
+  savePill: {
+    height: 34, borderRadius: 17, borderWidth: 1.5, borderColor: "#1D1430", backgroundColor: "#8AD6A2",
+    paddingHorizontal: 14, alignItems: "center", justifyContent: "center",
+  },
+  saveText: { fontFamily: font.bold, fontSize: 14, color: "#1D1430" },
 
   // Meta bar
   metaBar: {
-    backgroundColor: "#0a0a0a", paddingHorizontal: 12, paddingBottom: 10, gap: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#2a2a2a",
+    backgroundColor: "#F2F1F0", paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10, gap: 8,
+    borderBottomWidth: 1, borderBottomColor: "rgba(29,20,48,0.12)",
   },
-  varTabs: { flexDirection: "row", gap: 8 },
+  varTabs: { flexDirection: "row", gap: 4, padding: 4, borderRadius: 26, borderWidth: 1.5, borderColor: "rgba(29,20,48,0.14)" },
   varTab: {
     flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6,
-    paddingVertical: 9, borderRadius: 12, backgroundColor: "#1c1c1c",
+    height: 36, borderRadius: 18,
   },
-  varTabActive: { backgroundColor: C.green },
-  varTabText: { fontSize: 13, fontWeight: "700", color: "#888" },
-  varTabTextActive: { color: C.bg },
-  varDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.green },
+  varTabActive: { backgroundColor: "#1D1430" },
+  varTabText: { fontFamily: font.bold, fontSize: 13, color: "#1D1430" },
+  varTabTextActive: { color: "#F2F1F0" },
+  varDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#2F9E63" },
   metaRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   // Wraps to a second line on narrow screens.
   typeCtrl: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 6 },
 
   // Level step (full screen on Save)
-  lvlScreen: { backgroundColor: C.bg, zIndex: 20, elevation: 20 },
+  lvlScreen: { backgroundColor: "#F2F1F0", zIndex: 20, elevation: 20 },
   lvlHeader: {
     flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#2a2a2a",
+    borderBottomWidth: 1.5, borderBottomColor: "#1D1430",
   },
-  lvlTitle: { fontSize: 20, fontWeight: "800", color: "#fff" },
-  lvlSub: { fontSize: 13, color: "#888", marginTop: 2 },
-  lvlGrid: { flex: 1, padding: 16, gap: 12 },
-  lvlGridRow: { flex: 1, flexDirection: "row", gap: 12, maxHeight: 150 },
+  lvlTitle: { fontFamily: font.bold, fontSize: 20, color: "#1D1430" },
+  lvlSub: { fontFamily: font.mono, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase", color: "#5E5866", marginTop: 2 },
+  lvlGrid: { flex: 1, paddingHorizontal: 24, paddingVertical: 16, gap: 10 },
+  lvlGridRow: { flex: 1, flexDirection: "row", gap: 10, maxHeight: 120 },
   lvlTile: {
-    flex: 1, borderRadius: 18, alignItems: "center", justifyContent: "center",
-    backgroundColor: C.surface, borderWidth: 2,
+    flex: 1, borderRadius: 16, alignItems: "center", justifyContent: "center", gap: 6,
+    borderWidth: 1.5, borderColor: "rgba(29,20,48,0.25)",
   },
-  lvlTileDim: { opacity: 0.45 },
-  lvlNum: { fontSize: 44, fontWeight: "800" },
-  lvlCheck: { position: "absolute", top: 8, right: 12, fontSize: 18, fontWeight: "800" },
-  lvlFooter: { paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#2a2a2a" },
-  lvlSave: { backgroundColor: C.green, borderRadius: 14, paddingVertical: 16, alignItems: "center" },
-  lvlSaveOff: { backgroundColor: "#1c1c1c" },
-  lvlSaveTxt: { fontSize: 16, fontWeight: "800", color: C.bg },
-  lvlSaveTxtOff: { color: "#666" },
+  lvlTileOn: { backgroundColor: "#1D1430", borderColor: "#1D1430" },
+  lvlTileDim: { opacity: 0.55 },
+  lvlDot: { width: 12, height: 12, borderRadius: 6 },
+  lvlNum: { fontFamily: font.black, fontSize: 34, color: "#1D1430" },
+  lvlCheck: { position: "absolute", top: 8, right: 12, fontSize: 16, fontWeight: "800" },
+  lvlFooter: { paddingHorizontal: 16, paddingTop: 12 },
+  lvlSave: { backgroundColor: "#1D1430", borderRadius: 32, minHeight: 64, alignItems: "center", justifyContent: "center" },
+  lvlSaveOff: { opacity: 0.5 },
+  lvlSaveTxt: { fontFamily: font.bold, fontSize: 17, color: "#F6F3ED" },
+  lvlSaveTxtOff: {},
   typePill: {
-    paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, backgroundColor: "#1c1c1c",
+    height: 32, justifyContent: "center", paddingHorizontal: 12, borderRadius: 16,
+    borderWidth: 1.5, borderColor: "rgba(29,20,48,0.25)",
   },
-  typePillActive: { backgroundColor: C.greenDeep, borderWidth: 1, borderColor: C.green },
-  typePillTxt: { fontSize: 12, fontWeight: "600", color: "#888" },
-  typePillTxtActive: { color: C.green },
+  typePillActive: { backgroundColor: "#1D1430", borderColor: "#1D1430" },
+  typePillTxt: { fontFamily: font.bold, fontSize: 12, color: "#1D1430" },
+  typePillTxtActive: { color: "#F2F1F0" },
 
   imageContainer: { flex: 1, overflow: "hidden" },
   darkOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.58)" },
@@ -1102,48 +1112,50 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   badgeText: { color: "#fff", fontSize: 9, fontWeight: "800" },
 
   controls: {
-    backgroundColor: "#0f0f0f",
+    backgroundColor: "#F2F1F0",
     paddingHorizontal: 20, paddingTop: 16, paddingBottom: 16,
+    borderTopWidth: 1, borderTopColor: "rgba(29,20,48,0.12)",
   },
   selectedOverlay: {
     position: "absolute", left: 0, right: 0, bottom: 0,
-    backgroundColor: "#0f0f0f",
+    backgroundColor: "#F2F1F0",
     paddingHorizontal: 20, paddingTop: 16, paddingBottom: 16,
+    borderTopWidth: 1, borderTopColor: "rgba(29,20,48,0.12)",
   },
-  typePicker: { flexDirection: "row", gap: 10 },
+  typePicker: { flexDirection: "row", gap: 8 },
   typeBtn: {
     flex: 1, flexDirection: "row", alignItems: "center",
-    justifyContent: "center", gap: 7, paddingVertical: 14,
-    borderRadius: 14, backgroundColor: "#1c1c1c",
+    justifyContent: "center", gap: 7, minHeight: 46,
+    borderRadius: 14, borderWidth: 1.5, borderColor: "rgba(29,20,48,0.25)",
   },
-  typeBtnActive: { backgroundColor: C.green },
-  typeSymbol: { fontSize: 16, color: "#fff" },
-  typeLabel: { fontSize: 14, fontWeight: "600", color: "#666" },
-  typeLabelActive: { color: C.bg },
+  typeBtnActive: { backgroundColor: "#1D1430", borderColor: "#1D1430" },
+  typeSymbol: { fontSize: 16, color: "#1D1430" },
+  typeLabel: { fontFamily: font.bold, fontSize: 13, color: "#1D1430" },
+  typeLabelActive: { color: "#F2F1F0" },
 
   selectedControls: { gap: 14 },
   sliderRow: { flexDirection: "row", alignItems: "center", gap: 14 },
-  sliderLabel: { fontSize: 13, fontWeight: "600", color: "#666", width: 36 },
+  sliderLabel: { fontFamily: font.mono, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase", color: "#5E5866", width: 40 },
   handRow: { flexDirection: "row", alignItems: "center", gap: 14 },
   handPicker: { flex: 1, flexDirection: "row", gap: 8 },
   handBtn: {
-    flex: 1, paddingVertical: 10, borderRadius: 10,
-    backgroundColor: "#1c1c1c", alignItems: "center",
+    flex: 1, minHeight: 40, justifyContent: "center", borderRadius: 14,
+    borderWidth: 1.5, borderColor: "rgba(29,20,48,0.25)", alignItems: "center",
   },
-  handBtnActive: { backgroundColor: C.green },
-  handBtnText: { fontSize: 13, fontWeight: "600", color: "#666" },
-  handBtnTextActive: { color: C.bg },
+  handBtnActive: { backgroundColor: "#1D1430", borderColor: "#1D1430" },
+  handBtnText: { fontFamily: font.bold, fontSize: 13, color: "#1D1430" },
+  handBtnTextActive: { color: "#F2F1F0" },
   matchBtn: {
-    paddingVertical: 12, borderRadius: 12, alignItems: "center",
-    borderWidth: 1.5, borderColor: "#333", backgroundColor: "#1c1c1c",
+    minHeight: 46, justifyContent: "center", borderRadius: 14, alignItems: "center",
+    borderWidth: 1.5, borderColor: "rgba(29,20,48,0.25)",
   },
-  matchBtnActive: { backgroundColor: C.greenDeep, borderColor: C.green },
-  matchBtnText: { fontSize: 14, fontWeight: "600", color: "#555" },
-  matchBtnTextActive: { color: C.green },
-  bounceHint: { fontSize: 12, color: "#999", textAlign: "center" },
+  matchBtnActive: { backgroundColor: "#1D1430", borderColor: "#1D1430" },
+  matchBtnText: { fontFamily: font.bold, fontSize: 14, color: "#1D1430" },
+  matchBtnTextActive: { color: "#F2F1F0" },
+  bounceHint: { fontFamily: font.body, fontSize: 12.5, color: "#5E5866", textAlign: "center" },
   removeBtn: {
-    backgroundColor: C.red, borderRadius: 12,
-    paddingHorizontal: 20, paddingVertical: 12, alignItems: "center",
+    borderWidth: 1.5, borderColor: "#1D1430", borderRadius: 24,
+    paddingHorizontal: 20, minHeight: 46, justifyContent: "center", alignItems: "center",
   },
-  removeBtnText: { color: "#fff", fontSize: 14, fontWeight: "700" },
+  removeBtnText: { fontFamily: font.bold, color: "#1D1430", fontSize: 14 },
 }))
