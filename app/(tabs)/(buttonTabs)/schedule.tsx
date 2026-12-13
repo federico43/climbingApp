@@ -1,4 +1,4 @@
-import { PaperThemeOverride, usePaperStatusBar } from "@/components/paper"
+import { StartBar } from "@/components/paper"
 import { PaperScope } from "@/theme/paper/legacy"
 import { useAuth } from "@/components/auth-context"
 
@@ -42,21 +42,17 @@ const MISSING_KEY = (user: string, weekStart: string) => `missing-usual-seen:${u
 // The athlete's week of classes, laid out like Google Calendar, opened from
 // the "This week" card on Plan. Tap a class with a free spot to join it (just
 // this week or every week); tap one of yours if you can't go.
-// The calendar is dark-only (calTheme), so shared Paper pieces on it
-// (settings button, intro sheets) stay dark in the light theme too.
+// On the paper since the restyle (batch 4a, 2026-12-12): the screen top
+// says how many classes are yours, Book a class is the ink bar.
 export default function ScheduleScreen() {
   return (
-    <PaperThemeOverride mode="dark">
-      <PaperScope>
-        <ScheduleScreenBody />
-      </PaperScope>
-    </PaperThemeOverride>
+    <PaperScope>
+      <ScheduleScreenBody />
+    </PaperScope>
   )
 }
 
 function ScheduleScreenBody() {
-  // The calendar is dark-only (calTheme): light status bar text in both themes.
-  usePaperStatusBar({ dark: true })
   const { userName } = useAuth()
   const me = userName || "you"
   const st = useClassSchedule()
@@ -280,13 +276,15 @@ function ScheduleScreenBody() {
         <TourSpot name="a-header">
         <CalendarHeader
           title={monthName(dates)}
+          name="My week"
+          hero={booked ? `${booked} class${booked > 1 ? "es" : ""}` : "No classes"}
+          toggle={!setup}
           onBack={() => router.back()}
           week={nextWeek ? "next" : "this"}
           canNext={!!st.nextWeek}
           onWeek={(w) => { setPick(w); exitMode() }}
           right={setup ? undefined : <TourSpot name="a-info"><IntroButton id="class-week-tour" /></TourSpot>}
-          summary={[
-            `${booked} booked`,
+          l2={[
             ...(pendingN ? [`${pendingN} pending`] : []),
             st.pkg ? (st.pkg.virtualTotal != null ? `${st.pkg.left} gym · ${st.pkg.virtualLeft} virtual left` : `${st.pkg.left} sessions left`) : "No package",
           ].join(" · ")}
@@ -307,7 +305,7 @@ function ScheduleScreenBody() {
           {st.status !== "ready" ? (
             st.status === "error"
               ? <Pressable onPress={() => refreshClassSchedule()}><Text style={s.note}>Couldn&apos;t load the classes. Tap to try again.</Text></Pressable>
-              : <ActivityIndicator color={C.green} />
+              : <ActivityIndicator color={C.greenDeep} />
           ) : !wk.published ? (
             <Text style={s.note}>Your coach hasn&apos;t published this week&apos;s classes yet.</Text>
           ) : mode ? (
@@ -323,7 +321,7 @@ function ScheduleScreenBody() {
           ) : !hasClasses ? (
             // First visit (or a week with nothing booked): say exactly what to do.
             <View style={s.welcome}>
-              <Ionicons name="hand-left-outline" size={22} color={C.green} />
+              <Ionicons name="hand-left-outline" size={22} color={C.ink} />
               <View style={{ flex: 1 }}>
                 <Text style={s.welcomeTitle}>{openCount ? "Pick your classes" : "No free spots left"}</Text>
                 <Text style={s.welcomeText}>
@@ -335,12 +333,12 @@ function ScheduleScreenBody() {
             </View>
           ) : (
             <View style={s.usualRow}>
-              <Ionicons name="repeat" size={15} color={C.textSecondary} />
+              <Ionicons name="repeat" size={16} color={C.textMuted} />
               <Text style={s.usual} numberOfLines={1}>
                 {usualText ? `Every week: ${usualText}` : "No fixed schedule"}
               </Text>
               <Pressable style={s.pill} hitSlop={6} onPress={() => setEditing(true)}>
-                <Ionicons name="create-outline" size={14} color={C.green} />
+                <Ionicons name="pencil" size={13} color={C.ink} />
                 <Text style={s.pillText}>{usualText ? "Change" : "Set one"}</Text>
               </Pressable>
             </View>
@@ -379,7 +377,20 @@ function ScheduleScreenBody() {
             />
           </View>
         ) : (
+          <>
           <TourSpot name="a-legend"><Legend keys={["mine", "open", "full", "pending", "blocked"]} /></TourSpot>
+          {/* Book an open class: the ink bar (was Google Calendar's "+"). */}
+          {!setup && !mode && !wide && wk.published && st.status === "ready" && (
+            <TourSpot name="a-fab" style={s.book}>
+              <StartBar
+                label="Book a class"
+                sub={openCount ? `${openCount} open class${openCount > 1 ? "es fit" : " fits"} around yours` : "No open class fits this week"}
+                icon="add"
+                onPress={() => setSheet({ kind: "book" })}
+              />
+            </TourSpot>
+          )}
+          </>
         )}
         </View>
         {wide && wk.published && st.status === "ready" && !mode && (
@@ -409,14 +420,7 @@ function ScheduleScreenBody() {
         </>)}
       </SafeAreaView>
 
-      {/* Book an open class (Google Calendar's "+"). */}
-      {!setup && !mode && !wide && wk.published && st.status === "ready" && (
-        <TourSpot name="a-fab" style={s.fab}>
-          <Pressable style={s.fabIn} onPress={() => setSheet({ kind: "book" })} accessibilityLabel="Book an open class">
-            <Ionicons name="add" size={30} color={C.onMint} />
-          </Pressable>
-        </TourSpot>
-      )}
+
       <Sheet visible={sheet?.kind === "book"} title="Book an open class" subtitle="Classes with a free spot that leave a rest day around yours." onClose={() => setSheet(null)}>
         {openToBook.length ? openToBook.map((c) => (
           <SheetOption
@@ -653,7 +657,7 @@ function Tile({
       onPress={onPress}
       style={({ pressed }) => [s.tile, primary && s.tilePrimary, disabled && { opacity: 0.4 }, pressed && { opacity: 0.8 }]}
     >
-      <Ionicons name={icon} size={22} color={primary ? C.green : C.textPrimary} />
+      <Ionicons name={icon} size={20} color={C.ink} />
       <Text style={s.tileTitle}>{title}</Text>
       <Text style={s.tileText}>{text}</Text>
     </Pressable>
@@ -664,59 +668,54 @@ const Chip = ({ text }: { text: string }) => <View style={s.chip}><Text style={s
 
 const s = StyleSheet.create({
   tiles: { flexDirection: "row", gap: 8 },
-  policy: { fontFamily: KF.mono, fontSize: 10, color: C.label, letterSpacing: 0.4 },
-  tile: { flex: 1, borderRadius: 16, borderWidth: 1, borderColor: C.border, backgroundColor: C.surfaceHigh, padding: 12, gap: 4, minHeight: 112 },
-  tilePrimary: { borderColor: C.green, backgroundColor: "rgba(138,214,162,0.08)" },
+  policy: { fontFamily: KF.mono, fontSize: 10, color: C.textMuted, letterSpacing: 0.8, textTransform: "uppercase" },
+  tile: { flex: 1, borderRadius: 16, borderWidth: 1.5, borderColor: C.outline, padding: 12, gap: 5, minHeight: 118 },
+  tilePrimary: { borderWidth: 2, borderColor: C.ink },
   tileTitle: { fontFamily: KF.bold, fontSize: 15, color: C.textPrimary },
-  tileText: { fontFamily: KF.body, fontSize: 11.5, color: C.textSecondary, lineHeight: 15 },
+  tileText: { fontFamily: KF.body, fontSize: 12, color: C.textMuted, lineHeight: 16 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  chip: { borderRadius: 10, borderWidth: 1, borderColor: C.border, paddingHorizontal: 9, paddingVertical: 4 },
-  chipText: { fontFamily: KF.mono, fontSize: 11, color: C.textSecondary },
-  fab: {
-    position: "absolute", right: 18, bottom: 84, width: 58, height: 58, borderRadius: 18, backgroundColor: C.green,
-    alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 10, shadowOffset: { width: 0, height: 4 },
-  },
+  chip: { borderRadius: 12, borderWidth: 1.5, borderColor: C.outline, paddingHorizontal: 9, paddingVertical: 4 },
+  chipText: { fontFamily: KF.mono, fontSize: 10, letterSpacing: 0.8, color: C.ink, textTransform: "uppercase" },
+  book: { paddingHorizontal: 16, paddingTop: 2, paddingBottom: 8 },
   side: { width: 360, flexGrow: 0, borderLeftWidth: 1, borderLeftColor: C.border },
-  sideTitle: { fontFamily: KF.mono, fontSize: 11, color: C.label, letterSpacing: 0.8 },
-  fabIn: { flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },
+  sideTitle: { fontFamily: KF.mono, fontSize: 10.5, color: C.ink, letterSpacing: 1.4, paddingBottom: 6, borderBottomWidth: 1.5, borderBottomColor: C.ink },
   moveBar: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6, gap: 10, borderTopWidth: 1, borderTopColor: C.border, backgroundColor: C.bg },
   fromTo: { flexDirection: "row", alignItems: "center", gap: 8 },
   ft: { flex: 1, borderRadius: 12, borderWidth: 1.5, borderStyle: "dashed", paddingHorizontal: 10, paddingVertical: 6 },
   ftFrom: { borderColor: C.textMuted },
-  ftTo: { borderColor: C.green },
+  ftTo: { borderColor: C.greenDeep },
   ftLabel: { fontFamily: KF.mono, fontSize: 9.5, color: C.textMuted },
   ftText: { fontFamily: KF.bold, fontSize: 13, color: C.textPrimary },
-  top: { paddingHorizontal: 16, gap: 10, marginBottom: 10 },
+  top: { paddingHorizontal: 24, gap: 10, marginBottom: 6 },
   welcome: {
-    flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 14, padding: 14,
-    backgroundColor: "rgba(138,214,162,0.10)", borderWidth: 1, borderColor: "rgba(138,214,162,0.35)",
+    flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12,
+    borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.border,
   },
-  welcomeTitle: { fontSize: 16, fontWeight: "800", color: C.textPrimary },
-  welcomeText: { fontSize: 13.5, color: C.textSecondary, marginTop: 2, lineHeight: 19 },
-  usual: { flex: 1, fontSize: 14, color: C.textPrimary, fontWeight: "600" },
-  usualRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  welcomeTitle: { fontFamily: KF.bold, fontSize: 17, color: C.textPrimary },
+  welcomeText: { fontFamily: KF.body, fontSize: 13, color: C.textMuted, marginTop: 2, lineHeight: 18 },
+  usual: { flex: 1, fontFamily: KF.body, fontSize: 14, color: C.textPrimary },
+  usualRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8, borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.border },
   pill: {
-    flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderColor: "rgba(138,214,162,0.45)",
-    backgroundColor: "rgba(138,214,162,0.10)", borderRadius: 16, paddingVertical: 6, paddingHorizontal: 12,
+    flexDirection: "row", alignItems: "center", gap: 6, borderWidth: 1.5, borderColor: C.outline,
+    borderRadius: 18, height: 36, paddingHorizontal: 12,
   },
-  pillText: { color: C.green, fontSize: 13, fontWeight: "800" },
-  lead: { fontSize: 14, color: C.textPrimary, lineHeight: 20 },
+  pillText: { fontFamily: KF.bold, color: C.ink, fontSize: 13 },
+  lead: { fontFamily: KF.body, fontSize: 14, color: C.textPrimary, lineHeight: 20 },
   banner: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8,
-    backgroundColor: "rgba(138,214,162,0.10)", borderWidth: 1, borderColor: "rgba(138,214,162,0.35)",
-    borderRadius: 12, padding: 12,
+    flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12,
+    paddingVertical: 12, borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.border,
   },
-  bannerTitle: { fontFamily: KF.poster, fontSize: 22, color: C.textPrimary, letterSpacing: -0.3 },
-  bannerText: { flex: 1, color: C.yellow, fontSize: 13, fontWeight: "600" },
-  bannerCancel: { color: C.textSecondary, fontSize: 13, fontWeight: "700" },
+  bannerTitle: { fontFamily: KF.mono, fontSize: 10.5, color: C.ink, letterSpacing: 1.4 },
+  bannerText: { flex: 1, fontFamily: KF.body, color: C.textMuted, fontSize: 13, lineHeight: 18 },
+  bannerCancel: { fontFamily: KF.mono, color: C.ink, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase", textDecorationLine: "underline" },
   warn: {
-    fontSize: 13, lineHeight: 19, color: C.yellow, backgroundColor: "rgba(138,214,162,0.08)",
-    borderRadius: 12, padding: 12, overflow: "hidden",
+    fontFamily: KF.body, fontSize: 13, lineHeight: 19, color: C.ink, paddingVertical: 10,
+    borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.border,
   },
-  note: { fontSize: 13, color: C.textSecondary, fontWeight: "600" },
-  hint: { fontSize: 12, color: C.yellow, marginTop: -4 },
+  note: { fontFamily: KF.body, fontSize: 13, color: C.textMuted },
+  hint: { fontFamily: KF.body, fontSize: 12, color: C.greenText, marginTop: -4 },
   stepper: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
-  step: { borderWidth: 1, borderColor: C.border, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 16 },
-  stepText: { color: C.textPrimary, fontSize: 14, fontWeight: "700" },
-  stepTime: { color: C.textPrimary, fontSize: 28, fontWeight: "800" },
+  step: { borderWidth: 1.5, borderColor: C.outline, borderRadius: 24, height: 48, justifyContent: "center", paddingHorizontal: 16 },
+  stepText: { fontFamily: KF.bold, color: C.ink, fontSize: 14 },
+  stepTime: { fontFamily: KF.black, color: C.ink, fontSize: 30 },
 })

@@ -134,9 +134,9 @@ export function SpotlightTour({ id, steps, ready = true }: { id: string; steps: 
 
 const s = StyleSheet.create({
   dim: { position: "absolute", backgroundColor: DIM },
-  ring: { position: "absolute", borderRadius: 14, borderWidth: 1.5, borderColor: C.green },
+  ring: { position: "absolute", borderRadius: 14, borderWidth: 2, borderColor: C.green },
   card: {
-    position: "absolute", backgroundColor: C.surface, borderRadius: 20, borderWidth: 1.5, borderColor: C.green,
+    position: "absolute", backgroundColor: C.surface, borderRadius: 20, borderWidth: 1.5, borderColor: C.ink,
     padding: 18, gap: 10,
   },
   steps: { flexDirection: "row", gap: 6 },
@@ -144,12 +144,12 @@ const s = StyleSheet.create({
     width: 22, height: 22, borderRadius: 11, borderWidth: 1, borderColor: C.border,
     alignItems: "center", justifyContent: "center",
   },
-  stepDotOn: { backgroundColor: C.green, borderColor: C.green },
+  stepDotOn: { backgroundColor: C.green, borderColor: C.ink },
   stepN: { fontFamily: KF.mono, fontSize: 10, color: C.textMuted },
-  title: { fontFamily: KF.poster, fontSize: 30, lineHeight: 30, color: C.textPrimary, letterSpacing: 0.3 },
-  text: { fontFamily: KF.body, fontSize: 15, lineHeight: 21, color: C.textSecondary },
+  title: { fontFamily: KF.bold, fontSize: 22, lineHeight: 26, color: C.ink },
+  text: { fontFamily: KF.body, fontSize: 15, lineHeight: 21, color: C.textMuted },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 4 },
   skip: { fontFamily: KF.mono, fontSize: 12, color: C.textMuted },
-  next: { backgroundColor: C.green, borderRadius: 22, paddingVertical: 11, paddingHorizontal: 22 },
-  nextText: { fontFamily: KF.bold, fontSize: 14, color: C.onMint },
+  next: { backgroundColor: C.ink, borderRadius: 22, paddingVertical: 11, paddingHorizontal: 22 },
+  nextText: { fontFamily: KF.bold, fontSize: 14, color: C.onInk },
 })

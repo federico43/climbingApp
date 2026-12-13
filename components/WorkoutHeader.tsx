@@ -4,16 +4,17 @@ import type { HeaderLeft } from "@/utils/blockTimer"
 import { Ionicons } from "@expo/vector-icons"
 import React, { useEffect, useState } from "react"
 import { Pressable, Text, View } from "react-native"
-import Svg, { Path } from "react-native-svg"
+import Svg, { Circle, Path } from "react-native-svg"
 
 type IconName = React.ComponentProps<typeof Ionicons>["name"]
 
-// The top of every workout screen (Federico's design 2026-12-08, the
-// project-bouldering-design canvas): the block's clock as a wide pill
-// (a bar fills behind the time as it runs, tap to pause), then back, ⋯,
-// minimise and close as 44 pt round buttons; under them a thin line with
-// one segment per block. No clock (not started, or no time limit): the
-// buttons sit on the right.
+// The top of every workout screen (restyle canvas batch 2, Federico
+// 2026-12-12): on the left, where you are in the workout, in a white pill
+// as tall as the round buttons, "Block 2 of 3" and a short mark per block
+// (outlined, so it shows on the paper); while a part runs, the running
+// clock takes its place: the same pill with an ink edge, mint filling
+// behind the time as it goes (tap to pause; every timer can be paused).
+// On the right: Back, ⋯, minimise and close as 40 pt outlined circles.
 
 export interface HeaderClock {
   total: number             // seconds
@@ -23,37 +24,43 @@ export interface HeaderClock {
   toggle: () => void
 }
 
+const ROW_H = 40
+
 export function WorkoutHeader({
-  clock, left, onBack, onMenu, onMinimize, onClose, blocks, current, fraction, started, topInset,
+  clock, left, onBack, onMenu, onMinimize, onClose, blocks, current, topInset,
 }: {
   clock: HeaderClock | null
   /** What the block shows on the left when no block clock runs (rounds ring, a label, a phase clock). */
   left?: HeaderLeft | null
-  /** The ⋯ button's wrapper, for the S&C tour's spotlight. */
   onBack?: () => void
   onMenu: () => void
   onMinimize?: () => void
   onClose: () => void
   blocks: number
   current: number
-  /** How far through the current block (0–1), when known. */
-  fraction: number | null
+  /** How far through the current block (0–1), when known. Kept for callers; the marks show the blocks. */
+  fraction?: number | null
   /** The current block has started. */
-  started: boolean
+  started?: boolean
   topInset: number
 }) {
   return (
-    <View style={{ paddingTop: topInset + 8, paddingHorizontal: 16, paddingBottom: 12 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 56 }}>
-        {clock ? <TimerPill clock={clock} /> : left ? <HeaderLeftView left={left} /> : <View style={{ flex: 1 }} />}
-        <View style={{ flexDirection: "row", gap: 6 }}>
+    <View style={{ paddingTop: topInset + 4, paddingHorizontal: 16, paddingBottom: 12 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: ROW_H }}>
+        {clock ? (
+          <TimerPill clock={clock} blocks={blocks} current={current} />
+        ) : left ? (
+          <HeaderLeftView left={left} blocks={blocks} current={current} />
+        ) : (
+          <BlockPill blocks={blocks} current={current} />
+        )}
+        <View style={{ flexDirection: "row", gap: 8 }}>
           {onBack && <HeaderButton icon="chevron-back" label="Back" onPress={onBack} />}
           <HeaderButton icon="ellipsis-horizontal" label="Block options" onPress={onMenu} />
           {onMinimize && <HeaderButton icon="chevron-down" label="Minimise workout" onPress={onMinimize} />}
           <HeaderButton icon="close" label="Exit workout" onPress={onClose} />
         </View>
       </View>
-      <Segments count={blocks} current={current} fraction={fraction} started={started} clock={clock} />
     </View>
   )
 }
@@ -65,11 +72,11 @@ export function HeaderButton({ icon, label, onPress }: { icon: IconName; label: 
       {({ pressed }) => (
         <View
           style={{
-            width: 44, height: 44, borderRadius: 22, borderWidth: 2, borderColor: t.ink,
-            alignItems: "center", justifyContent: "center", backgroundColor: pressed ? t.inputFill : "transparent",
+            width: ROW_H, height: ROW_H, borderRadius: ROW_H / 2, borderWidth: 1.5, borderColor: t.outline,
+            alignItems: "center", justifyContent: "center", backgroundColor: pressed ? t.inputFill : t.paper,
           }}
         >
-          <Ionicons name={icon} size={22} color={t.ink} />
+          <Ionicons name={icon} size={20} color={t.ink} />
         </View>
       )}
     </Pressable>
@@ -81,9 +88,51 @@ const clockText = (secs: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
 }
 
-// The block's time left, big, with a bar behind it that fills as time goes
-// by. Tap to pause / resume (every timer in the app can be paused).
-function TimerPill({ clock, tag, what = "in this block" }: { clock: HeaderClock; tag?: string; what?: string }) {
+// A mark per block: done in mint, this one in ink, the rest faint.
+function Marks({ blocks, current, width }: { blocks: number; current: number; width?: number }) {
+  const t = usePaper()
+  const n = Math.max(1, blocks)
+  const faint = t.mode === "dark" ? "rgba(241,236,228,0.18)" : "rgba(29,20,48,0.16)"
+  const w = width ?? (n > 3 ? 8 : 11)
+  return (
+    <View style={{ flexDirection: "row", gap: 3 }}>
+      {Array.from({ length: n }, (_, i) => (
+        <View key={i} style={{ width: w, height: 5, borderRadius: 3, backgroundColor: i < current ? t.mintDeep : i === current ? t.ink : faint }} />
+      ))}
+    </View>
+  )
+}
+
+function pillBase(t: ReturnType<typeof usePaper>) {
+  return {
+    flex: 1, minWidth: 0, height: ROW_H, borderRadius: ROW_H / 2, borderWidth: 1.5,
+    flexDirection: "row" as const, alignItems: "center" as const, justifyContent: "space-between" as const,
+    gap: 8, paddingLeft: 14, paddingRight: 12,
+    // White on the light paper, a light wash on the dark one.
+    backgroundColor: t.mode === "dark" ? "rgba(241,236,228,0.08)" : "#FFFFFF", borderColor: t.outline,
+  }
+}
+
+// Where you are: "Block 2 of 3" and the marks (or the block's own words).
+export function BlockPill({ blocks, current, text }: { blocks: number; current: number; text?: string }) {
+  const t = usePaper()
+  const n = Math.max(1, blocks)
+  const words = text ?? `Block ${current + 1} of ${n}`
+  return (
+    <View accessible accessibilityRole="text" accessibilityLabel={text ? `${text}. Block ${current + 1} of ${n}` : words} style={pillBase(t)}>
+      <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: font.mono, fontSize: 9.5, letterSpacing: 1.2, textTransform: "uppercase", color: t.ink }}>
+        {words}
+      </Text>
+      <Marks blocks={n} current={current} />
+    </View>
+  )
+}
+
+// The block's time left in the same pill, an ink edge, mint filling behind
+// it as time goes by. Tap to pause / resume.
+function TimerPill({ clock, tag, what = "in this block", blocks, current }: {
+  clock: HeaderClock; tag?: string; what?: string; blocks: number; current: number
+}) {
   const t = usePaper()
   const dark = t.mode === "dark"
   const { total, startedAt, now, paused, toggle } = clock
@@ -107,8 +156,8 @@ function TimerPill({ clock, tag, what = "in this block" }: { clock: HeaderClock;
     >
       <View
         style={{
-          height: 56, borderRadius: 28, overflow: "hidden", justifyContent: "center",
-          backgroundColor: dark ? "rgba(241,236,228,0.08)" : "rgba(18,16,20,0.06)",
+          height: ROW_H, borderRadius: ROW_H / 2, overflow: "hidden", borderWidth: 1.5, borderColor: t.ink,
+          backgroundColor: t.paper, justifyContent: "center",
         }}
       >
         <View
@@ -118,23 +167,22 @@ function TimerPill({ clock, tag, what = "in this block" }: { clock: HeaderClock;
             borderRightWidth: fill > 0 && fill < 1 ? 2 : 0, borderRightColor: t.mintDeep,
           }}
         />
-        <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 18, paddingRight: 14 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingLeft: 14, paddingRight: 12 }}>
           <Text
-            style={{
-              flex: 1, fontFamily: font.title, fontSize: 38, lineHeight: 46, color: t.ink,
-              fontVariant: ["tabular-nums"], opacity: paused ? 0.55 : 1,
-            }}
+            style={{ fontFamily: font.black, fontSize: 22, lineHeight: 26, color: t.ink, fontVariant: ["tabular-nums"], opacity: paused ? 0.55 : 1 }}
             numberOfLines={1}
           >
             {text}
           </Text>
           {paused ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Ionicons name="pause" size={14} color={t.ink} />
-              <Text style={{ fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, color: t.ink, textTransform: "uppercase" }}>Paused</Text>
+              <Ionicons name="pause" size={13} color={t.ink} />
+              <Text style={{ fontFamily: font.mono, fontSize: 9.5, letterSpacing: 1.2, color: t.ink, textTransform: "uppercase" }}>Paused</Text>
             </View>
-          ) : !!tag && (
-            <Text style={{ fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, color: t.ink, textTransform: "uppercase" }}>{tag}</Text>
+          ) : tag ? (
+            <Text style={{ fontFamily: font.mono, fontSize: 9.5, letterSpacing: 1.2, color: t.ink, textTransform: "uppercase" }}>{tag}</Text>
+          ) : (
+            <Marks blocks={blocks} current={current} width={12} />
           )}
         </View>
       </View>
@@ -142,88 +190,39 @@ function TimerPill({ clock, tag, what = "in this block" }: { clock: HeaderClock;
   )
 }
 
-// One segment per block: done ones solid, the current one filling with its
-// progress — its clock, or what the block reports (S&C set by set) — a
-// light tint before it starts, the rest faint.
-function Segments({ count, current, fraction, started, clock }: {
-  count: number; current: number; fraction: number | null; started: boolean; clock: HeaderClock | null
-}) {
-  const t = usePaper()
-  const faint = t.mode === "dark" ? "rgba(241,236,228,0.16)" : "rgba(18,16,20,0.14)"
-  const n = Math.max(1, count)
-  return (
-    <View
-      accessibilityRole="progressbar"
-      accessibilityLabel="Workout progress"
-      accessibilityValue={{ min: 0, max: n, now: current + 1, text: `Block ${current + 1} of ${n}${started ? "" : ", not started"}` }}
-      style={{ marginTop: 16, height: 6, flexDirection: "row", gap: 4 }}
-    >
-      {Array.from({ length: n }, (_, i) =>
-        i < current ? <View key={i} style={{ flex: 1, borderRadius: 3, backgroundColor: t.mintDeep }} />
-        : i > current ? <View key={i} style={{ flex: 1, borderRadius: 3, backgroundColor: faint }} />
-        : <CurrentSegment key={i} started={started} fraction={fraction} clock={clock} faint={faint} />
-      )}
-    </View>
-  )
-}
-
-function CurrentSegment({ started, fraction, clock, faint }: { started: boolean; fraction: number | null; clock: HeaderClock | null; faint: string }) {
-  const t = usePaper()
-  const elapsed = () => (clock && clock.total > 0 ? 1 - (clock.startedAt + clock.total * 1000 - clock.now()) / (clock.total * 1000) : null)
-  const [timed, setTimed] = useState(elapsed)
-  const { startedAt, total, now, paused } = clock ?? { startedAt: 0, total: 0, now: Date.now, paused: false }
-  useEffect(() => {
-    if (!total) { setTimed(null); return }
-    const tick = () => setTimed(1 - (startedAt + total * 1000 - now()) / (total * 1000))
-    tick()
-    const id = setInterval(tick, 1000)
-    return () => clearInterval(id)
-  }, [startedAt, total, now, paused])
-  const raw = timed ?? fraction
-  const f = started && raw != null ? Math.min(1, Math.max(0, raw)) : 0
-  const tint = t.mode === "dark" ? "rgba(138,214,162,0.32)" : "rgba(47,158,99,0.32)"
-  return (
-    <View style={{ flex: 1, borderRadius: 3, overflow: "hidden", backgroundColor: started ? faint : tint }}>
-      {f > 0 && <View style={{ width: `${f * 100}%`, height: "100%", backgroundColor: t.mintDeep }} />}
-    </View>
-  )
-}
-
-// The header's left from a block (utils/blockTimer.ts useHeaderLeft).
-export function HeaderLeftView({ left }: { left: HeaderLeft }) {
+// The header's left from a block (utils/blockTimer.ts useHeaderLeft): a
+// phase clock in the timer pill, the block's words in the block pill, or
+// S&C's rounds: a small ring with the round and the exercise (board S2).
+export function HeaderLeftView({ left, blocks = 1, current = 0 }: { left: HeaderLeft; blocks?: number; current?: number }) {
   const t = usePaper()
   if (left.kind === "clock") {
-    return <TimerPill clock={left} tag={left.tag} what={left.tag ? "" : "in this block"} />
+    return <TimerPill clock={left} tag={left.tag} what={left.tag ? "" : "in this block"} blocks={blocks} current={current} />
   }
-  if (left.kind === "label") {
-    return (
-      <Text
-        numberOfLines={2}
-        style={{ flex: 1, minWidth: 0, fontFamily: font.mono, fontSize: 12, lineHeight: 17, letterSpacing: 1.4, color: t.label, textTransform: "uppercase" }}
-      >
-        {left.text}
-      </Text>
-    )
-  }
+  if (left.kind === "label") return <BlockPill blocks={blocks} current={current} text={left.text} />
   const { round, rounds, exercise, exercises, done } = left
+  const total = Math.max(1, rounds * exercises)
   const doneSegs = done ? round * exercises : (round - 1) * exercises + (exercise - 1)
+  const frac = Math.min(1, Math.max(0, doneSegs / total))
+  const R = 9
+  const C = 2 * Math.PI * R
   return (
     <View
       accessible
       accessibilityLabel={`Round ${round} of ${rounds}${done ? " done" : `, exercise ${exercise} of ${exercises}`}`}
-      style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 }}
+      style={[pillBase(t), { justifyContent: "flex-start", gap: 9, paddingLeft: 7 }]}
     >
-      <View style={{ width: 56, height: 56 }}>
-        <RoundsRing rounds={rounds} exercises={exercises} done={doneSegs} current={done ? -1 : doneSegs} />
-        <View style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center" }}>
-          <Text style={{ fontFamily: font.title, fontSize: 22, color: t.ink, includeFontPadding: false }}>{round}</Text>
-        </View>
-      </View>
-      <View style={{ flexShrink: 1 }}>
-        <Text numberOfLines={1} style={{ fontFamily: font.title, fontSize: 19, lineHeight: 21, color: t.ink, textTransform: "uppercase" }}>
-          Round {round}/{rounds}
+      <Svg width={28} height={28} viewBox="0 0 28 28">
+        <Circle cx={14} cy={14} r={R} fill="none" stroke={t.hairline} strokeWidth={4} />
+        <Circle
+          cx={14} cy={14} r={R} fill="none" stroke={t.mintDeep} strokeWidth={4} strokeLinecap="round"
+          strokeDasharray={`${(C * frac).toFixed(1)} ${C.toFixed(1)}`} transform="rotate(-90 14 14)"
+        />
+      </Svg>
+      <View style={{ flexShrink: 1, gap: 1 }}>
+        <Text numberOfLines={1} style={{ fontFamily: font.mono, fontSize: 9.5, letterSpacing: 1.2, textTransform: "uppercase", color: t.ink }}>
+          {`Round ${round}/${rounds}`}
         </Text>
-        <Text numberOfLines={1} style={{ fontFamily: font.body, fontSize: 14, lineHeight: 18, color: t.textMuted }}>
+        <Text numberOfLines={1} style={{ fontFamily: font.mono, fontSize: 9.5, letterSpacing: 1.2, textTransform: "uppercase", color: t.muted }}>
           {done ? "Done" : `Exercise ${exercise}/${exercises}`}
         </Text>
       </View>

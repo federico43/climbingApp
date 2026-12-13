@@ -72,7 +72,7 @@ function TasksBody({ name, error, clearError }: { name: string; error: boolean; 
         <Text style={card.empty}>Remove one to add another.</Text>
       )}
       <Modal visible={!!sheet} animationType="slide" onRequestClose={() => setSheet(null)}>
-        {sheet && <TaskSheet task={sheet.task} onClose={() => setSheet(null)} insets={insets} />}
+        {sheet && <TaskSheet task={sheet.task} onClose={() => setSheet(null)} insets={insets} forName={name} />}
       </Modal>
     </View>
   )

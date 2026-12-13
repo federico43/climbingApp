@@ -1,4 +1,9 @@
-import { paperSheet, useSheet } from "@/theme/paper/legacy"
+import { paperSheet, usePaperScope, useSheet } from "@/theme/paper/legacy"
+import { Options, PaperSwitch, StartBar } from "@/components/paper"
+import { PaperSheet } from "@/components/paper/PaperSheet"
+import { SettingHelp, SettingName } from "@/components/paper/PaperRows"
+import { MonoLink, MonoText } from "@/components/home/day/parts"
+import { font } from "@/theme/paper/tokens"
 import { listDatedWorkouts, type AppUser, type ProtocolRow } from "@/services/BoulderGraphService"
 import { loadWeek } from "@/services/classSchedule"
 import {
@@ -42,6 +47,7 @@ export function AssignPanel({
   onRemove?: () => void
 }) {
   const s = useSheet(sheet)
+  const P = usePaperScope()
   const insets = useSafeAreaInsets()
   const { height } = useWindowDimensions()
   const today = localDateStr(new Date())
@@ -107,6 +113,112 @@ export function AssignPanel({
     !!pick && pick.plannedDate === date && (cls
       ? (pick.classId ? pick.classId === cls.id : pick.plannedClassStart === cls.start)
       : pick.plannedClassStart == null)
+
+  // Paper (canvas "App screens in the Home style", batch 3b): a sheet on the
+  // paper. Each day a row: its name in mono, its classes and On their own
+  // as boxes (picked = ink); Where, the others in the class, the sentence of
+  // what they'll see; Cancel and the ink bar at the bottom.
+  if (P) {
+    const box = (key: string, label: string, subs: string[], on: boolean, onPress: () => void, a11y: string) => (
+      <Pressable
+        key={key}
+        onPress={onPress}
+        accessibilityRole="radio"
+        accessibilityState={{ selected: on }}
+        accessibilityLabel={a11y}
+        style={({ pressed }) => [s.pBox, { borderColor: on ? P.ink : P.outline, backgroundColor: on ? P.ink : "transparent", opacity: pressed && !on ? 0.6 : 1 }]}
+      >
+        <Text numberOfLines={1} style={[s.pBoxText, { color: on ? P.paper : P.ink }]}>{label}</Text>
+        {subs.map((sub) => (
+          <Text key={sub} numberOfLines={1} style={[s.pBoxSub, { color: on ? "rgba(242,241,240,0.75)" : P.muted }]}>{sub}</Text>
+        ))}
+      </Pressable>
+    )
+    const barSub = !chosen ? undefined
+      : chosen.plannedClassStart != null ? `The ${clockLabel(chosen.plannedClassStart)} class`
+        : place === "home" ? "On their own · home" : `On their own · ${GYM_NAME}`
+    return (
+      <PaperSheet
+        visible={visible}
+        onClose={onClose}
+        title="Add to a class"
+        sub={`${workoutName} · ${first}'s days`}
+        footer={
+          <View style={s.pFooter}>
+            <Pressable onPress={onClose} accessibilityRole="button" style={({ pressed }) => [s.pCancel, { borderColor: P.outline, opacity: pressed ? 0.6 : 1 }]}>
+              <Text style={[s.pCancelText, { color: P.ink }]}>Cancel</Text>
+            </Pressable>
+            <StartBar
+              style={{ flex: 1 }}
+              label={confirmLabel}
+              sub={barSub}
+              icon="checkmark"
+              disabled={!chosen || busy}
+              onPress={() => chosen && onConfirm({ planned: chosen, replaceId: conflict?.$id ?? null, alsoIds: also ? others : [] })}
+            />
+          </View>
+        }
+      >
+        <View style={{ marginTop: 14 }}>
+          {loading && <ActivityIndicator style={{ marginVertical: 18 }} color={P.ink} />}
+          {!!error && <Text style={s.error}>{error}</Text>}
+          {!loading && days.map((d, i) => (
+            <View key={d.date} style={[s.pDay, i > 0 && { borderTopWidth: 1, borderTopColor: P.hairline }]}>
+              <MonoText color={P.ink} style={{ width: 54 }}>{d.date === today ? "Today" : `${weekdayShort(d.date)} ${Number(d.date.slice(8))}`}</MonoText>
+              <View style={s.pDayItems}>
+                {d.classes.map((c) => box(
+                  `c${c.start}`,
+                  `${clockLabel(c.start)} · ${GYM_NAME}`,
+                  c.workout && c.workout.$id !== movingId ? [`+ ${c.workout.name}`] : [],
+                  isPicked(d.date, c),
+                  () => setPick(plannedOf(d.date, c)),
+                  `${clockLabel(c.start)} class on ${d.date}`,
+                ))}
+                {d.classes.length === 0 && <MonoText style={s.pFree}>Free</MonoText>}
+                {box(
+                  "own",
+                  "On their own",
+                  d.own.filter((w) => w.$id !== movingId).map((w) => `+ ${w.name}`),
+                  isPicked(d.date, null),
+                  () => setPick(plannedOf(d.date, null, place)),
+                  `On their own on ${d.date}`,
+                )}
+              </View>
+            </View>
+          ))}
+          {!loading && <MonoLink label="Show next week" onPress={() => setPages((p) => p + 1)} style={{ marginTop: 12 }} />}
+        </View>
+
+        {chosen?.plannedClassStart == null && !!chosen && (
+          <View style={s.pSetting}>
+            <SettingName>Where</SettingName>
+            <Options
+              label="Where"
+              options={(["home", "gym"] as Place[]).map((p) => ({ key: p, label: p === "home" ? "Home" : GYM_NAME }))}
+              value={place}
+              onChange={setPlace}
+              style={{ marginTop: 10 }}
+            />
+          </View>
+        )}
+        {others.length > 0 && (
+          <View style={[s.pSetting, s.pSettingRow]}>
+            <View style={{ flex: 1 }}>
+              <SettingName>{`Also for the ${others.length} other${others.length !== 1 ? "s" : ""} in this class`}</SettingName>
+              <SettingHelp>{`They get their own copy of ${workoutName}.`}</SettingHelp>
+            </View>
+            <PaperSwitch value={also} onValueChange={setAlso} label="Also for the others in this class" />
+          </View>
+        )}
+        {!!chosen && (
+          <Text style={[s.pSentence, { color: P.ink, borderTopColor: P.hairline }]}>
+            {first} sees {workoutName} on <Text style={{ fontFamily: font.black }}>{relativeDay(chosen.plannedDate, today).toLowerCase()}, {plannedLabel(chosen)}</Text>.
+          </Text>
+        )}
+        {!!onRemove && !!current && <MonoLink label="Remove the date" onPress={onRemove} style={{ marginTop: 14 }} />}
+      </PaperSheet>
+    )
+  }
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -203,6 +315,19 @@ export function AssignPanel({
 }
 
 const sheet = paperSheet((C) => StyleSheet.create({
+  // Paper sheet (canvas batch 3b).
+  pDay: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
+  pDayItems: { flex: 1, flexDirection: "row", gap: 8 },
+  pBox: { flex: 1, minWidth: 0, minHeight: 46, borderRadius: 14, borderWidth: 1.5, justifyContent: "center", paddingHorizontal: 12, paddingVertical: 6, gap: 1 },
+  pBoxText: { fontFamily: font.bold, fontSize: 13 },
+  pBoxSub: { fontFamily: font.mono, fontSize: 8.5, letterSpacing: 0.8, textTransform: "uppercase" },
+  pFree: { flex: 1, paddingLeft: 12 },
+  pSetting: { marginTop: 18, paddingTop: 14, borderTopWidth: 1, borderTopColor: C.border },
+  pSettingRow: { flexDirection: "row", alignItems: "center", gap: 14 },
+  pSentence: { marginTop: 16, paddingTop: 12, borderTopWidth: 1, fontFamily: font.body, fontSize: 15, lineHeight: 21 },
+  pFooter: { flexDirection: "row", alignItems: "center", gap: 10 },
+  pCancel: { width: 110, height: 64, borderRadius: 32, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  pCancelText: { fontFamily: font.bold, fontSize: 17 },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", paddingHorizontal: 16 },
   card: { width: "100%", maxWidth: 460, backgroundColor: C.surface, borderRadius: 18, padding: 20, gap: 8 },
   title: { fontSize: 18, fontWeight: "800", color: C.textPrimary },

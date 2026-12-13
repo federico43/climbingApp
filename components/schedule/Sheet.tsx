@@ -56,8 +56,8 @@ export function Sheet({
         {poster ? <Text style={s.poster}>{poster}</Text> : null}
         <View style={s.head}>
           <Text style={[s.title, { flex: 1 }, poster ? s.titleSmall : null]}>{title}</Text>
-          <Pressable hitSlop={10} onPress={onClose} accessibilityLabel="Close">
-            <Ionicons name="close" size={22} color={C.textSecondary} />
+          <Pressable hitSlop={8} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" style={({ pressed }) => [s.close, pressed && { backgroundColor: C.surfaceHigh }]}>
+            <Ionicons name="close" size={18} color={C.ink} />
           </Pressable>
         </View>
         {subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}
@@ -118,38 +118,40 @@ export function SheetButton({
   )
 }
 
+// Paper (restyle 4a): the main action is the ink bar, the others outlined.
 const btn = StyleSheet.create({
-  green: { backgroundColor: C.green },
-  line: { borderWidth: 1, borderColor: C.border },
-  red: { borderWidth: 1, borderColor: "rgba(219,80,74,0.4)" },
+  green: { backgroundColor: C.ink },
+  line: { borderWidth: 1.5, borderColor: C.outline },
+  red: { borderWidth: 1.5, borderColor: C.ink },
 })
 const btnText = StyleSheet.create({
-  green: { color: C.onMint },
-  line: { color: C.textPrimary },
-  red: { color: C.red },
+  green: { color: C.onInk },
+  line: { color: C.ink },
+  red: { color: C.ink },
 })
 
 const s = StyleSheet.create({
-  scrim: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)" },
+  scrim: { flex: 1, backgroundColor: C.dim },
   sheet: {
-    backgroundColor: C.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28,
-    paddingHorizontal: 20, paddingTop: 10, gap: 12, maxHeight: "85%",
+    backgroundColor: C.surface, borderTopLeftRadius: 30, borderTopRightRadius: 30,
+    paddingHorizontal: 24, paddingTop: 10, gap: 12, maxHeight: "85%",
   },
   head: { flexDirection: "row", alignItems: "center", gap: 12 },
-  scrimWide: { backgroundColor: "rgba(0,0,0,0.3)" },
+  scrimWide: { backgroundColor: "rgba(29,20,48,0.25)" },
   side: {
     position: "absolute", right: 0, top: 0, bottom: 0, width: 420, maxHeight: "100%",
-    borderTopRightRadius: 0, borderBottomLeftRadius: 28, borderLeftWidth: 1, borderLeftColor: C.border,
+    borderTopRightRadius: 0, borderBottomLeftRadius: 30, borderLeftWidth: 1, borderLeftColor: C.border,
   },
-  grab: { width: 40, height: 4, borderRadius: 2, backgroundColor: C.surfaceHigh, alignSelf: "center", marginBottom: 4 },
-  title: { fontFamily: KF.title, fontSize: 22, color: C.textPrimary, letterSpacing: -0.2 },
-  titleSmall: { fontFamily: KF.bodyBold, fontSize: 15, color: C.textSecondary },
-  eyebrow: { fontFamily: KF.mono, fontSize: 10.5, color: C.green, letterSpacing: 0.8 },
-  poster: { fontFamily: KF.poster, fontSize: 48, lineHeight: 48, color: C.textPrimary, letterSpacing: -0.8, marginTop: -6 },
-  subtitle: { fontSize: 13, color: C.textSecondary, marginTop: -6 },
-  opt: { backgroundColor: C.surfaceHigh, borderWidth: 1, borderColor: C.border, borderRadius: 14, paddingVertical: 13, paddingHorizontal: 14 },
-  optTitle: { fontSize: 15, fontWeight: "700", color: C.textPrimary },
-  optDetail: { fontSize: 12, color: C.textSecondary, marginTop: 2 },
-  btn: { borderRadius: 12, paddingVertical: 13, alignItems: "center" },
-  btnText: { fontSize: 14, fontWeight: "800" },
+  grab: { width: 40, height: 5, borderRadius: 3, backgroundColor: "rgba(29,20,48,0.18)", alignSelf: "center", marginBottom: 6 },
+  close: { width: 36, height: 36, borderRadius: 18, borderWidth: 1.5, borderColor: C.outline, alignItems: "center", justifyContent: "center" },
+  title: { fontFamily: KF.bold, fontSize: 26, lineHeight: 30, color: C.ink },
+  titleSmall: { fontFamily: KF.bodyBold, fontSize: 15, lineHeight: 20, color: C.textMuted },
+  eyebrow: { fontFamily: KF.mono, fontSize: 10.5, color: C.textMuted, letterSpacing: 1.4 },
+  poster: { fontFamily: KF.black, fontSize: 30, lineHeight: 34, color: C.ink, marginTop: -4 },
+  subtitle: { fontFamily: KF.body, fontSize: 13, lineHeight: 18, color: C.textMuted, marginTop: -6 },
+  opt: { borderWidth: 1.5, borderColor: C.outline, borderRadius: 14, paddingVertical: 13, paddingHorizontal: 14 },
+  optTitle: { fontFamily: KF.bold, fontSize: 15, color: C.ink },
+  optDetail: { fontFamily: KF.body, fontSize: 12.5, color: C.textMuted, marginTop: 2 },
+  btn: { borderRadius: 28, minHeight: 52, paddingVertical: 14, paddingHorizontal: 18, alignItems: "center", justifyContent: "center" },
+  btnText: { fontFamily: KF.bold, fontSize: 15 },
 })

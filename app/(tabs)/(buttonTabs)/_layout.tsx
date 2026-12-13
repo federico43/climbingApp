@@ -16,7 +16,7 @@ import { Ionicons } from "@expo/vector-icons"
 import { font } from "@/theme/paper/tokens"
 import { Tabs } from "expo-router"
 import { useEffect } from "react"
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native"
+import { Pressable, StyleSheet, Text, View } from "react-native"
 import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import Animated, {
@@ -160,8 +160,8 @@ function TabsWithPlan() {
 // ─── Custom tab bar — adds MinimizedWorkoutBar above the default ──────────────
 
 // Every screen is Paper Mint now, so the bar follows the Paper light/dark
-// everywhere — except the class calendar, which is dark-only (calTheme).
-const DARK_ROUTES = new Set(["classes", "schedule"])
+// everywhere (the class calendar left its dark-only theme in the restyle).
+const DARK_ROUTES = new Set<string>()
 
 function CustomTabBar({ tabBarProps, hideBar }: { tabBarProps: BottomTabBarProps; hideBar: boolean }) {
   const route = tabBarProps.state.routes[tabBarProps.state.index]?.name
@@ -193,12 +193,6 @@ function TabBarBody({ tabBarProps, hideBar }: { tabBarProps: BottomTabBarProps; 
           currentIndex={ctx.workout.currentBlockIndex}
           totalBlocks={ctx.workout.totalBlocks}
           onExpand={ctx.expand}
-          onEnd={() => {
-            Alert.alert("Exit workout", "Are you sure you want to cancel this workout?", [
-              { text: "Keep going", style: "cancel" },
-              { text: "Exit", style: "destructive", onPress: ctx.endWorkout },
-            ])
-          }}
         />
       )}
       {hideBar ? (
@@ -265,20 +259,17 @@ function MinimizedWorkoutBar({
   currentIndex,
   totalBlocks,
   onExpand,
-  onEnd,
 }: {
   protocolName: string
   currentIndex: number
   totalBlocks: number
   onExpand: () => void
-  onEnd: () => void
 }) {
   const t = usePaperTheme()
-  const dark = t.mode === "dark"
   const pulse = useSharedValue(1)
 
   useEffect(() => {
-    // Live dot: mint, breathing while the workout runs in the background.
+    // Live dot: ink, breathing while the workout runs in the background.
     pulse.value = withRepeat(
       withTiming(0.35, { duration: 900, easing: Easing.inOut(Easing.quad) }),
       -1,
@@ -288,57 +279,36 @@ function MinimizedWorkoutBar({
 
   const pulseStyle = useAnimatedStyle(() => ({ opacity: pulse.value }))
 
+  // Restyle canvas (board "Workout minimised", Federico 2026-12-12: people
+  // don't notice the workout is minimised): a tall mint bar with a glow,
+  // "Workout in progress", "Back to workout" and an ink circle. Ending the
+  // workout stays inside it (its ✕), not on this bar.
   return (
-    <Pressable onPress={onExpand} accessibilityRole="button" accessibilityLabel={`Back to ${protocolName}`}>
-      <View style={[miniBarStyles.bar, { backgroundColor: t.tabBar, borderTopColor: t.hairline, borderBottomColor: t.hairline }]}>
-        <Animated.View
-          style={[
-            miniBarStyles.liveDot,
-            { backgroundColor: t.mint, borderColor: dark ? t.mint : t.ink },
-            dark && { shadowColor: t.mint, shadowOpacity: 0.8, shadowRadius: 6 },
-            pulseStyle,
-          ]}
-        />
-        <View style={{ flex: 1 }}>
-          <Text style={[miniBarStyles.title, { color: t.ink }]} numberOfLines={1}>{protocolName}</Text>
-          <Text style={[miniBarStyles.sub, { color: t.mintText }]}>
-            {`IN PROGRESS · BLOCK ${currentIndex + 1} OF ${totalBlocks}`}
-          </Text>
+    <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8 }}>
+      <Pressable
+        onPress={onExpand}
+        accessibilityRole="button"
+        accessibilityLabel={`${protocolName} in progress, block ${currentIndex + 1} of ${totalBlocks}. Back to workout`}
+        style={({ pressed }) => ({
+          height: 84, borderRadius: 42, backgroundColor: t.mint, flexDirection: "row", alignItems: "center", gap: 12,
+          paddingLeft: 24, paddingRight: 10, transform: [{ scale: pressed ? 0.98 : 1 }],
+          shadowColor: t.mint, shadowOpacity: 0.55, shadowRadius: 20, shadowOffset: { width: 0, height: 0 }, elevation: 6,
+        })}
+      >
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+            <Animated.View style={[{ width: 8, height: 8, borderRadius: 4, backgroundColor: "#1D1430" }, pulseStyle]} />
+            <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: font.mono, fontSize: 9.5, letterSpacing: 1.3, textTransform: "uppercase", color: "#1D1430" }}>
+              {`Workout in progress · block ${currentIndex + 1} of ${totalBlocks}`}
+            </Text>
+          </View>
+          <Text numberOfLines={1} style={{ fontFamily: font.bold, fontSize: 18, lineHeight: 22, color: "#1D1430" }}>Back to workout</Text>
         </View>
-        <Pressable
-          onPress={onExpand}
-          style={[miniBarStyles.iconBtn, { backgroundColor: t.mint, borderColor: dark ? t.mint : t.ink }]}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="Open workout"
-        >
-          <Ionicons name="chevron-up" size={18} color={t.onMint} />
-        </Pressable>
-        <Pressable
-          onPress={onEnd}
-          style={[miniBarStyles.iconBtn, { borderColor: t.ink }]}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="Exit workout"
-        >
-          <Ionicons name="close" size={18} color={t.ink} />
-        </Pressable>
-      </View>
-    </Pressable>
+        <View style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: "#1D1430", alignItems: "center", justifyContent: "center" }}>
+          <Ionicons name="arrow-up" size={22} color="#F2F1F0" />
+        </View>
+      </Pressable>
+    </View>
   )
 }
 
-const miniBarStyles = StyleSheet.create({
-  bar: {
-    flexDirection: "row", alignItems: "center",
-    paddingHorizontal: 16, paddingVertical: 10, gap: 12,
-    borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  liveDot: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.5 },
-  title: { fontSize: 15, fontFamily: font.bold },
-  sub: { fontSize: 10, fontFamily: font.mono, letterSpacing: 1.1, marginTop: 3 },
-  iconBtn: {
-    width: 34, height: 34, borderRadius: 17, borderWidth: 1.5,
-    alignItems: "center", justifyContent: "center",
-  },
-})

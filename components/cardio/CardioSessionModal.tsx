@@ -1,21 +1,23 @@
-import CustomButton from "@/components/customButton"
-import { PaperBackground, usePaper } from "@/components/paper"
-import { PaperScope, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { MonoText } from "@/components/home/day/parts"
+import { Options, PaperBackground, StartBar, usePaper } from "@/components/paper"
+import { RichLine, SectionLabel } from "@/components/paper/PaperRows"
+import { ScreenTop } from "@/components/paper/ScreenTop"
+import { StepList } from "@/components/workout/Steps"
+import { PaperScope } from "@/theme/paper/legacy"
 import { StatusBar } from "expo-status-bar"
 import { hasWorkoutToday, saveCardioPlan, saveCardioSession } from "@/services/cardio"
 import {
-  CAPACITY_TEST, coordinationPassed, protocolFor, protocolLabel, recordSession, recordTest, STOP_COUNTS, todaySession,
+  CAPACITY_TEST, coordinationPassed, protocolFor, protocolLabel, protocolMinutes, recordSession, recordTest, STOP_COUNTS, todaySession,
   type CardioAnswers, type CardioPlan, type CardioProtocol, type Outcome, type StopCount, type TodaySession,
 } from "@/utils/cardio"
 import { localDateStr } from "@/utils/planRotation"
-import { Ionicons } from "@expo/vector-icons"
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake"
 import { useEffect, useRef, useState } from "react"
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import { ActivityIndicator, Alert, Modal, ScrollView, View } from "react-native"
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context"
 import { CardioQuestions } from "./CardioQuestions"
 import { CardioTimer } from "./CardioTimer"
-import { NoteRow, ProtocolCard, StepList, type CardioNote } from "./CardioVisuals"
+import { NoteLines, ProtocolFacts, protocolExtra, ProtocolLine, type CardioNote } from "./CardioVisuals"
 
 // One jump rope session, full screen: the starting test (dry jumps, 3
 // attempts counting stops, then 5 × 30/30) or a regular session (the plan's
@@ -51,6 +53,8 @@ type ModalProps = {
   visible: boolean
   userId: string
   plan: CardioPlan
+  // "Short on time" on the Home: fewer rounds today (utils/cardio.ts todaySession).
+  short?: boolean
   onClose: () => void
   onSaved: (plan: CardioPlan) => void
 }
@@ -64,10 +68,8 @@ export function CardioSessionModal(props: ModalProps) {
   )
 }
 
-function SessionModal({ visible, userId, plan, onClose, onSaved }: ModalProps) {
-  const C = useC()
+function SessionModal({ visible, userId, plan, short = false, onClose, onSaved }: ModalProps) {
   const paper = usePaper()
-  const st = useSheet(stSheet)
   const [step, setStep] = useState<Step>({ k: "intro" })
   const [climbedHard, setClimbedHard] = useState<boolean | null>(null)
   const [stops, setStops] = useState<StopCount[]>([])
@@ -95,10 +97,10 @@ function SessionModal({ visible, userId, plan, onClose, onSaved }: ModalProps) {
     hasWorkoutToday(userId).then((hard) => {
       if (cancelled) return
       setClimbedHard(hard)
-      setSession(todaySession(planRef.current, localDateStr(new Date()), hard))
+      setSession(todaySession(planRef.current, localDateStr(new Date()), hard, { short }))
     })
     return () => { cancelled = true }
-  }, [visible, userId])
+  }, [visible, userId, short])
 
   // 10–20 minutes of rope with the phone on the floor: without this the
   // screen locks mid-session and the timer and its beeps stop.
@@ -109,6 +111,7 @@ function SessionModal({ visible, userId, plan, onClose, onSaved }: ModalProps) {
   }, [visible])
 
   const isTest = session?.kind === "test"
+  const name = isTest ? "Starting test" : "Jump rope cardio"
 
   function close() {
     if (step.k === "intro" || step.k === "result") { onClose(); return }
@@ -157,7 +160,7 @@ function SessionModal({ visible, userId, plan, onClose, onSaved }: ModalProps) {
 
   async function finishSession(a: CardioAnswers) {
     if (!session) return
-    const { plan: next, result } = recordSession(plan, today, a, !!climbedHard)
+    const { plan: next, result } = recordSession(plan, today, a, !!climbedHard, { short })
     const ok = await persist(next, {
       userId, date: today, kind: session.kind === "deload" ? "deload" : "session",
       step: session.step, cycle: session.cycle, protocol: JSON.stringify(session.protocol), answers: JSON.stringify(a),
@@ -182,56 +185,76 @@ function SessionModal({ visible, userId, plan, onClose, onSaved }: ModalProps) {
   }
 
   function body() {
-    if (!session) return <ActivityIndicator style={{ marginTop: 80 }} color={C.green} />
+    if (!session) {
+      return (
+        <View style={{ flex: 1 }}>
+          {top("Jump rope", null)}
+          <ActivityIndicator style={{ marginTop: 80 }} color={paper.ink} />
+        </View>
+      )
+    }
+    const timer = { name, onClose: close }
     switch (step.k) {
-      case "intro": return <Intro session={session} climbedHard={!!climbedHard} onStart={() => setStep(isTest || session.protocol.dryJumps ? { k: "dry", auto: true } : { k: "intervals", auto: true })} />
+      case "intro": return <Intro top={top} session={session} climbedHard={!!climbedHard} short={short} onStart={() => setStep(isTest || session.protocol.dryJumps ? { k: "dry", auto: true } : { k: "intervals", auto: true })} />
       case "dry": return (
-        <Timed key="dry" autoStart={step.auto} icon="footsteps-outline" title="Rope-less jumps" text="30 seconds. Jump and turn your wrists as if you had the rope.">
-          <CardioTimer series={1} workSec={30} restSec={0} label="Jump, no rope" onDone={() => setStep(isTest ? { k: "attempt", i: 0 } : { k: "intervals" })} />
+        <Timed key="dry" autoStart={step.auto} top={top("Rope-less jumps", "30 s")} text="30 seconds. Jump and *turn your wrists* as if you had the rope.">
+          <CardioTimer {...timer} series={1} workSec={30} restSec={0} label="Jump, no rope" sub="Rope-less jumps" onDone={() => setStep(isTest ? { k: "attempt", i: 0 } : { k: "intervals" })} />
         </Timed>
       )
       case "attempt": return (
-        <Timed key={`attempt-${step.i}`} icon="repeat-outline" title={`Attempt ${step.i + 1} of 3`} text="30 seconds with the rope. Count every time it stops — you'll enter the number at the end.">
-          <CardioTimer series={1} workSec={30} restSec={0} label="Jump rope" onDone={() => setStep({ k: "stops", i: step.i })} />
+        <Timed key={`attempt-${step.i}`} top={top(`Attempt ${step.i + 1} of 3`, "30 s with the rope")} text="30 seconds with the rope. *Count every time it stops* — you'll enter the number at the end.">
+          <CardioTimer {...timer} series={1} workSec={30} restSec={0} label="Jump rope" sub={`Attempt ${step.i + 1} of 3`} onDone={() => setStep({ k: "stops", i: step.i })} />
         </Timed>
       )
       case "stops": return (
-        <View style={st.center}>
-          <Text style={st.kicker}>Attempt {step.i + 1} of 3</Text>
-          <Text style={st.h1}>How many times did the rope stop?</Text>
-          {STOP_COUNTS.map((c) => (
-            <Pressable key={c} disabled={saving} onPress={() => afterAttempt(step.i, c)} style={[st.choice, saving && { opacity: 0.5 }]}>
-              <Text style={st.choiceText}>{STOP_LABEL[c]}</Text>
-            </Pressable>
-          ))}
-        </View>
+        <Page top={top("How many stops?", `Attempt ${step.i + 1} of 3`)}>
+          <RichLine text="How many times did *the rope stop*?" size={20} lineHeight={28} />
+          <Options
+            options={STOP_COUNTS.map((c) => ({ key: c, label: STOP_LABEL[c], disabled: saving }))}
+            value={null}
+            onChange={(c) => afterAttempt(step.i, c)}
+            columns={2}
+            label="How many times did the rope stop?"
+            style={{ marginTop: 18 }}
+          />
+        </Page>
       )
       case "capacity": return (
-        <Timed key="capacity" icon="pulse" title="5 × 30 s on / 30 s off" text="Jump 30 s, rest 30 s, 5 times. Pick a pace you think you could keep for 10 series.">
-          <CardioTimer series={5} workSec={30} restSec={30} label="Jump rope" onDone={() => setStep({ k: "questions" })} />
+        <Timed key="capacity" top={top("5 × 30 s on / 30 s off", "Only if the rope flows")} text="Jump *30 s*, rest *30 s*, *5 times*. Pick a pace you think you could keep for 10 series.">
+          <CardioTimer {...timer} series={5} workSec={30} restSec={30} label="Jump rope" onDone={() => setStep({ k: "questions" })} />
         </Timed>
       )
       case "intervals": return (
-        <Timed key="intervals" autoStart={step.auto} icon="pulse" title={protocolLabel(session.protocol)} text={intervalsText(session)}>
+        <Timed key="intervals" autoStart={step.auto} top={top("Jump rope intervals", protocolLabel(session.protocol), 2)} text={intervalsText(session)}>
           <CardioTimer
+            {...timer}
             series={session.protocol.series} workSec={session.protocol.workSec} restSec={session.protocol.restSec}
             doublesEverySec={session.protocol.doublesEverySec} label="Jump rope" onDone={() => setStep({ k: "questions" })}
           />
         </Timed>
       )
-      case "questions": return <CardioQuestions saving={saving} onDone={(a) => (isTest ? finishTest(a, stops) : finishSession(a))} />
-      case "result": return (
-        <Page footer={<CustomButton title="Done" onPress={onClose} />}>
-          <View style={st.hero}>
-            <View style={st.ring}><Ionicons name="checkmark" size={44} color={C.green} /></View>
-            <Text style={st.kicker}>Session saved</Text>
-            <Text style={st.h1}>{step.title}</Text>
-          </View>
-          <ProtocolCard p={step.next} kicker="Next session" />
-          {step.notes.map((n) => <NoteRow key={n.text} note={n} />)}
-        </Page>
+      case "questions": return (
+        <CardioQuestions top={top("How did it go?", "4 quick questions")} saving={saving} onDone={(a) => (isTest ? finishTest(a, stops) : finishSession(a))} />
       )
+      case "result": {
+        const extra = protocolExtra(step.next)
+        return (
+          <Page top={top(step.title, "Session saved")} footer={<StartBar label="Done" icon="checkmark" onPress={onClose} />}>
+            <SectionLabel>Next time</SectionLabel>
+            <View style={{ marginTop: 8 }}><ProtocolLine text={protocolLabel(step.next)} /></View>
+            <MonoText size={10.5} style={{ marginTop: 8 }}>{`About ${protocolMinutes(step.next)} min`}</MonoText>
+            {!!extra && <RichLine text={extra} style={{ marginTop: 12 }} />}
+            <NoteLines notes={step.notes} style={{ marginTop: 22 }} />
+          </Page>
+        )
+      }
     }
+  }
+
+  // Every screen of the session: close on the right, the session's name in
+  // mono, and what this screen is for as the big name with the side melt.
+  function top(hero: string, l2: string | null, l2Lines = 1) {
+    return <ScreenTop back="close" name={name} hero={hero} l2={l2} l2Lines={l2Lines} onBack={close} />
   }
 
   return (
@@ -240,14 +263,9 @@ function SessionModal({ visible, userId, plan, onClose, onSaved }: ModalProps) {
           insets read as zero and the header sits under the iOS status bar. */}
       <SafeAreaProvider>
       <PaperBackground>
-      {visible && <StatusBar style={paper.mode === "dark" ? "light" : "dark"} />}
-      <SafeAreaView style={st.screen}>
-        <View style={st.top}>
-          <Text style={st.topTitle}>{isTest ? "Starting test" : "Jump rope cardio"}</Text>
-          <Pressable onPress={close} hitSlop={10} accessibilityLabel="Close">
-            <Ionicons name="close" size={26} color={C.textSecondary} />
-          </Pressable>
-        </View>
+      {/* The melt runs under the status bar: light text on it. */}
+      {visible && <StatusBar style="light" />}
+      <SafeAreaView style={{ flex: 1 }}>
         {body()}
       </SafeAreaView>
       </PaperBackground>
@@ -256,58 +274,58 @@ function SessionModal({ visible, userId, plan, onClose, onSaved }: ModalProps) {
   )
 }
 
+type Top = (hero: string, l2: string | null, l2Lines?: number) => React.ReactNode
+
 // The session's only screen before the first timer: what today holds and
 // the first piece's instructions; Start runs that piece's timer directly.
-function Intro({ session, climbedHard, onStart }: { session: TodaySession; climbedHard: boolean; onStart: () => void }) {
-  const st = useSheet(stSheet)
-  const footer = <CustomButton title="Start" onPress={onStart} />
+function Intro({ top, session, climbedHard, short, onStart }: { top: Top; session: TodaySession; climbedHard: boolean; short: boolean; onStart: () => void }) {
   if (session.kind === "test") {
     return (
-      <Page footer={footer}>
-        <View style={st.heading}>
-          <Text style={st.kicker}>Session 1 · about 10 min</Text>
-          <Text style={st.h1Left}>{"Let's find your starting point"}</Text>
-        </View>
-        <StepList steps={[
-          { title: "Jumps without the rope", text: "30 s. Jump and turn your wrists as if you had it." },
-          { title: "Three attempts with the rope", text: "30 s each. Count every time the rope stops." },
-          { title: "5 × 30 s on / 30 s off", text: "Only if the rope flows. Then 4 quick questions." },
-        ]} />
+      <Page top={top("Your starting point", "Session 1 · about 10 min")} footer={<StartBar label="Start" sub="Starting test · 10 min" onPress={onStart} />}>
+        <StepList
+          style={{ paddingHorizontal: 0, marginTop: -14 }}
+          steps={[
+            "*Jumps without the rope*: 30 s. Jump and turn your wrists as if you had it.",
+            "*Three attempts with the rope*: 30 s each. Count every time the rope stops.",
+            "*5 × 30 s on / 30 s off*: only if the rope flows. Then 4 quick questions.",
+          ]}
+        />
       </Page>
     )
   }
   const notes: CardioNote[] = []
   if (session.kind === "deload") notes.push({ icon: "leaf-outline", text: "Light week: fewer series than usual." })
+  if (short) notes.push({ icon: "time-outline", text: "Short on time: fewer series today." })
   if (climbedHard) notes.push({ icon: "barbell-outline", text: "You trained today, so this one is a bit lighter." })
   if (session.slowDown) notes.push({ icon: "speedometer-outline", text: "Go a bit slower than last time.", tone: "warn" })
   if (session.protocol.dryJumps) notes.push({ icon: "footsteps-outline", text: "First, 30 s of jumps without the rope: jump and turn your wrists as if you had it." })
+  const min = protocolMinutes(session.protocol)
   return (
-    <Page footer={footer}>
-      <View style={st.heading}>
-        <Text style={st.kicker}>{session.kind === "deload" ? "Light week" : "Today"}</Text>
-        <Text style={st.h1Left}>Jump rope intervals</Text>
-      </View>
-      <ProtocolCard p={session.protocol} />
-      {notes.map((n) => <NoteRow key={n.text} note={n} />)}
+    <Page
+      top={top("Jump rope intervals", `${session.kind === "deload" ? "Light week" : "Today"} · ${min} min`)}
+      footer={<StartBar label="Start" sub={`Jump rope · ${min} min`} onPress={onStart} />}
+    >
+      <ProtocolFacts p={session.protocol} />
+      <NoteLines notes={notes} style={{ marginTop: 24 }} />
     </Page>
   )
 }
 
-// A scrolling page with its button pinned at the bottom, like the workout
-// blocks' screens.
-function Page({ children, footer }: { children: React.ReactNode; footer: React.ReactNode }) {
-  const st = useSheet(stSheet)
+// A scrolling page under the screen's top, with its button pinned at the
+// bottom, like the workout blocks' screens.
+function Page({ top, children, footer }: { top: React.ReactNode; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={st.page}>{children}</ScrollView>
-      <View style={st.footer}>{footer}</View>
+      {top}
+      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: 26, paddingBottom: 24 }}>{children}</ScrollView>
+      {footer ? <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 }}>{footer}</View> : null}
     </View>
   )
 }
 
 function intervalsText(session: TodaySession): string {
   const p = session.protocol
-  let t = `Jump ${p.workSec} s, rest ${p.restSec} s, ${p.series} times.`
+  let t = `Jump *${p.workSec} s*, rest *${p.restSec} s*, *${p.series} times*.`
   if (p.triplesOrHeavy) t += " Use triples or a heavy rope."
   else if (p.doublesEverySec) t += ` Do doubles or crosses every ${p.doublesEverySec} s.`
   if (session.slowDown) t += " Go a bit slower than last time."
@@ -318,50 +336,16 @@ function intervalsText(session: TodaySession): string {
 // doesn't run while the athlete is still reading; then the timer. Each step
 // gets its own key so a new piece always starts a fresh timer.
 // `autoStart`: the session intro already showed these instructions.
-function Timed({ title, text, icon, autoStart, children }: {
-  title: string; text: string | null; icon: React.ComponentProps<typeof Ionicons>["name"]
-  autoStart?: boolean; children: React.ReactNode
+function Timed({ top, text, autoStart, children }: {
+  top: React.ReactNode; text: string | null; autoStart?: boolean; children: React.ReactNode
 }) {
-  const C = useC()
-  const st = useSheet(stSheet)
   const [started, setStarted] = useState(!!autoStart)
   if (!started) {
     return (
-      <Page footer={<CustomButton title="Start" onPress={() => setStarted(true)} />}>
-        <View style={[st.hero, { flexGrow: 1, justifyContent: "center" }]}>
-          <View style={st.ring}><Ionicons name={icon} size={44} color={C.green} /></View>
-          <Text style={st.h1}>{title}</Text>
-          {text ? <Text style={st.lead}>{text}</Text> : null}
-        </View>
+      <Page top={top} footer={<StartBar label="Start" onPress={() => setStarted(true)} />}>
+        {text ? <RichLine text={text} size={20} lineHeight={28} /> : null}
       </Page>
     )
   }
-  return (
-    <ScrollView contentContainerStyle={st.timed}>
-      <Text style={st.kicker}>{title}</Text>
-      {children}
-    </ScrollView>
-  )
+  return <>{children}</>
 }
-
-const stSheet = paperSheet((C) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: C.bg },
-  top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 12 },
-  topTitle: { fontSize: 13, fontWeight: "800", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 1 },
-  page: { flexGrow: 1, padding: 20, gap: 12 },
-  footer: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 20 },
-  heading: { gap: 6, marginBottom: 6, marginTop: 4 },
-  hero: { alignItems: "center", gap: 10, paddingVertical: 12 },
-  h1Left: { fontSize: 28, fontWeight: "800", color: C.textPrimary, letterSpacing: -0.4 },
-  center: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 28, gap: 14 },
-  timed: { alignItems: "center", padding: 24, gap: 8 },
-  ring: {
-    width: 96, height: 96, borderRadius: 48, backgroundColor: "rgba(111,207,151,0.12)",
-    borderWidth: 1, borderColor: "rgba(111,207,151,0.35)", alignItems: "center", justifyContent: "center",
-  },
-  h1: { fontSize: 24, fontWeight: "800", color: C.textPrimary, textAlign: "center", letterSpacing: -0.3 },
-  kicker: { fontSize: 12, fontWeight: "700", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.8 },
-  lead: { fontSize: 18, lineHeight: 26, color: C.textPrimary, textAlign: "center", fontWeight: "600" },
-  choice: { width: "100%", maxWidth: 340, backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, borderRadius: 14, paddingVertical: 16, alignItems: "center" },
-  choiceText: { fontSize: 16, fontWeight: "700", color: C.textPrimary },
-}))

@@ -1,4 +1,5 @@
 import { paperSheet, useC, useSheet, type Palette } from "@/theme/paper/legacy"
+import { font } from "@/theme/paper/tokens"
 import { cardSheet } from "@/components/coach/styles"
 import { BlockReviewView } from "@/components/BlockReviewView"
 import type { useAthleteStats } from "@/hooks/useAthleteStats"
@@ -10,6 +11,7 @@ import {
 } from "@/utils/athleteStats"
 import { shortDay } from "@/utils/athleteStatsData"
 import { localDateStr, PLAN_FOCUS_LABEL, PLAN_WEEKS, planWeek } from "@/utils/planRotation"
+import { planTraits, presetFor } from "@/utils/planTraits"
 import { BoulderLevelOptions } from "@/utils/boulderColours"
 import { MOVEMENT_TYPE_LABEL } from "@/utils/movementTypes"
 import { Ionicons } from "@expo/vector-icons"
@@ -102,14 +104,18 @@ export function StatsCard({ columns, data }: { columns: 2 | 3; data: ReturnType<
   )
 }
 
+// Plans have no focus any more (2026-12-10): the plan's name.
 function planTitle(p: TrainingPlanRow): string {
   if (p.kind === "conditioning") return "Conditioning block"
-  return p.focus ? `${PLAN_FOCUS_LABEL[p.focus]} block` : p.name
+  return p.name
 }
 
+// An old plan's focus, else the plan's preset ("Endurance") or Custom.
 function planChipLabel(p: TrainingPlanRow): string {
   const running = localDateStr(new Date()) <= p.windowEnd
-  const label = p.kind === "conditioning" ? "Conditioning" : p.focus ? PLAN_FOCUS_LABEL[p.focus] : null
+  const label = p.kind === "conditioning" ? "Conditioning"
+    : p.focus ? PLAN_FOCUS_LABEL[p.focus]
+    : presetFor(planTraits(p).cycle)?.label ?? "Custom"
   return `${shortDay(p.windowStart)}${label ? ` · ${label}` : ""}${running ? " · now" : ""}`
 }
 
@@ -636,25 +642,35 @@ function DensityPanel({ sessions, outer, width }: { sessions: DensitySessionStat
   )
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
+// Paper (canvas batch 3a): the periods as the Stats toggle (an outlined pill,
+// the picked one ink), tiles and panels outlined on the paper.
+const stylesSheet = paperSheet((C, P) => StyleSheet.create({
   sample: { fontSize: 11, fontWeight: "700", color: C.yellow, textTransform: "uppercase", letterSpacing: 0.6 },
-  periods: { flexDirection: "row", gap: 8 },
-  period: {
-    flex: 1, minHeight: 40, borderRadius: 10, borderWidth: 1, borderColor: C.border,
-    backgroundColor: C.bg, alignItems: "center", justifyContent: "center",
-  },
-  periodActive: { borderColor: C.green, backgroundColor: C.surfaceHigh },
-  periodText: { fontSize: 13, fontWeight: "600", color: C.textSecondary },
-  periodTextActive: { color: C.textPrimary, fontWeight: "700" },
+  periods: P
+    ? { flexDirection: "row", gap: 4, padding: 4, borderRadius: 26, borderWidth: 1.5, borderColor: P.rail, marginTop: 2 }
+    : { flexDirection: "row", gap: 8 },
+  period: P
+    ? { flex: 1, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", paddingHorizontal: 6 }
+    : {
+      flex: 1, minHeight: 40, borderRadius: 10, borderWidth: 1, borderColor: C.border,
+      backgroundColor: C.bg, alignItems: "center", justifyContent: "center",
+    },
+  periodActive: P ? { backgroundColor: P.ink } : { borderColor: C.green, backgroundColor: C.surfaceHigh },
+  periodText: P ? { fontFamily: font.bodyBold, fontSize: 13, color: P.ink } : { fontSize: 13, fontWeight: "600", color: C.textSecondary },
+  periodTextActive: P ? { color: P.paper } : { color: C.textPrimary, fontWeight: "700" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  tile: {
-    minWidth: 0, gap: 4, padding: 12, borderRadius: 14,
-    backgroundColor: C.bg, borderWidth: 1, borderColor: C.border,
-  },
-  tileSelected: { borderColor: C.green },
-  tileLabel: { fontSize: 11, fontWeight: "700", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.6 },
-  tileValue: { fontSize: 22, fontWeight: "800", color: C.textPrimary },
-  tileFrom: { fontSize: 12, color: C.textSecondary },
+  tile: P
+    ? { minWidth: 0, gap: 2, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 13, borderRadius: 16, borderWidth: 1.5, borderColor: P.outline }
+    : {
+      minWidth: 0, gap: 4, padding: 12, borderRadius: 14,
+      backgroundColor: C.bg, borderWidth: 1, borderColor: C.border,
+    },
+  tileSelected: { borderColor: P ? P.ink : C.green },
+  tileLabel: P
+    ? { fontFamily: font.mono, fontSize: 9, letterSpacing: 1.1, textTransform: "uppercase", color: P.muted }
+    : { fontSize: 11, fontWeight: "700", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.6 },
+  tileValue: P ? { fontFamily: font.black, fontSize: 24, lineHeight: 28, color: P.ink, marginTop: 4 } : { fontSize: 22, fontWeight: "800", color: C.textPrimary },
+  tileFrom: P ? { fontFamily: font.body, fontSize: 13, color: P.textMuted } : { fontSize: 12, color: C.textSecondary },
   pill: { alignSelf: "flex-start", marginTop: 2, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
   pillText: { fontSize: 12, fontWeight: "700" },
   chart: { gap: 8, paddingTop: 4 },
@@ -662,15 +678,19 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   axisText: { fontSize: 10, color: C.textSecondary },
   pointText: { fontSize: 11, color: C.textSecondary, marginBottom: 4 },
 
-  section: { marginTop: 6, fontSize: 12, fontWeight: "800", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.8 },
+  section: P
+    ? { marginTop: 10, fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase", color: P.muted }
+    : { marginTop: 6, fontSize: 12, fontWeight: "800", color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.8 },
   // Phone: one column. A wrapping row there let a horizontal chip row grow
   // to the full screen height and spill over the next section.
   panels: { gap: 10 },
   panelsWide: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 10 },
-  panel: {
-    width: "100%", gap: 10, padding: 12, borderRadius: 14,
-    backgroundColor: C.bg, borderWidth: 1, borderColor: C.border,
-  },
+  panel: P
+    ? { width: "100%", gap: 10, padding: 14, borderRadius: 16, borderWidth: 1.5, borderColor: P.outline }
+    : {
+      width: "100%", gap: 10, padding: 12, borderRadius: 14,
+      backgroundColor: C.bg, borderWidth: 1, borderColor: C.border,
+    },
   panelToggle: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 40 },
   panelHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   panelTitle: { fontSize: 15, fontWeight: "700", color: C.textPrimary },
@@ -691,5 +711,5 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   focusFrom: { fontSize: 12, fontWeight: "400", color: C.textSecondary },
   legend: { flexDirection: "row", alignItems: "center", gap: 4 },
   legendText: { fontSize: 11, color: C.textSecondary },
-  hint: { marginTop: -4, fontSize: 11, color: C.textMuted },
+  hint: P ? { marginTop: -4, fontFamily: font.body, fontSize: 13, color: P.textMuted } : { marginTop: -4, fontSize: 11, color: C.textMuted },
 }))

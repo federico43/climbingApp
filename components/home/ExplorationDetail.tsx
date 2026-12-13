@@ -1,6 +1,7 @@
 import { IconButton, Mono, PaperBackground, usePaper } from "@/components/paper"
 import { BoulderLevelOptions, colourLabel } from "@/utils/boulderColours"
 import { colourPyramid, colourRange, hardestEver, nextColour, wallGrid, wallInsight, type ExplorationDay } from "@/utils/explorationStats"
+import type { Voice } from "@/utils/homeStatus"
 import { wallLabel } from "@/utils/routeExploration"
 import { font, radius, space, type PaperTheme } from "@/theme/paper/tokens"
 import { Modal, ScrollView, Text, View, type ViewStyle } from "react-native"
@@ -9,7 +10,8 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context"
 // Opened from the Route exploration card ("See colours and walls"). Two cards,
 // one question each (options C and D of the board Federico saw on 2026-12-05):
 // what level do I send (colour pyramid) and where am I weaker (walls × colours).
-// A colour here only ever means a route colour.
+// A colour here only ever means a route colour. The coach opens it from the
+// athlete's Stats tab (voice "coach": "Their colour pyramid", "Where they send").
 
 export function colourOf(t: PaperTheme, colour: string): string {
   const hex = BoulderLevelOptions.find((o) => o.value === colour)?.color ?? t.label
@@ -32,7 +34,12 @@ const cardStyle = (t: PaperTheme): ViewStyle => ({
   padding: space.cardPad + 2,
 })
 
-export function ExplorationDetail({ days, visible, onClose }: { days: ExplorationDay[]; visible: boolean; onClose: () => void }) {
+export function ExplorationDetail({ days, visible, onClose, voice = "athlete" }: {
+  days: ExplorationDay[]
+  visible: boolean
+  onClose: () => void
+  voice?: Voice
+}) {
   const t = usePaper()
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
@@ -50,8 +57,8 @@ export function ExplorationDetail({ days, visible, onClose }: { days: Exploratio
               <IconButton icon="close" label="Close" onPress={onClose} />
             </View>
             <ScrollView contentContainerStyle={{ paddingHorizontal: space.gutter, paddingBottom: 32, gap: space.cardGap }}>
-              <PyramidCard days={days} />
-              <WallsCard days={days} />
+              <PyramidCard days={days} voice={voice} />
+              <WallsCard days={days} voice={voice} />
             </ScrollView>
           </SafeAreaView>
         </PaperBackground>
@@ -72,7 +79,7 @@ function CardHead({ title, sub }: { title: string; sub: string }) {
 
 // C · Tops per colour over these sessions, hardest colour on top. A colour
 // that was tried but never sent gets a dashed outline.
-function PyramidCard({ days }: { days: ExplorationDay[] }) {
+function PyramidCard({ days, voice }: { days: ExplorationDay[]; voice: Voice }) {
   const t = usePaper()
   const rows = colourPyramid(days)
   const max = Math.max(1, ...rows.map((r) => r.tops))
@@ -80,7 +87,7 @@ function PyramidCard({ days }: { days: ExplorationDay[] }) {
   const next = nextColour(days)
   return (
     <View style={cardStyle(t)}>
-      <CardHead title="Your colour pyramid" sub="Tops per colour, hardest on top." />
+      <CardHead title={voice === "coach" ? "Their colour pyramid" : "Your colour pyramid"} sub="Tops per colour, hardest on top." />
       <View style={{ gap: 8, marginTop: 14 }}>
         {rows.map((r) => (
           <View
@@ -129,15 +136,15 @@ function PyramidCard({ days }: { days: ExplorationDay[] }) {
 
 // D · One row per wall, one column per colour, the tops in each cell, and the
 // hardest colour per wall on the right.
-function WallsCard({ days }: { days: ExplorationDay[] }) {
+function WallsCard({ days, voice }: { days: ExplorationDay[]; voice: Voice }) {
   const t = usePaper()
   const rows = wallGrid(days)
   const cols = colourRange(days)
-  const insight = wallInsight(rows)
+  const insight = wallInsight(rows, voice)
   const dot = cols.length > 5 ? 24 : 28
   return (
     <View style={cardStyle(t)}>
-      <CardHead title="Where you send" sub="Tops on each wall, by route colour." />
+      <CardHead title={voice === "coach" ? "Where they send" : "Where you send"} sub="Tops on each wall, by route colour." />
       <View style={{ flexDirection: "row", alignItems: "flex-end", marginTop: 16, marginBottom: 6 }}>
         <View style={{ width: 76 }} />
         {cols.map((c) => (

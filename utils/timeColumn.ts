@@ -10,6 +10,9 @@ export interface ColumnPart {
   detail: string
   minutes: number
   color: string // the block type's own colour (ADAPTATION_COLOR)
+  // Dark like "now" whatever its place: a past session's parts are all done
+  // (restyle canvas, board "A past session"). Unset: only the first is.
+  now?: boolean
 }
 
 export interface ColumnBar extends ColumnPart {
@@ -40,8 +43,8 @@ export function columnBars(parts: ColumnPart[], height: number, dark = false): C
   const bigRoom = room - small.size * MIN_BAR
   return parts.map((p, i) => ({
     ...p,
-    now: i === 0,
-    tone: barTone(p.color, i === 0, dark),
+    now: p.now ?? i === 0,
+    tone: barTone(p.color, p.now ?? i === 0, dark),
     height: small.has(i) ? MIN_BAR : Math.max(MIN_BAR, Math.round((Math.max(1, p.minutes) / bigMinutes) * bigRoom)),
   }))
 }

@@ -21,8 +21,8 @@ Federico 2026-11-22: the intro comes the first time the athlete meets a task, in
 
 ## Rules
 
-- **Which workouts get the blocks:** plan workouts, the athlete's own workouts, and extra solo sessions. Only workouts with a climbing block get them (warm-up, project, 4x4, sequence, exploration, route exploration), so a strength-only or cardio-only session doesn't ask for a boulder. Never added to: the coach's homework workouts, "Leave as homework" leftovers, plan S&C split-offs, the plan's Benchmark, single library blocks, sequences, or coach tests.
-- **Where:** right after the last warm-up block at the start of the workout. With no warm-up, before the first climbing block.
+- **Which workouts get the blocks:** plan workouts, the athlete's own workouts, and extra solo sessions. Only workouts with a climbing block get them (warm-up, project, 4x4, sequence, exploration, the spray-wall free sessions Power and Coordination boulders), so a strength-only or cardio-only session doesn't ask for a boulder. Never added to: the coach's homework workouts, "Leave as homework" leftovers, plan S&C split-offs, the plan's Benchmark, **route exploration days** (Federico 2026-12-09: the exploration is the day's climbing, plan or not), single library blocks, sequences, or coach tests.
+- **Where:** right before the first main climbing block, after the warm-up run before it (constraints, 1 on 1 off, the plan's Technique drill, Fall practice). With no warm-up, before the first climbing block.
 - **Runtime only:** the blocks are added to this session's copy of the workout, never to the saved workout, so plans and the coach's builder don't change. A resumed workout (app closed mid-session) already has them, so they're never added twice.
 - **Record:** the task block is saved with the session like any project block (tries, sends, fall reasons), with the task on the block (`focusTask`), including whether it was closed. The coach sees it in the athlete's session history.
 - **Close happens when the workout is saved.** A closed task leaves the list only when the workout completes. A cancelled workout changes nothing.

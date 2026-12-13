@@ -86,4 +86,13 @@ assert.equal(p2.title, "Short on time")
 assert.equal(p2.body, 'Ana has 45 min today for "Workout 12". Doing 3 of 5 blocks.')
 assert.equal(dayStatusPush({ ...r.entry, day: "2026-12-11", note: undefined }, "", today).body, 'An athlete can\'t do "Workout 12" tomorrow.')
 
+// Jump rope's short version: a few minutes, no blocks; a later day by its name.
+const rope: any = applyDayStatus([], { day: "2026-12-18", ref: "jump-rope", status: "short", minutes: 6, name: "Jump rope" }, today)
+assert.equal(rope.error, undefined)
+assert.equal(rope.entry.minutes, 6)
+assert.equal(rope.entry.kept, undefined)
+assert.equal(dayStatusPush(rope.entry, "Ana", today).body, 'Ana has 6 min on Fri 18 Dec for "Jump rope".')
+assert.ok(applyDayStatus([], { day: today, ref: "w1", status: "short", minutes: 0 }, today).error)
+assert.equal(dayStatusPush({ ...r.entry, day: "2026-12-14", note: undefined }, "Ana", today).body, 'Ana can\'t do "Workout 12" on Mon 14 Dec.')
+
 console.log("dayStatus: ok")

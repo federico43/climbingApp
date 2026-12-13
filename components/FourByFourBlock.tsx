@@ -1,13 +1,18 @@
 import { BlockIntro } from "@/components/BlockIntro"
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
-import { ringFill, timerColor, TimerRing } from "@/components/IntervalVisuals"
-import CustomButton from "@/components/customButton"
+import { MonoLink, MonoText } from "@/components/home/day/parts"
+import { Options, StartBar, usePaper } from "@/components/paper"
+import { HoldDot, RichLine, SectionLabel } from "@/components/paper/PaperRows"
+import { PaperSheet } from "@/components/paper/PaperSheet"
+import { useSheet } from "@/theme/paper/legacy"
+import { font } from "@/theme/paper/tokens"
+import { Ionicons } from "@expo/vector-icons"
 import { BoulderLevelOptions } from "@/components/ProjectPickerModal"
 import { ConsumeAuth } from "@/components/auth-context"
 import type { Attempt } from "@/hooks/WorkoutHook"
 import { getSessions, getUsers } from "@/services/BoulderGraphService"
 import { findBlockRuns } from "@/utils/blockHistory"
 import { useBlockTimer, useRestPause } from "@/utils/blockTimer"
+import { useHeaderRest } from "@/components/workout/useHeaderRest"
 import { colourIndex, colourLabel } from "@/utils/boulderColours"
 import {
   attemptGrades, authoredGrades, fitGrades, liveStepDown, pendingStepDowns, suggestNextFourByFour,
@@ -16,9 +21,9 @@ import {
 import { FOUR_BY_FOUR_RULES } from "@/utils/progression/profiles"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import React, { useEffect, useState } from "react"
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native"
 import { shared_stylesSheet, TopBar } from "@/utils/BlockStyles"
-import { useNextBlockLabel } from "@/utils/blockNav"
+import { useNextBlockLabel, useNextBlockSub } from "@/utils/blockNav"
 
 // 4×4 power-endurance protocol: N sets of M boulders, resting between sets.
 // Each boulder slot has its own colour (block.boulderGrades); each set logs
@@ -59,10 +64,10 @@ export function FourByFourBlock({
   goToNextBlock,
   goToPreviousBlock,
 }: Props) {
-  const C = useC()
+  const t = usePaper()
   const shared_styles = useSheet(shared_stylesSheet)
-  const styles = useSheet(sheet)
   const nextLabel = useNextBlockLabel("Continue")
+  const nextSub = useNextBlockSub()
   const sets: number = block.sets ?? 4
   const bouldersPerSet: number = block.bouldersPerSet ?? 4
   const restTime: number = block.restTime ?? 240
@@ -161,6 +166,10 @@ export function FourByFourBlock({
     setPhase("rest")
   }
 
+  // The rest's clock is the header's pill (one timer per screen, restyle
+  // canvas "4x4 · rest"); tapping it pauses the rest like the old ring did.
+  useHeaderRest({ active: phase === "rest", total: restTime, remaining: restTimeRemaining, rest })
+
   function logSet() {
     // The set is logged as completed; `tops` is the real metric (in scData).
     // `level` = the hardest slot, for anything that reads one colour per attempt.
@@ -184,188 +193,212 @@ export function FourByFourBlock({
   }
 
   // ── Preview ───────────────────────────────────────────────────────────────
+  // Restyle canvas (board "4x4 · the block starts", Federico 2026-12-12):
+  // the name is just "4x4" with the rest of it ("Power endurance") small;
+  // the boulders as rows with a hold dot ("Up" beside the one that went up);
+  // last time folded, he opens it when he wants it.
+  const name = splitFourByFourName(blockTitle)
+  const restText = restTime >= 60 ? `${Math.round(restTime / 60)} min` : `${restTime} s`
+
   if (phase === "preview") {
+    const changed = new Set(suggestion?.changed ?? [])
+    const tag = suggestion?.direction === "increase" ? "Up" : suggestion?.direction === "decrease" ? "Down" : null
     return (
       <BlockIntro
-        title={blockTitle}
+        title={name.hero}
         onBack={goToPreviousBlock}
-        facts={[`${sets} sets`, `${bouldersPerSet} boulders each`, `${restTime >= 60 ? `${Math.round(restTime / 60)} min` : `${restTime}s`} rest`]}
+        facts={[name.rest ?? `${sets} sets of ${bouldersPerSet}`]}
         note={block.description}
-        startSub={`4×4 · ${sets} sets of ${bouldersPerSet}`}
+        startSub={`${restText} rest between sets`}
         onStart={() => { blockTimer.start(); setPhase("active") }}
         startDisabled={!ready}
       >
-        {showIntro && <Text style={styles.intro}>{introLine}</Text>}
-
-        {/* Progression suggestion — stays until the athlete overrides it
-            (same persistent pattern as S&C and sequence). */}
-        {!!suggestion && (
-          <View style={styles.suggestionBanner}>
-            <Text style={styles.suggestionBannerLast}>{suggestion.lastTime}</Text>
-            <Text style={styles.suggestionBannerText}>{suggestion.note}</Text>
-            <Pressable onPress={declineSuggestion} hitSlop={8}>
-              <Text style={styles.suggestionDecline}>Choose my own colour</Text>
-            </Pressable>
-          </View>
-        )}
+        {showIntro && <RichLine text={introLine} style={{ marginBottom: 22 }} />}
 
         {!suggestionReady ? (
-          <ActivityIndicator color={C.green} />
+          <ActivityIndicator color={t.ink} />
         ) : (ready && !pickOwn) ? (
           <>
-            <Text style={styles.sectionLabel}>Boulders in each set</Text>
-            <BoulderList grades={grades} />
-            {/* The athlete can still change any boulder's colour. */}
-            <Pressable onPress={() => { setSuggestion(null); setPickOwn(true); setPerBoulder(true) }} hitSlop={8}>
-              <Text style={styles.suggestionDecline}>Change colours</Text>
-            </Pressable>
+            <SectionLabel right={<MonoLink label="Change colours" onPress={() => { setSuggestion(null); setPickOwn(true); setPerBoulder(true) }} />}>
+              Boulders in each set
+            </SectionLabel>
+            <BoulderList grades={grades} tagged={changed} tag={tag} />
+            {/* Progression suggestion — stays until the athlete overrides it
+                (same persistent pattern as S&C and sequence). */}
+            {!!suggestion && <MonoLink label="Choose my own colour" onPress={declineSuggestion} style={{ marginTop: 16 }} />}
           </>
         ) : perBoulder ? (
           <>
             {/* The athlete picks each boulder's colour separately. */}
-            <Text style={styles.sectionLabel}>Colour of each boulder</Text>
+            <SectionLabel>Colour of each boulder</SectionLabel>
             <SlotPicker count={bouldersPerSet} grades={grades} onPick={setSlot} />
-            <Pressable onPress={chooseOneForAll} hitSlop={8}>
-              <Text style={styles.suggestionDecline}>Same colour for every boulder</Text>
-            </Pressable>
+            <MonoLink label="Same colour for every boulder" onPress={chooseOneForAll} style={{ marginTop: 12 }} />
           </>
         ) : (
           <>
             {/* No colours set (or the athlete overrode them): one colour for every boulder. */}
-            <Text style={styles.sectionLabel}>What grade?</Text>
-            <View style={styles.gradeRow}>
-              {BoulderLevelOptions.map((g) => {
-                const sel = ready && grades.every((x) => x === g.value)
-                return (
-                  <Pressable
-                    key={g.value}
-                    style={[styles.gradeChip, sel && { backgroundColor: g.color, borderColor: g.color }]}
-                    onPress={() => setGrades(fitGrades([g.value], bouldersPerSet) ?? [])}
-                  >
-                    <View style={[styles.gradeDot, { backgroundColor: g.color }, sel && { backgroundColor: g.on }]} />
-                    <Text style={[styles.gradeText, sel && { color: g.on, fontWeight: "700" }]}>{g.label}</Text>
-                  </Pressable>
-                )
-              })}
-            </View>
-            <Pressable onPress={choosePerBoulder} hitSlop={8}>
-              <Text style={styles.suggestionDecline}>Choose a colour for each boulder</Text>
-            </Pressable>
+            <SectionLabel>What grade?</SectionLabel>
+            <Options
+              columns={3}
+              label="What grade?"
+              options={BoulderLevelOptions.map((g) => ({ key: g.value, label: g.label, dot: g.color }))}
+              value={ready && grades.every((x) => x === grades[0]) ? grades[0] : null}
+              onChange={(v) => setGrades(fitGrades([v], bouldersPerSet) ?? [])}
+              style={{ marginTop: 10 }}
+            />
+            <MonoLink label="Choose a colour for each boulder" onPress={choosePerBoulder} style={{ marginTop: 16 }} />
           </>
         )}
+        {!!suggestion && suggestion.lastTime && <LastTime lastTime={suggestion.lastTime} note={suggestion.note} />}
       </BlockIntro>
     )
   }
 
   // ── Active — which set ──────────────────────────────────────────────────────
   // One button for the whole set: the boulders are a reference list, not
-  // things to log one by one.
+  // things to log one by one (board "4x4 · set 1 of 4: climb these 4").
   if (phase === "active") {
     const setNo = attemptsDone + 1
     return (
       <View style={shared_styles.screen}>
-        <TopBar title={blockTitle} />
-        <ScrollView contentContainerStyle={styles.activeContent}>
-          <Text style={styles.setKicker}>Set {setNo} of {sets}</Text>
-          <SetDots done={attemptsDone} total={sets} />
-          {showIntro && <Text style={styles.intro}>{introLine}</Text>}
+        <TopBar title={`Set ${setNo} of ${sets}`} l2={`Climb these ${bouldersPerSet}, back to back`} />
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 22, paddingBottom: 16 }}>
+          <SetBars done={attemptsDone} total={sets} />
+          {showIntro && <RichLine text={introLine} style={{ marginTop: 18 }} />}
           {ready && (
             <>
-              <Text style={styles.sectionLabel}>Climb these {bouldersPerSet}, back to back</Text>
-              {editColours
-                ? <SlotPicker count={bouldersPerSet} grades={grades} onPick={setSlot} />
-                : <BoulderList grades={grades} />}
-              <Pressable onPress={() => setEditColours((v) => !v)} hitSlop={8}>
-                <Text style={styles.suggestionDecline}>{editColours ? "Done" : "Change colours"}</Text>
-              </Pressable>
+              <View style={{ marginTop: 10 }}><BoulderList grades={grades} big /></View>
+              <MonoLink label="Change colours" onPress={() => setEditColours(true)} style={{ marginTop: 18 }} />
             </>
           )}
-          {!!stepNotice && <Text style={styles.stepNotice}>{stepNotice}</Text>}
+          {!!stepNotice && <RichLine text={stepNotice} size={16} style={{ marginTop: 18 }} />}
         </ScrollView>
-        <View style={styles.footer}>
-          <CustomButton title={`Set done (all ${bouldersPerSet} boulders)`} onPress={startSetRest} />
+        <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
+          <StartBar label="Set done" sub={`All ${bouldersPerSet} boulders`} icon="checkmark" onPress={startSetRest} />
         </View>
+        <PaperSheet
+          visible={editColours}
+          onClose={() => setEditColours(false)}
+          title="Colour of each boulder"
+          sub="For the rest of the sets"
+          footer={<StartBar label="Done" icon="checkmark" onPress={() => setEditColours(false)} />}
+        >
+          <SlotPicker count={bouldersPerSet} grades={grades} onPick={setSlot} />
+        </PaperSheet>
       </View>
     )
   }
 
-  // ── Rest — timer + how many tops ────────────────────────────────────────────
+  // ── Rest — how many tops, the rest's clock in the header ───────────────────
   if (phase === "rest") {
-    const fill = ringFill(restTime, restTimeRemaining ?? 0)
-    const t = restTimeRemaining ?? 0
-    const display = t > 0 ? `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}` : "go!"
+    const setNo = attemptsDone + 1
     return (
-      <View style={styles.restContainer}>
-        <View style={styles.restHeader}>
-          <Text style={styles.restTitle}>Set {attemptsDone + 1} of {sets} done</Text>
-          <Text style={styles.restSub}>How many of the {bouldersPerSet} boulders did you top?</Text>
-        </View>
-
-        <View style={styles.topsRow}>
-          <Pressable style={styles.stepBtn} onPress={() => setTops((p) => Math.max(0, p - 1))}>
-            <Text style={styles.stepTxt}>−</Text>
-          </Pressable>
-          <View style={styles.topsValue}>
-            <Text style={styles.topsNum}>{tops}</Text>
-            <Text style={styles.topsOf}>of {bouldersPerSet}</Text>
+      <View style={shared_styles.screen}>
+        <TopBar title="How many did you top?" l2={`Set ${setNo} of ${sets} done · rest`} />
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 26, paddingBottom: 16 }}>
+          <NumberBoxes count={bouldersPerSet} value={tops} onPick={setTops} />
+          <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 10 }}>
+            <MonoText size={9.5}>None</MonoText>
+            <MonoText size={9.5}>{`All ${bouldersPerSet}`}</MonoText>
           </View>
-          <Pressable style={styles.stepBtn} onPress={() => setTops((p) => Math.min(bouldersPerSet, p + 1))}>
-            <Text style={styles.stepTxt}>+</Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.restCircle}>
-          <TimerRing size={230} fill={fill} color={timerColor(C, t > 0 ? "rest" : "over")} title="Rest" seconds={t} text={display} paused={rest.paused} onTogglePause={t > 0 ? rest.toggle : undefined} />
-        </View>
-
-        <View style={styles.restFooter}>
-          <CustomButton title={isLastSet ? "Save set · finish" : `Save set · on to set ${attemptsDone + 2}`} onPress={logSet} />
+          <SectionLabel style={{ marginTop: 34 }}>{`Set ${setNo}`}</SectionLabel>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+            {grades.map((g, i) => {
+              const opt = BoulderLevelOptions.find((o) => o.value === g)
+              return (
+                <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 32, borderRadius: 16, borderWidth: 1.5, borderColor: t.outline, paddingHorizontal: 12 }}>
+                  <HoldDot color={opt?.color ?? t.outline} size={10} />
+                  <Text style={{ fontFamily: font.bold, fontSize: 13, color: t.ink }}>{opt?.label ?? g}</Text>
+                </View>
+              )
+            })}
+          </View>
+        </ScrollView>
+        <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
+          <StartBar label="Save set" sub={isLastSet ? "Then the tops" : `On to set ${setNo + 1}`} icon="arrow-forward" onPress={logSet} />
         </View>
       </View>
     )
   }
 
-  // ── Review ──────────────────────────────────────────────────────────────────
-  const totalTops = attempts.reduce((s, a) => s + (a.scData?.tops ?? 0), 0)
+  // ── Review — the tops are the result ────────────────────────────────────────
+  const totalTops = attempts.reduce((sum, a) => sum + (a.scData?.tops ?? 0), 0)
   return (
     <View style={shared_styles.screen}>
-      <TopBar title="Review" />
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={shared_styles.title}>{totalTops} tops</Text>
-        <Text style={styles.reviewGrade}>{attempts.length} set{attempts.length !== 1 ? "s" : ""}</Text>
-        {attempts.map((a, i) => (
-          <View key={i} style={styles.reviewRow}>
-            <Text style={styles.reviewSet}>Set {i + 1}</Text>
-            <View style={styles.reviewDots}>
-              {(attemptGrades(a, bouldersPerSet) ?? []).map((g, j) => (
-                <View key={j} style={[styles.reviewDot, { backgroundColor: BoulderLevelOptions.find((o) => o.value === g)?.color ?? C.border }]} />
-              ))}
+      <TopBar title={`${totalTops} tops`} l2={`Of ${attempts.length * bouldersPerSet} · ${attempts.length} set${attempts.length !== 1 ? "s" : ""}`} />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 26, paddingBottom: 16 }}>
+        <SectionLabel>Tops per set</SectionLabel>
+        <View style={{ marginTop: 4 }}>
+          {attempts.map((a, i) => (
+            <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 13, borderTopWidth: i ? 1 : 0, borderTopColor: t.hairline }}>
+              <Text style={{ width: 52, fontFamily: font.bold, fontSize: 17, color: t.ink }}>Set {i + 1}</Text>
+              <View style={{ flex: 1, flexDirection: "row", gap: 6 }}>
+                {(attemptGrades(a, bouldersPerSet) ?? []).map((g, j) => (
+                  <HoldDot key={j} color={BoulderLevelOptions.find((o) => o.value === g)?.color ?? t.outline} size={12} />
+                ))}
+              </View>
+              <Text style={{ fontFamily: font.black, fontSize: 17, color: t.ink }}>{a.scData?.tops ?? 0} / {bouldersPerSet}</Text>
             </View>
-            <Text style={styles.reviewTops}>{a.scData?.tops ?? 0} / {bouldersPerSet} tops</Text>
-          </View>
-        ))}
-        <View style={{ marginTop: 8 }}>
-          <CustomButton title={nextLabel} onPress={goToNextBlock} />
+          ))}
         </View>
       </ScrollView>
+      <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
+        <StartBar label={nextLabel} sub={nextSub ?? undefined} icon="arrow-forward" onPress={goToNextBlock} />
+      </View>
     </View>
   )
 }
 
-// The boulder slots in climbing order — a plain reference list (colour dot,
-// "Boulder n", colour), deliberately not tappable or button-like.
-function BoulderList({ grades }: { grades: string[] }) {
-  const C = useC()
-  const styles = useSheet(sheet)
+/** "Power endurance - 4x4" → "4x4" big and "Power endurance" small (Federico 2026-12-12). */
+function splitFourByFourName(name: string): { hero: string; rest: string | null } {
+  const m = name.match(/^(.*?)[\s·:–—-]*\b(4\s*[x×]\s*4)\b[\s·:–—-]*(.*)$/i)
+  if (!m) return { hero: name, rest: null }
+  const rest = [m[1], m[3]].map((x) => x.trim()).filter(Boolean).join(" · ")
+  return { hero: m[2].replace(/\s+/g, ""), rest: rest || null }
+}
+
+// A folded row (board "4x4 · the block starts"): "Last time", the short
+// value in mono and a chevron; open, the suggestion's note under it.
+function LastTime({ lastTime, note }: { lastTime: string; note: string }) {
+  const t = usePaper()
+  const [open, setOpen] = useState(false)
+  const value = lastTime.replace(/^Last time:\s*/i, "").replace(/\.$/, "").replace(" — ", " · ")
   return (
-    <View style={styles.boulderList}>
+    <View style={{ marginTop: 26, borderTopWidth: 1, borderBottomWidth: 1, borderColor: t.hairline }}>
+      <Pressable
+        onPress={() => setOpen((v) => !v)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`Last time: ${value}`}
+        style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14 }}
+      >
+        <Text style={{ fontFamily: font.bold, fontSize: 15, color: t.ink }}>Last time</Text>
+        <MonoText size={10} lines={1} style={{ flex: 1, minWidth: 0 }}>{value}</MonoText>
+        <Ionicons name={open ? "chevron-up" : "chevron-down"} size={16} color={t.muted} />
+      </Pressable>
+      {open && <RichLine text={note} size={16} style={{ paddingBottom: 14 }} />}
+    </View>
+  )
+}
+
+function BoulderList({ grades, big, tagged, tag }: { grades: string[]; big?: boolean; tagged?: Set<number>; tag?: string | null }) {
+  const t = usePaper()
+  const size = big ? 20 : 17
+  return (
+    <View style={{ marginTop: 4 }}>
       {grades.map((g, i) => {
         const opt = BoulderLevelOptions.find((o) => o.value === g)
         return (
-          <View key={i} style={[styles.boulderRow, i > 0 && styles.boulderRowSep]}>
-            <View style={[styles.boulderDot, { backgroundColor: opt?.color ?? C.border }]} />
-            <Text style={styles.boulderName}>Boulder {i + 1}</Text>
-            <Text style={styles.boulderColour}>{opt?.label ?? g}</Text>
+          <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: big ? 14 : 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.hairline }}>
+            <HoldDot color={opt?.color ?? t.outline} size={big ? 16 : 14} />
+            <Text style={{ flex: 1, fontFamily: font.bold, fontSize: size, color: t.ink }}>Boulder {i + 1}</Text>
+            {!!tag && tagged?.has(i) && (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                <Ionicons name={tag === "Up" ? "arrow-up" : "arrow-down"} size={12} color={t.mintText} />
+                <MonoText size={9.5} color={t.mintText}>{tag}</MonoText>
+              </View>
+            )}
+            <Text style={{ fontFamily: font.bold, fontSize: size - 1, color: t.ink }}>{opt?.label ?? g}</Text>
           </View>
         )
       })}
@@ -373,132 +406,84 @@ function BoulderList({ grades }: { grades: string[] }) {
   )
 }
 
-// One row per boulder with the colour dots to pick from (the same picker on
-// the preview and, to change colours mid-session, on the set screen).
+// One row of equal boxes per boulder, each box a colour dot; the picked one
+// is ink with the dot ringed (board "4x4 · change colours").
 function SlotPicker({ count, grades, onPick }: { count: number; grades: string[]; onPick: (slot: number, value: string) => void }) {
-  const styles = useSheet(sheet)
+  const t = usePaper()
   return (
-    <View style={styles.boulderList}>
-      {Array.from({ length: count }).map((_, i) => (
-        <View key={i} style={[styles.slotRow, i > 0 && styles.boulderRowSep]}>
-          <Text style={styles.boulderName}>Boulder {i + 1}</Text>
-          <View style={styles.slotDots}>
-            {BoulderLevelOptions.map((g) => {
-              const sel = grades[i] === g.value
-              return (
-                <Pressable
-                  key={g.value}
-                  onPress={() => onPick(i, g.value)}
-                  hitSlop={4}
-                  accessibilityLabel={`Boulder ${i + 1}: ${g.label}`}
-                  style={[styles.slotDot, { backgroundColor: g.color }, sel && styles.slotDotSel]}
-                />
-              )
-            })}
+    <View>
+      {Array.from({ length: count }).map((_, i) => {
+        const picked = BoulderLevelOptions.find((o) => o.value === grades[i])
+        return (
+          <View key={i} style={{ paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.hairline }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text style={{ fontFamily: font.bold, fontSize: 17, color: t.ink }}>Boulder {i + 1}</Text>
+              <MonoText size={10.5} color={t.ink}>{picked?.label ?? "Pick a colour"}</MonoText>
+            </View>
+            <View accessibilityRole="radiogroup" accessibilityLabel={`Boulder ${i + 1}`} style={{ flexDirection: "row", gap: 6, marginTop: 10 }}>
+              {BoulderLevelOptions.map((g) => {
+                const sel = grades[i] === g.value
+                return (
+                  <Pressable
+                    key={g.value}
+                    onPress={() => onPick(i, g.value)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: sel }}
+                    accessibilityLabel={`Boulder ${i + 1}: ${g.label}`}
+                    style={({ pressed }) => ({
+                      flex: 1, minWidth: 0, height: 44, borderRadius: 14, borderWidth: 1.5,
+                      borderColor: sel ? t.ink : t.outline, backgroundColor: sel ? t.ink : pressed ? t.inputFill : "transparent",
+                      alignItems: "center", justifyContent: "center",
+                    })}
+                  >
+                    <HoldDot color={g.color} size={16} ring={sel} />
+                  </Pressable>
+                )
+              })}
+            </View>
           </View>
-        </View>
-      ))}
+        )
+      })}
     </View>
   )
 }
 
-// Sets done / to go: filled = logged, ringed = this one, faint = to come.
-function SetDots({ done, total }: { done: number; total: number }) {
-  const styles = useSheet(sheet)
+// Progress in equal segments: done = mint, now = ink, to come = faint.
+function SetBars({ done, total }: { done: number; total: number }) {
+  const t = usePaper()
   return (
-    <View style={styles.setDots}>
+    <View accessible accessibilityLabel={`${done} of ${total} sets done`} style={{ flexDirection: "row", gap: 6 }}>
       {Array.from({ length: total }).map((_, i) => (
-        <View key={i} style={[styles.setDot, i < done && styles.setDotDone, i === done && styles.setDotCurrent]} />
+        <View key={i} style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: i < done ? t.mintDeep : i === done ? t.ink : t.rail }} />
       ))}
     </View>
   )
 }
 
-const sheet = paperSheet((C) => StyleSheet.create({
-  content: { padding: 20, gap: 16, paddingBottom: 8 },
-
-  sectionLabel: {
-    fontSize: 12, color: C.textMuted, textTransform: "uppercase",
-    letterSpacing: 0.6, marginBottom: -8,
-  },
-  gradeRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  gradeChip: {
-    flexDirection: "row", alignItems: "center", gap: 6,
-    paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16,
-    backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
-  },
-  gradeDot: {
-    width: 10, height: 10, borderRadius: 5,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.45)",
-  },
-  gradeText: { fontSize: 13, fontWeight: "600", color: C.textSecondary },
-
-  footer: { backgroundColor: C.bg, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 36 },
-
-  intro: {
-    fontSize: 14, fontWeight: "600", color: C.textPrimary, lineHeight: 20,
-    borderLeftWidth: 3, borderLeftColor: C.green, paddingLeft: 10,
-  },
-
-  // Active
-  activeContent: { padding: 20, gap: 16, paddingBottom: 8 },
-  setKicker: { fontSize: 34, fontWeight: "800", color: C.textPrimary, fontVariant: ["tabular-nums"], marginTop: 8 },
-  setDots: { flexDirection: "row", gap: 8, marginTop: -6 },
-  setDot: { flex: 1, height: 6, borderRadius: 3, backgroundColor: C.surfaceHigh },
-  setDotDone: { backgroundColor: C.green },
-  setDotCurrent: { backgroundColor: "rgba(111,207,151,0.45)" },
-  boulderList: { paddingHorizontal: 4 },
-  boulderRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
-  boulderRowSep: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
-  boulderDot: {
-    width: 14, height: 14, borderRadius: 7,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.45)",
-  },
-  slotRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
-  slotDots: { flexDirection: "row", gap: 8 },
-  slotDot: {
-    width: 26, height: 26, borderRadius: 13,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.45)",
-  },
-  slotDotSel: { borderWidth: 3, borderColor: C.textPrimary, transform: [{ scale: 1.1 }] },
-  boulderName: { flex: 1, fontSize: 15, color: C.textSecondary, fontVariant: ["tabular-nums"] },
-  boulderColour: { fontSize: 15, fontWeight: "600", color: C.textPrimary },
-
-  suggestionBanner: {
-    backgroundColor: "rgba(111,207,151,0.12)", borderWidth: 1, borderColor: C.green,
-    borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, gap: 6,
-  },
-  suggestionBannerLast: { fontSize: 12.5, color: C.textSecondary, lineHeight: 17 },
-  suggestionBannerText: { fontSize: 12.5, fontWeight: "600", color: C.green, lineHeight: 17 },
-  suggestionDecline: { fontSize: 12.5, fontWeight: "600", color: C.textSecondary, textDecorationLine: "underline" },
-
-  // Rest
-  restContainer: { flex: 1, backgroundColor: C.bg, paddingTop: 16, paddingBottom: 36, paddingHorizontal: 24 },
-  restHeader: { alignItems: "center", gap: 4 },
-  restTitle: { fontSize: 22, fontWeight: "700", color: C.textPrimary },
-  restSub: { fontSize: 14, color: C.textMuted, textAlign: "center" },
-  topsRow: {
-    flexDirection: "row", alignItems: "center", marginTop: 20,
-    backgroundColor: C.surface, borderRadius: 16, overflow: "hidden",
-  },
-  stepBtn: { width: 64, paddingVertical: 18, alignItems: "center", justifyContent: "center" },
-  stepTxt: { fontSize: 28, fontWeight: "300", color: C.textPrimary },
-  topsValue: { flex: 1, alignItems: "center", gap: 2 },
-  topsNum: { fontSize: 32, fontWeight: "800", color: C.green, fontVariant: ["tabular-nums"] },
-  topsOf: { fontSize: 12, color: C.textMuted },
-  restCircle: { flex: 1, alignItems: "center", justifyContent: "center" },
-  timerText: { fontSize: 56, fontWeight: "700", color: C.textPrimary },
-  restFooter: { width: "100%" },
-
-  // Review
-  reviewGrade: { fontSize: 14, color: C.textSecondary, fontWeight: "600", marginTop: -8, marginBottom: 4 },
-  reviewRow: {
-    flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-    backgroundColor: C.surface, borderRadius: 12, padding: 14,
-  },
-  reviewSet: { fontSize: 15, fontWeight: "700", color: C.textPrimary },
-  reviewTops: { fontSize: 14, color: C.green, fontWeight: "700" },
-  reviewDots: { flex: 1, flexDirection: "row", gap: 4, marginHorizontal: 12 },
-  reviewDot: { width: 10, height: 10, borderRadius: 5 },
-  stepNotice: { fontSize: 13, fontWeight: "600", color: C.textSecondary },
-}))
+// How many boulders were topped: equal boxes 0…n, the picked one ink.
+function NumberBoxes({ count, value, onPick }: { count: number; value: number; onPick: (n: number) => void }) {
+  const t = usePaper()
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel="Boulders topped" style={{ flexDirection: "row", gap: 8 }}>
+      {Array.from({ length: count + 1 }, (_, i) => {
+        const sel = i === value
+        return (
+          <Pressable
+            key={i}
+            onPress={() => onPick(i)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: sel }}
+            accessibilityLabel={`${i} topped`}
+            style={({ pressed }) => ({
+              flex: 1, minWidth: 0, height: 72, borderRadius: 18, borderWidth: 1.5,
+              borderColor: sel ? t.ink : t.outline, backgroundColor: sel ? t.ink : pressed ? t.inputFill : "transparent",
+              alignItems: "center", justifyContent: "center",
+            })}
+          >
+            <Text style={{ fontFamily: font.black, fontSize: 30, color: sel ? t.paper : t.ink }}>{i}</Text>
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}

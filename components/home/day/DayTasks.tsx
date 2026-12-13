@@ -10,11 +10,14 @@ import { Modal, Pressable, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { MonoLink, MonoText } from "./parts"
 
-// Next-session tasks on Coming up (rule 2026-12-08: athletes change them
-// outside workouts too): the same rows and sheet as the old Home's card
-// (components/SessionTasks.tsx), straight on the paper, no card.
+// Next-session tasks (rule 2026-12-08: athletes change them outside workouts
+// too): the same rows and sheet as the old Home's card
+// (components/SessionTasks.tsx), straight on the paper, no card. Since
+// Upcoming Workouts (2026-12-12) they sit on the day card of each climbing
+// workout coming up, the workouts that run them. Inside that card "How it
+// works" must close it first (iOS shows one pop-up at a time): `onHowItWorks`.
 
-export function DayTasks() {
+export function DayTasks({ onHowItWorks = openTasksIntro }: { onHowItWorks?: () => void } = {}) {
   const t = usePaper()
   const { role } = useAuth()
   const insets = useSafeAreaInsets()
@@ -25,7 +28,7 @@ export function DayTasks() {
     <View>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <MonoText>{`Next session tasks · ${list.tasks.length} of ${MAX_TASKS}`}</MonoText>
-        <Pressable onPress={openTasksIntro} hitSlop={10} accessibilityRole="button" accessibilityLabel="How next-session tasks work">
+        <Pressable onPress={onHowItWorks} hitSlop={10} accessibilityRole="button" accessibilityLabel="How next-session tasks work">
           <MonoText color={t.ink}>How it works</MonoText>
         </Pressable>
       </View>

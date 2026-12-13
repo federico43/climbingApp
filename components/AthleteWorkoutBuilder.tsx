@@ -2,6 +2,9 @@ import { useHoldUpdates } from "@/utils/updateHold"
 import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
 import { GhostButton, HeadlineInput, Melt, MintButton, Mono, PaperBackground, PaperSwitch, StartBar, TitleGlow } from "@/components/paper"
 import { BlockSheet, SpineBlockRow, SpineWarmup } from "@/components/coach/BuilderSpine"
+import { RoundButton, ScreenTop } from "@/components/paper/ScreenTop"
+import { HoldDot, SectionRule } from "@/components/paper/PaperRows"
+import { MonoText, OutlineButton } from "@/components/home/day/parts"
 import { blockMode, workoutMinutes, type BlockMode } from "@/utils/builderSpine"
 import { font } from "@/theme/paper/tokens"
 import { BoulderLevelOptions } from "@/utils/boulderColours"
@@ -79,9 +82,13 @@ export function AthleteWorkoutBuilder({
   initialHomeworkIds,
   plan,
   focusLabel,
+  planPanel,
   onClose,
   onSaved,
 }: {
+  /** A new plan workout: the plan card's focus and ⇄ Swaps, shown above the
+   *  blocks. Gets the builder's setters to rebuild the parts they change. */
+  planPanel?: (edit: { setBlocks: (f: (prev: Block[]) => Block[]) => void; setName: (f: (prev: string) => string) => void }) => React.ReactNode
   /** The athlete's plan focus ("Mental"), for the eyebrow ("FEDE18 · MENTAL FOCUS"). */
   focusLabel?: string | null
   athlete?: AppUser | null
@@ -103,6 +110,8 @@ export function AthleteWorkoutBuilder({
   useHoldUpdates()
   const editing = !!protocol
   const [name, setName] = useState(protocol?.name ?? initialName ?? "")
+  // Phone (canvas batch 3b): the name is level 1; Rename opens a field.
+  const [renaming, setRenaming] = useState(false)
   const [blocks, setBlocks] = useState<Block[]>(() => {
     if (protocol) {
       try { return injectLocalIds(JSON.parse(protocol.blocks ?? "[]")) }
@@ -485,8 +494,72 @@ export function AthleteWorkoutBuilder({
   ].filter(Boolean) as string[]
   const warmup = athlete && !plan ? <SuggestedWarmupCard athleteId={athlete.$id} blocks={blocks} onApply={setBlocks} spine={spine} /> : null
 
+  // Phone (canvas "App screens in the Home style", batch 3b, Federico
+  // 2026-12-12): the Home-style top (Back, the athlete · New workout, the
+  // workout's name as level 1, what it is and its minutes as level 2, ⋯),
+  // a mono line, the athlete's last days, then THE WORKOUT as numbered rows
+  // with the time column's bars, Add block, SENDING IT as rows on the paper
+  // and the ink Send bar at the bottom.
+  const [heroName, ...nameRest] = (name.trim() || (editing ? "Workout" : "New workout")).split(" · ")
+  const phoneL2 = [...nameRest, blocks.length ? `${totalMin} min` : null].filter(Boolean).join(" · ")
+  const metaLine = [
+    focusLabel ? `${focusLabel} focus` : plan ? "From the plan" : editing ? "Editing" : athlete ? "New workout" : "Library",
+    plan ? `workout ${plan.planIndex} of 12` : null,
+  ].filter(Boolean).join(" · ")
+  const phoneTop = P && spine && (
+    <ScreenTop
+      back="back"
+      onBack={onClose}
+      name={`${athleteName ?? "Library"} · ${editing ? "Edit workout" : "New workout"}`}
+      hero={heroName}
+      heroLines={1}
+      l2={phoneL2 || " "}
+      right={athlete ? <RoundButton icon="ellipsis-horizontal" label="More" outlined={false} onPress={() => setMenuOpen((o) => !o)} /> : undefined}
+    />
+  )
+  const phoneHead = P && spine && (
+    <View style={s.pHeadPhone}>
+      <View style={s.pMetaRow}>
+        <MonoText color={P.ink} lines={1} style={{ flexShrink: 1 }}>{flash ? `${metaLine} · Flash` : metaLine}</MonoText>
+        {flash && <HoldDot color={flash.color} size={9} />}
+        {flash && <MonoText color={P.ink}>{flash.label}</MonoText>}
+        <View style={{ flex: 1 }} />
+        <Pressable onPress={() => setRenaming((r) => !r)} hitSlop={10} style={s.pLink} accessibilityRole="button">
+          <Ionicons name={renaming ? "checkmark" : "pencil"} size={12} color={P.ink} />
+          <Text style={s.pLinkText}>{renaming ? "Done" : "Rename"}</Text>
+        </Pressable>
+      </View>
+      {renaming && (
+        <TextInput
+          value={name}
+          onChangeText={setName}
+          placeholder="Workout name"
+          placeholderTextColor={P.muted}
+          autoFocus
+          returnKeyType="done"
+          onSubmitEditing={() => setRenaming(false)}
+          style={s.pNameField}
+        />
+      )}
+      {homework.length > 0 && (
+        <View style={[s.pChip, s.pChipHw, { alignSelf: "flex-start", marginTop: 12 }]}>
+          <Text style={[s.pChipText, { color: P.pink }]}>{`Homework · due ${shortDay(dueBy)}`}</Text>
+        </View>
+      )}
+      {athlete && <View style={{ marginTop: 14 }}><AthleteRecentSessionsSummary athleteId={athlete.$id} wide={wide} flat /></View>}
+      {planPanel?.({ setBlocks, setName })}
+      <SectionRule
+        style={{ marginTop: 30 }}
+        right={blocks.length > 0 ? <MonoText>{`${blocks.length} block${blocks.length === 1 ? "" : "s"} · ${totalMin} min`}</MonoText> : undefined}
+      >
+        The workout
+      </SectionRule>
+      {warmup && <View style={{ marginTop: 14 }}><SpineWarmup>{warmup}</SpineWarmup></View>}
+    </View>
+  )
+
   // Name, chips and the athlete's context — scrolls with the blocks.
-  const paperHead = P && (
+  const paperHead = P && spine ? phoneHead : P && (
     <View style={s.pHead}>
       {spine ? (
         // Phone (mock-ups 2026-11-25): a soft glow behind the name only —
@@ -522,6 +595,7 @@ export function AthleteWorkoutBuilder({
       </View>
       {athlete && <View style={{ marginTop: 14 }}><AthleteRecentSessionsSummary athleteId={athlete.$id} wide={wide} flat={spine} /></View>}
       {!spine && warmup}
+      {planPanel?.({ setBlocks, setName })}
       <View style={s.pRule}>
         <Mono color={P.ink} size={11} style={{ flex: 1 }}>The workout</Mono>
         {blocks.length > 0 && <Mono color={P.ink} size={11}>{`${totalMin} min`}</Mono>}
@@ -533,6 +607,7 @@ export function AthleteWorkoutBuilder({
   // Under the blocks: the homework deadline and the whole-workout switch.
   const paperFooter = P && canHomework && blocks.length > 0 && (
     <View style={s.pAfter}>
+      <SectionRule style={{ marginBottom: 2 }}>Sending it</SectionRule>
       {homework.length > 0 && (
         <View style={[s.pCard, s.pCardHw]}>
           <Mono color={P.pink}>{`Homework · ${homework.length} block${homework.length === 1 ? "" : "s"}`}</Mono>
@@ -604,6 +679,8 @@ export function AthleteWorkoutBuilder({
         // Paper: a page of its own on paper, not a sheet over Design.
         marginTop: insets.top, marginBottom: insets.bottom, marginHorizontal: 0,
         borderRadius: 0, borderWidth: 0, shadowOpacity: 0, elevation: 0, backgroundColor: "transparent",
+        // The screen top's melt starts under the status bar, above the shell.
+        overflow: "visible",
       } : {
         marginTop: insets.top + (wide ? 14 : 0),
         marginBottom: insets.bottom + (wide ? 24 : 0),
@@ -613,7 +690,9 @@ export function AthleteWorkoutBuilder({
         shadowOpacity: wide ? 0.45 : 0,
         elevation: wide ? 12 : 0,
       }]}>
-        {P ? (
+        {P && spine ? (
+          phoneTop
+        ) : P ? (
           <View style={s.pTop}>
             <Pressable onPress={onClose} hitSlop={8} style={s.pBack} accessibilityRole="button" accessibilityLabel="Close without saving">
               <Ionicons name="chevron-back" size={20} color={P.ink} />
@@ -693,6 +772,7 @@ export function AthleteWorkoutBuilder({
 
           {/* The constraint warm-up rotation for this athlete (3 blocks). */}
           {athlete && !plan && <SuggestedWarmupCard athleteId={athlete.$id} blocks={blocks} onApply={setBlocks} />}
+          {planPanel?.({ setBlocks, setName })}
           </>)}
 
           {/* GestureHandlerRootView wraps ONLY the card grid. Wrapping the
@@ -702,9 +782,16 @@ export function AthleteWorkoutBuilder({
             {blocks.length === 0 ? (
               <ScrollView contentContainerStyle={P ? undefined : s.blockList} keyboardShouldPersistTaps="handled">
                 {paperHead}
+                {spine ? (
+                  <View style={{ paddingHorizontal: 24 }}>
+                    <Text style={s.pEmptyText}>No blocks yet.</Text>
+                    <OutlineButton label="Add block" icon="add" onPress={() => setPickerOpen(true)} style={s.pAddBlock} />
+                  </View>
+                ) : (
                 <View style={P ? s.pEmpty : undefined}>
                   <Text style={s.empty}>{wide ? (P ? "Add blocks from the list on the right. Each one lands at the end of the workout." : "Add blocks from the right →") : "Tap “Add block” below"}</Text>
                 </View>
+                )}
               </ScrollView>
             ) : wide ? (
               // Big screens: numbered, reorderable cards (long-press the grip
@@ -748,7 +835,12 @@ export function AthleteWorkoutBuilder({
                 extraData={`${[...homeworkIds].join(",")}|${dueBy}`}
                 contentContainerStyle={P ? s.pBlockList : s.blockList}
                 ListHeaderComponent={paperHead || undefined}
-                ListFooterComponent={paperFooter || undefined}
+                ListFooterComponent={spine ? (
+                  <View>
+                    <OutlineButton label="Add block" icon="add" onPress={() => setPickerOpen(true)} style={s.pAddBlock} />
+                    {paperFooter}
+                  </View>
+                ) : paperFooter || undefined}
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode="on-drag"
               />
@@ -758,12 +850,12 @@ export function AthleteWorkoutBuilder({
           {/* Narrow screens: the block picker opens as a sheet instead of a side pane */}
           {!wide && !libraryBlockId && (spine ? (
             <StartBar
-              label="Add block"
-              sub="Warm-up · Climbing · S&C · Mental"
-              icon="add"
-              offset
+              label={sendLabel}
+              sub={`${heroName} · ${blocks.length} block${blocks.length === 1 ? "" : "s"} · ${totalMin} min`}
+              icon="checkmark"
+              disabled={saving}
               style={s.pAddBar}
-              onPress={() => setPickerOpen(true)}
+              onPress={handleSave}
             />
           ) : (
             <Pressable style={s.addBlockBtn} onPress={() => setPickerOpen(true)}>
@@ -1027,8 +1119,21 @@ const sSheet = paperSheet((C, P) => StyleSheet.create({
   pDotsPhone: { width: 40, height: 40, borderRadius: 20, borderColor: P?.ink },
   pChipSpine: P ? { backgroundColor: "transparent", borderColor: P.ink, borderWidth: 1.5 } : {},
   pChipTextSpine: { textTransform: "uppercase", letterSpacing: 1.2, fontSize: 10.5 },
-  pAddBar: { marginHorizontal: 12, marginTop: 6, marginBottom: 8 },
-  pBlockList: { paddingHorizontal: 14, paddingBottom: 40 },
+  pAddBar: { marginHorizontal: 16, marginTop: 6, marginBottom: 8 },
+  pBlockList: { paddingHorizontal: 24, paddingBottom: 40 },
+  pHeadPhone: { paddingTop: 14, paddingBottom: 4 },
+  pMetaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  pLink: { flexDirection: "row", alignItems: "center", gap: 5, minHeight: 28 },
+  pLinkText: {
+    fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase",
+    color: P?.ink ?? C.textPrimary, textDecorationLine: "underline",
+  },
+  pNameField: {
+    marginTop: 12, height: 48, borderRadius: 14, paddingHorizontal: 14, backgroundColor: P?.inputFill ?? C.surfaceHigh,
+    fontFamily: font.bodyBold, fontSize: 17, color: P?.ink ?? C.textPrimary,
+  },
+  pAddBlock: { justifyContent: "center", height: 48, borderRadius: 24, marginTop: 14 },
+  pEmptyText: { fontFamily: font.body, fontSize: 15, color: P?.textMuted ?? C.textMuted, marginTop: 18 },
   pEmpty: P ? {
     margin: 16, padding: 18, borderRadius: 22, borderWidth: 1.5, borderStyle: "dashed", borderColor: P.ghostBorder,
   } : {},
@@ -1043,12 +1148,13 @@ const sSheet = paperSheet((C, P) => StyleSheet.create({
   pHwBtnOn: P ? { backgroundColor: P.pink } : {},
   pHwText: P ? { fontFamily: font.bold, fontSize: 13, color: P.pink } : {},
   pHwTextOn: P ? { color: P.mode === "dark" ? P.onMint : "#FFFFFF" } : {},
-  pAfter: { gap: 12, paddingTop: 10, paddingHorizontal: 2 },
-  pCard: P ? { backgroundColor: P.card, borderRadius: 26, borderWidth: 1, borderColor: P.cardBorder, padding: 18, gap: 8 } : {},
-  pCardHw: P ? { borderColor: P.pink, borderWidth: 1.5 } : {},
+  // Paper (canvas batch 3b): SENDING IT, each setting a row on the paper.
+  pAfter: { paddingTop: 44 },
+  pCard: P ? { paddingVertical: 16, gap: 6, borderTopWidth: 1, borderTopColor: P.hairline } : {},
+  pCardHw: {},
   pCardRow: { flexDirection: "row", alignItems: "center", gap: 14 },
-  pCardTitle: { fontSize: 16, fontWeight: "800", color: C.textPrimary },
-  pCardText: { fontSize: 13, color: C.textSecondary },
+  pCardTitle: P ? { fontFamily: font.bold, fontSize: 17, color: P.ink } : { fontSize: 16, fontWeight: "800", color: C.textPrimary },
+  pCardText: P ? { fontFamily: font.body, fontSize: 13, lineHeight: 18, color: P.textMuted } : { fontSize: 13, color: C.textSecondary },
   pDueStep: P ? {
     width: 44, height: 44, borderRadius: 22, borderWidth: 1.5, borderColor: P.ink,
     alignItems: "center", justifyContent: "center",
@@ -1133,14 +1239,15 @@ const sSheet = paperSheet((C, P) => StyleSheet.create({
   addBlockBtnText: { fontSize: 15, fontWeight: "800", color: C.green },
 
   menuBackdrop: { ...StyleSheet.absoluteFillObject },
+  // Paper: an opaque sheet of paper, outlined, right under the ⋯.
   menu: {
-    position: "absolute", top: 56, right: 14,
-    backgroundColor: C.surfaceHigh, borderRadius: 12, borderWidth: 1, borderColor: C.border,
+    position: "absolute", top: P ? 4 : 56, right: 14,
+    backgroundColor: P ? P.paper : C.surfaceHigh, borderRadius: P ? 16 : 12, borderWidth: P ? 1.5 : 1, borderColor: P ? P.outline : C.border,
     paddingVertical: 4, minWidth: 220,
     shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 10, elevation: 8,
   },
   menuItem: { paddingHorizontal: 14, paddingVertical: 12 },
-  menuItemText: { fontSize: 14, color: C.textPrimary, fontWeight: "600" },
+  menuItemText: P ? { fontFamily: font.bodyBold, fontSize: 15, color: P.ink } : { fontSize: 14, color: C.textPrimary, fontWeight: "600" },
 
   copyBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 24 },
   copyCard: { width: "100%", maxWidth: 420, backgroundColor: C.surface, borderRadius: 18, padding: 20, gap: 8 },

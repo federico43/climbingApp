@@ -45,6 +45,7 @@ ve el coach.
 | `utils/athleteStatsData.ts` | Puro. Lee sesiones, planes y el log de edge lift y arma `PeriodStats` (`buildBlockStats`, `buildAllBlocksStats`) |
 | `hooks/useAthleteStats.ts` | Coach: carga la biblioteca de ejercicios y, la primera vez que se abre All blocks o Reviews, todos los planes con sus workouts |
 | `components/coach/StatsCard.tsx` | Coach: pestañas, fichas, gráficos y review |
+| `components/coach/ClimbingStatsCard.tsx` | Coach: primera tarjeta del tab Stats (route exploration y project bouldering, paquete de clases); antes era la página Stats del Home del atleta (2026-12-12). En route exploration, "What they noticed": los chips de las dos preguntas después de la parte 1 (what went wrong / what went well) en sus últimas 5 sesiones, de `explorationAnswers` (`utils/explorationStats.ts`) |
 | `components/BlockReviewView.tsx` | La review (coach y atleta) |
 | `components/BlockProgressCard.tsx` | Atleta: tarjeta plegada en Plan |
 | `scripts/progression-tests/athleteStats.test.ts`, `athleteStatsData.test.ts` | Tests |

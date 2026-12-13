@@ -4,7 +4,7 @@ import type { ProtocolRow, SessionRow, TrainingPlanRow } from "@/services/Boulde
 import { blockReview } from "@/utils/athleteStats"
 import { buildBlockStats, shortDay, type StatsLibraryExercise } from "@/utils/athleteStatsData"
 import { useLevelDifficulty } from "@/utils/boulderLevelsCache"
-import { localDateStr, PLAN_FOCUS_LABEL } from "@/utils/planRotation"
+import { localDateStr } from "@/utils/planRotation"
 import { Ionicons } from "@expo/vector-icons"
 import { useMemo, useState } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
@@ -59,7 +59,7 @@ export function BlockProgressCard({ plan, workouts, sessions, library, edgeLiftM
       {open && (
         <BlockReviewView
           stats={stats}
-          title={plan.kind === "conditioning" ? "Conditioning block" : plan.focus ? `${PLAN_FOCUS_LABEL[plan.focus]} block` : plan.name}
+          title={plan.kind === "conditioning" ? "Conditioning block" : plan.name}
           subtitle={`${shortDay(plan.windowStart)} → ${over ? shortDay(plan.windowEnd) : "today"}`}
         />
       )}
