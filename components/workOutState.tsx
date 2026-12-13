@@ -345,6 +345,11 @@ export function WorkOutState({
   )
 
   if (status === "idle") {
+    // Home's Start workout opens the overlay with autoStart: until the first
+    // block runs show only the paper, never this old "Training protocol" card
+    // (it flashed for a second, Federico 2026-12-13). The card stays for the
+    // no-protocol case and a host without autoStart.
+    if (autoStart && currentBlock) return <View style={styles.container} />
     return (
       <SafeAreaView style={[styles.container, styles.centeredScreen, { paddingTop: insets.top }]} edges={["bottom"]}>
         {onClose && (
