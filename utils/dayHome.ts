@@ -162,12 +162,15 @@ export function dateBlock(date: string): { day: string; weekday: string } {
 }
 
 // "Also today": a split-off S&C part, then the day's other workouts (and
-// jump rope, which has no workout row: `workout` null).
+// jump rope, which has no workout row: `workout` null). A row with its day
+// item opens that day's card, like a card on Upcoming workouts.
 export interface AlsoRow {
   key: string
   workout: PlanWorkout | null
   name: string
   line: string
+  item?: DayItem<PlanWorkout>
+  cant?: boolean // they told their coach they can't: no Start
 }
 
 export function alsoRows(view: TodayView<PlanWorkout>, info: InfoOf): AlsoRow[] {
@@ -176,9 +179,17 @@ export function alsoRows(view: TodayView<PlanWorkout>, info: InfoOf): AlsoRow[] 
   if (sc) rows.push({ key: `sc:${sc.$id}`, workout: sc, name: sc.name, line: minutesLine(["S&C"], info(sc)) })
   for (const i of view.also) {
     if (!i.workout) continue
-    rows.push({ key: i.key, workout: i.workout, name: itemName(i), line: minutesLine([i.homework ? "Homework" : null, itemWhere(i)], info(i.workout)) })
+    rows.push({ key: i.key, workout: i.workout, name: itemName(i), line: minutesLine([i.homework ? "Homework" : null, itemWhere(i)], info(i.workout)), item: i })
   }
   return rows
+}
+
+// What the athlete told their coach about a row's workout today
+// (users.dayStatus): "Can't go" (no Start), or the short version's minutes.
+export function alsoWithStatus(row: AlsoRow, status: { kind: "cant" } | { kind: "short"; minutes: number } | null): AlsoRow {
+  if (!status) return row
+  if (status.kind === "cant") return { ...row, line: "Can't go · your coach knows", cant: true }
+  return { ...row, line: `Short · ${status.minutes} min` }
 }
 
 function minutesLine(parts: (string | null)[], w: WorkoutInfo): string {

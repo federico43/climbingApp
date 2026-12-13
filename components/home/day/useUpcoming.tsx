@@ -59,13 +59,31 @@ export function useUpcoming({
   cardio: CardioDay
   onStart: (w: ProtocolRow) => void  // homework past its day: Start
   onChanged: () => void              // homework got a day: read again
-}): { page: DayPage; overlays: ReactNode } {
+}): {
+  page: DayPage
+  overlays: ReactNode
+  // For Today: a row under Also today opens its day card; today's homework
+  // can move to another day, or "I can't attend".
+  openItem: (item: DayItem<ProtocolRow>) => void
+  openCardio: (date: string) => void
+  pickDay: (hw: ProtocolRow) => void
+  cantAttend: (hw: ProtocolRow) => void
+} {
   const router = useRouter()
   const [open, setOpen] = useState<Open | null>(null)
   const control = useRef<HomeworkControl | null>(null)
 
   const groups = useMemo(() => upcomingGroups(items, cardio.dates, today), [items, cardio.dates, today])
   const pick = useMemo(() => homeworkToPick(homework, sessions, today), [homework, sessions, today])
+  // The next-session tasks ride on the day card of each climbing workout in
+  // the list. With none there (no dated workouts, or none in the next 7
+  // days) they sit under the list, so they can always be changed on the
+  // Home (rule 2026-12-08).
+  const tasksOnCards = useMemo(
+    () => groups.some((g) => g.cards.some((c) => !!c.item?.workout && tasksAllowedFor(c.item.workout)))
+      || pick.some((p) => tasksAllowedFor(p.workout)),
+    [groups, pick],
+  )
 
   const close = () => setOpen(null)
   const closeThen = (then: () => void) => {
@@ -110,6 +128,7 @@ export function useUpcoming({
     onPlan: () => setOpen({ kind: "plan" }),
     onInvite: cardio.openIntro,
     onHideInvite: cardio.hideInvite,
+    footer: tasksOnCards ? null : <DayTasks />,
   })
 
   // The day card for what's open.
@@ -222,5 +241,12 @@ export function useUpcoming({
       )}
     </>
   )
-  return { page, overlays }
+  return {
+    page,
+    overlays,
+    openItem: (item) => setOpen({ kind: "item", item }),
+    openCardio: (date) => setOpen({ kind: "cardio", date }),
+    pickDay: (hw) => control.current?.pick(hw),
+    cantAttend: (hw) => control.current?.decline(hw),
+  }
 }

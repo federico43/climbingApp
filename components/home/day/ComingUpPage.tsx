@@ -4,7 +4,7 @@ import { fitHero, type HeroFit } from "@/utils/heroFit"
 import { sideMelt, type MeltBox } from "@/utils/meltShape"
 import type { PickCard, UpcomingCard, UpcomingGroup } from "@/utils/upcoming"
 import { Ionicons } from "@expo/vector-icons"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import type { DayPage } from "./DayPager"
@@ -44,7 +44,7 @@ export function sideMeltBox(fit: HeroFit, left: number, capTop: number): { box: 
 export const bandFor = (insetTop: number) => Math.max(24, insetTop - 12)
 
 export function useComingUpPage({
-  groups, statusOf, pick, invite, plan, onOpen, onUndo, onPick, onOpenPick, onPlan, onInvite, onHideInvite,
+  groups, statusOf, pick, invite, plan, onOpen, onUndo, onPick, onOpenPick, onPlan, onInvite, onHideInvite, footer,
 }: {
   groups: UpcomingGroup[]
   statusOf: (card: UpcomingCard) => CardStatus | null
@@ -58,6 +58,7 @@ export function useComingUpPage({
   onPlan: () => void
   onInvite: () => void
   onHideInvite: () => void
+  footer?: ReactNode             // under the list (the next-session tasks when no card holds them)
 }): DayPage {
   const t = usePaper()
   const { width } = useWindowDimensions()
@@ -114,6 +115,7 @@ export function useComingUpPage({
             Nothing planned for the next 7 days.
           </Text>
         )}
+        {footer ? <View style={{ marginTop: 10, marginHorizontal: SIDE - CARD_SIDE }}>{footer}</View> : null}
       </View>
     </View>
   )

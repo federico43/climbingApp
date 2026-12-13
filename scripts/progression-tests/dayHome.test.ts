@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict"
 import {
-  alsoRows, blocksLine, cardioTodayModel, columnParts, dateBlock, nextLine, optionalCardioRow, plannedLine, sheetLine, todayModel, todayWithCardio,
+  alsoRows, alsoWithStatus, blocksLine, cardioTodayModel, columnParts, dateBlock, nextLine, optionalCardioRow, plannedLine, sheetLine, todayModel, todayWithCardio,
   type InfoOf,
 } from "@/utils/dayHome"
 import { dayItems, todayView, type AthleteClass, type PlanWorkout } from "@/utils/dayPlan"
@@ -108,6 +108,14 @@ function cls(id: string, date: string, start: number): AthleteClass {
     ["S&C 12", "S&C · 18 min"],
     ["Jump rope", "Home · 20 min"],
   ])
+  // The day's other workouts open their day card (their item); the S&C part has none.
+  assert.equal(rows[0].item, undefined)
+  assert.equal(rows[1].item?.workout?.$id, "Jump rope")
+  // What they told their coach: can't (no Start), or the short minutes.
+  assert.deepEqual(alsoWithStatus(rows[1], { kind: "cant" }), { ...rows[1], line: "Can't go · your coach knows", cant: true })
+  assert.equal(alsoWithStatus(rows[1], { kind: "short", minutes: 12 }).line, "Short · 12 min")
+  assert.equal(alsoWithStatus(rows[1], { kind: "short", minutes: 12 }).cant, undefined)
+  assert.equal(alsoWithStatus(rows[1], null), rows[1])
 }
 
 // The day card's line (Home5b): "In 4 days · Home", a class with its time.

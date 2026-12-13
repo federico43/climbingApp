@@ -23,8 +23,8 @@ import {
 import { takeServerProjects } from "@/services/projects"
 import { dayStatusFor, parseDayStatus, shortVersion, type DayStatusEntry } from "@/utils/dayStatus"
 import { refreshClassSchedule, useClassSchedule } from "@/utils/classScheduleStore"
-import { alsoRows, columnParts, optionalCardioRow, todayModel, todayWithCardio, type WorkoutInfo } from "@/utils/dayHome"
-import { classesOfWeek, dayItems, followsDays, todayView, type PlanWorkout } from "@/utils/dayPlan"
+import { alsoRows, alsoWithStatus, columnParts, optionalCardioRow, todayModel, todayWithCardio, type WorkoutInfo } from "@/utils/dayHome"
+import { classesOfWeek, dayItems, followsDays, todayView, type DayItem, type PlanWorkout } from "@/utils/dayPlan"
 import { trainingDays } from "@/utils/extraSession"
 import { addDays, localDateStr } from "@/utils/planRotation"
 import { freshReads } from "@/utils/readCache"
@@ -36,7 +36,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { DayPager } from "./DayPager"
-import { InitialButton } from "./parts"
+import { InitialButton, MonoLink } from "./parts"
 import { planPause, PlanSection, shortDate } from "./PlanSection"
 import { useTodayPage } from "./TodayPage"
 import { cardioShortChoices, useCardioDay, type CardioData } from "./useCardioDay"
@@ -222,7 +222,40 @@ export function DayHome() {
   const inProgress = workoutCtx.workoutActive && workoutCtx.workoutMinimized
   const noWorkouts = !templates.some((w) => w.source !== "library")
 
+  // Upcoming Workouts: what's planned for the next 7 days as cards (homework
+  // and jump rope days too), and what they open. Today's rows open the same day cards.
+  const homework = useMemo(() => templates.filter((w) => w.planPart === "homework"), [templates])
+  // The conditioning slides wait while "You've got homework" may want the screen.
+  const homeworkPrompt = homework.some((h) => !h.scheduledFor)
+  const gymDays = useMemo(() => trainingDays(data?.defaultClasses ?? [], sessions, today), [data?.defaultClasses, sessions, today])
+  const upcoming = useUpcoming({
+    today,
+    items,
+    history,
+    entries: dayEntries,
+    onEntries: setDayEntries,
+    sessions,
+    homework,
+    planLine: plan ? planLine(plan, today) : null,
+    planDetail: plan ? <PlanSection bare plan={plan} workouts={data?.planWorkouts ?? []} sessions={sessions} homework={homework} today={today} /> : null,
+    cardio,
+    onStart: (w) => startWorkout(workoutCtx, w),
+    onChanged: load,
+  })
+
+  // A workout planned today. "Short on time" runs only the kept blocks.
+  const startDay = (w: ProtocolRow) => {
+    const entry = dayStatusFor(dayEntries, today, w.$id)
+    if (entry?.status === "short") {
+      const kept = shortVersion(parseBlocks(w), history, entry.minutes ?? 0).blocks
+      workoutCtx.openWorkout(kept, w.name, sessionLinkFor(w), { tasks: tasksAllowedFor(w) })
+    } else startWorkout(workoutCtx, w)
+  }
+
   const mainEntry = main ? dayStatusFor(dayEntries, today, main.$id) : null
+  // Homework today: its own "I can't" (the coach is told, then another day
+  // before the deadline), and it can move to another day.
+  const mainHomework = main?.planPart === "homework" ? main : null
   const jumpRope = { $id: CARDIO_REF, name: CARDIO_NAME }
   const todayActions = main ? (
     <>
@@ -231,7 +264,19 @@ export function DayHome() {
           <DayResult workout={main} blocks={mainBlocks} history={history} day={today} today={today} entry={mainEntry} onEntries={setDayEntries} />
         </View>
       )}
-      <DayActions workout={main} blocks={mainBlocks} history={history} day={today} today={today} entries={dayEntries} onEntries={setDayEntries} />
+      <DayActions
+        workout={main}
+        blocks={mainBlocks}
+        history={history}
+        day={today}
+        today={today}
+        entries={dayEntries}
+        onEntries={setDayEntries}
+        onCant={mainHomework ? () => upcoming.cantAttend(mainHomework) : undefined}
+      />
+      {mainHomework && !mainEntry && (
+        <MonoLink label="Change the day" onPress={() => upcoming.pickDay(mainHomework)} style={{ marginTop: 16, alignSelf: "center" }} />
+      )}
     </>
   ) : ropeToday ? (
     <>
@@ -253,52 +298,42 @@ export function DayHome() {
     </>
   ) : undefined
 
+  // Also today: what they told their coach shows on each row.
+  const also = [
+    ...alsoRows(view, info).map((row) => {
+      const w = row.item ? (row.workout as ProtocolRow | null) : null
+      const e = w ? dayStatusFor(dayEntries, today, w.$id) : null
+      if (!w || !e) return row
+      return alsoWithStatus(row, e.status === "cant"
+        ? { kind: "cant" }
+        : { kind: "short", minutes: shortVersion(parseBlocks(w), history, e.minutes ?? 0).minutes })
+    }),
+    ...(ropeRow ? [ropeRow] : cardio.extra ? [optionalCardioRow(cardioMinutes(cardio.extra), CARDIO_PLACE)] : []),
+  ]
+
   const todayPage = useTodayPage({
     model,
     parts,
-    also: [
-      ...alsoRows(view, info),
-      ...(ropeRow ? [ropeRow] : cardio.extra ? [optionalCardioRow(cardioMinutes(cardio.extra), CARDIO_PLACE)] : []),
-    ],
+    also,
     featureBlocks,
     inProgress,
     actions: todayActions,
     today,
-    // "Short on time" runs only the kept blocks.
     onStart: () => {
       if (ropeToday) return cardio.start(ropeEntry?.status === "short")
-      if (!main) return
-      if (mainEntry?.status === "short") {
-        const kept = shortVersion(mainBlocks, history, mainEntry.minutes ?? 0).blocks
-        workoutCtx.openWorkout(kept, main.name, sessionLinkFor(main), { tasks: tasksAllowedFor(main) })
-      } else startWorkout(workoutCtx, main)
+      if (main) startDay(main)
     },
-    onStartAlso: (row) => (row.workout ? startWorkout(workoutCtx, row.workout as ProtocolRow) : cardio.start(ropeEntry?.status === "short")),
+    onStartAlso: (row) => (row.workout ? startDay(row.workout as ProtocolRow) : cardio.start(ropeEntry?.status === "short")),
+    openAlso: (row) => {
+      const item = row.item as DayItem<ProtocolRow> | undefined
+      if (item) return () => upcoming.openItem(item)
+      return row.key === "cardio" && ropeRow ? () => upcoming.openCardio(today) : null
+    },
     onResume: workoutCtx.expand,
     onComingUp: () => goTo.current?.(1),
     onLibrary: noWorkouts ? () => router.push("/(tabs)/(buttonTabs)/workout-library" as any) : undefined,
   })
 
-  // Upcoming Workouts: what's planned for the next 7 days as cards (homework
-  // and jump rope days too), and what they open.
-  const homework = useMemo(() => templates.filter((w) => w.planPart === "homework"), [templates])
-  // The conditioning slides wait while "You've got homework" may want the screen.
-  const homeworkPrompt = homework.some((h) => !h.scheduledFor)
-  const gymDays = useMemo(() => trainingDays(data?.defaultClasses ?? [], sessions, today), [data?.defaultClasses, sessions, today])
-  const upcoming = useUpcoming({
-    today,
-    items,
-    history,
-    entries: dayEntries,
-    onEntries: setDayEntries,
-    sessions,
-    homework,
-    planLine: plan ? planLine(plan, today) : null,
-    planDetail: plan ? <PlanSection bare plan={plan} workouts={data?.planWorkouts ?? []} sessions={sessions} homework={homework} today={today} /> : null,
-    cardio,
-    onStart: (w) => startWorkout(workoutCtx, w),
-    onChanged: load,
-  })
   const comingUp = upcoming.page
 
   const initial = (userName || User?.email || "?").trim().charAt(0).toUpperCase() || "?"

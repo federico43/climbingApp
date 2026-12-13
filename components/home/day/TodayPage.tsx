@@ -1,12 +1,13 @@
 import { NewFeatureRow } from "@/components/FeatureIntros"
 import { StartBar, usePaper } from "@/components/paper"
+import { Ionicons } from "@expo/vector-icons"
 import { font } from "@/theme/paper/tokens"
 import { dateBlock, nextLine, itemName, type AlsoRow, type TodayModel } from "@/utils/dayHome"
 import { fitHero } from "@/utils/heroFit"
 import { curtainMelt } from "@/utils/meltShape"
 import type { ColumnPart } from "@/utils/timeColumn"
 import { useState, type ReactNode } from "react"
-import { Text, useWindowDimensions, View } from "react-native"
+import { Pressable, Text, useWindowDimensions, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import type { DayPage } from "./DayPager"
 import { HeroMelt } from "./HeroMelt"
@@ -35,6 +36,7 @@ export function useTodayPage({
   today,
   onStart,
   onStartAlso,
+  openAlso,
   onResume,
   onComingUp,
   onLibrary,
@@ -49,6 +51,8 @@ export function useTodayPage({
   today: string
   onStart: () => void
   onStartAlso: (row: AlsoRow) => void
+  // What tapping a row opens (its day card), or null when it opens nothing.
+  openAlso?: (row: AlsoRow) => (() => void) | null
   onResume: () => void
   onComingUp: () => void
   // No workout from the coach yet: a way to the workout library.
@@ -93,15 +97,27 @@ export function useTodayPage({
       {also.length > 0 && (
         <View style={{ marginTop: 22, marginHorizontal: SIDE }}>
           <MonoText>Also today</MonoText>
-          {also.map((a) => (
-            <View key={a.key} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 }}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text numberOfLines={1} style={{ fontFamily: font.bold, fontSize: 17, lineHeight: 21, color: t.ink }}>{a.name}</Text>
-                <MonoText style={{ marginTop: 2 }} lines={1}>{a.line}</MonoText>
+          {also.map((a) => {
+            const open = openAlso?.(a) ?? null
+            return (
+              <View key={a.key} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 }}>
+                <Pressable
+                  disabled={!open}
+                  onPress={open ?? undefined}
+                  accessibilityRole={open ? "button" : undefined}
+                  accessibilityLabel={open ? `${a.name}, ${a.line}. Opens the day.` : undefined}
+                  style={({ pressed }) => ({ flex: 1, minWidth: 0, opacity: pressed ? 0.6 : 1 })}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                    <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: font.bold, fontSize: 17, lineHeight: 21, color: t.ink }}>{a.name}</Text>
+                    {open && <Ionicons name="chevron-forward" size={15} color={t.muted} />}
+                  </View>
+                  <MonoText style={{ marginTop: 2 }} lines={1}>{a.line}</MonoText>
+                </Pressable>
+                {!inProgress && !a.cant && <OutlineButton compact icon="play" label="Start" onPress={() => onStartAlso(a)} />}
               </View>
-              {!inProgress && <OutlineButton compact icon="play" label="Start" onPress={() => onStartAlso(a)} />}
-            </View>
-          ))}
+            )
+          })}
         </View>
       )}
       {featureBlocks && featureBlocks.length > 0 && (
