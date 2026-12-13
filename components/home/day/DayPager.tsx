@@ -53,10 +53,12 @@ export function DayPager({ pages, refreshing, onRefresh, goTo }: {
 
   const current = pages[page]
   const light = t.mode === "dark" || (!!current?.melt && !scrolledPast[current.key])
-  // Set again when the workout overlay closes: it set the status bar for itself.
+  // Under the workout overlay the overlay sets the status bar; set it again
+  // when the overlay closes.
   const overlay = useWorkoutModalVisible()
   useFocusEffect(
     useCallback(() => {
+      if (overlay) return
       setStatusBarStyle(light ? "light" : "dark", true)
       return () => setStatusBarStyle(t.mode === "dark" ? "light" : "dark", true)
     }, [light, t.mode, overlay])

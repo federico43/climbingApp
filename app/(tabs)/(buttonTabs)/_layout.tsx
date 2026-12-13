@@ -10,6 +10,7 @@ import { StatusBar } from "expo-status-bar"
 import { ActivePlanProvider, useActivePlan } from "@/contexts/ActivePlanContext"
 import { WorkoutProvider, useWorkoutContext } from "@/contexts/WorkoutContext"
 import { SessionTasksProvider } from "@/contexts/SessionTasksContext"
+import { WorkoutOverlayContext } from "@/contexts/workoutOverlay"
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs"
 import { PaperBackground, PaperTabBar, PaperThemeOverride, usePaper as usePaperTheme } from "@/components/paper"
 import { Ionicons } from "@expo/vector-icons"
@@ -225,6 +226,8 @@ function WorkoutModalHost() {
       ]}
     >
       <GestureHandlerRootView style={{ flex: 1 }}>
+        {/* Inside the overlay nothing is under it: screen tops here set the status bar. */}
+        <WorkoutOverlayContext.Provider value={false}>
         {/* Paper Mint for the whole workout flow (theme/paper/legacy.tsx). */}
         <PaperScope>
           <PaperBackground>
@@ -242,6 +245,7 @@ function WorkoutModalHost() {
             />
           </PaperBackground>
         </PaperScope>
+        </WorkoutOverlayContext.Provider>
       </GestureHandlerRootView>
     </View>
   )

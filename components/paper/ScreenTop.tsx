@@ -111,12 +111,13 @@ export function ScreenTop({
   const { box, touch } = sideMeltBox(fit, SIDE, capTop)
 
   // Going back to the app's own paper, not a forced one (the class calendar
-  // is light paper in dark mode too). Set again when the workout overlay
-  // closes over this screen: it set the status bar for itself.
+  // is light paper in dark mode too). Under the workout overlay the overlay
+  // sets the status bar; set it again when the overlay closes.
   const appMode = useAppPaperMode()
   const overlay = useWorkoutModalVisible()
   useFocusEffect(
     useCallback(() => {
+      if (overlay) return
       lightTops++
       setStatusBarStyle("light", true)
       return () => {
