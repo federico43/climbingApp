@@ -1,4 +1,6 @@
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
+import { font } from "@/theme/paper/tokens"
+import { Ionicons } from "@expo/vector-icons"
 import { ExerciseRow, updateExercise } from "@/services/BoulderGraphService"
 import React, { useEffect, useRef, useState } from "react"
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native"
@@ -14,11 +16,13 @@ const NOTES_SAVE_DELAY_MS = 700
 // cards: full-width photo, name and the coach's description. Coaches edit the
 // description right on the card (autosaved); tapping the photo/name opens the
 // full form for everything else.
-export function ExerciseLibraryCard({ exercise, onPress, onDelete, onEditingChange, onSaved }: {
+export function ExerciseLibraryCard({ exercise, onPress, onDelete, onEditingChange, onSaved, first }: {
   exercise: ExerciseRow
   // Omitted for athletes — the card is read-only.
   onPress?: () => void
   onDelete?: () => void
+  // Paper rows: the first of its group has no hairline above.
+  first?: boolean
   // The screen freezes the card layout while a description is being typed —
   // re-sorting/re-flowing under the cursor would drop focus.
   onEditingChange?: (editing: boolean) => void
@@ -27,6 +31,7 @@ export function ExerciseLibraryCard({ exercise, onPress, onDelete, onEditingChan
 }) {
   const C = useC()
   const styles = useSheet(stylesSheet)
+  const P = usePaperScope()
   const editable = !!onPress
   const [notes, setNotes] = useState(exercise.notes ?? "")
   const [inputHeight, setInputHeight] = useState(0)
@@ -79,6 +84,59 @@ export function ExerciseLibraryCard({ exercise, onPress, onDelete, onEditingChan
     if (saved) onSaved?.(saved)
   }
 
+  const notesField = editable ? (
+    <View style={P ? pr.notesWrap : styles.notesWrap}>
+      <TextInput
+        value={notes}
+        onChangeText={handleChange}
+        onFocus={() => onEditingChange?.(true)}
+        onBlur={handleBlur}
+        placeholder="Add a description…"
+        placeholderTextColor={P ? P.muted : C.textMuted}
+        multiline
+        scrollEnabled={false}
+        textAlignVertical="top"
+        onContentSizeChange={(e) => setInputHeight(e.nativeEvent.contentSize.height)}
+        style={[P ? pr.notes : styles.notes, styles.notesInput, inputHeight > 0 && { height: inputHeight }]}
+      />
+      {status !== "idle" && (
+        <Text style={[P ? pr.status : styles.status, status === "error" && { color: C.red }]}>
+          {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "Not saved"}
+        </Text>
+      )}
+    </View>
+  ) : null
+
+  // Paper (restyle 4b): a row on the paper, the photo as a thumbnail, the
+  // name, the description (still edited right here), a chevron to the form.
+  if (P) {
+    return (
+      <View style={[pr.row, !first && { borderTopWidth: 1, borderTopColor: P.hairline }]}>
+        <Pressable onPress={onPress} disabled={!editable} accessibilityRole="button" accessibilityLabel={`Open ${exercise.name}`}>
+          {exercise.photoUri
+            ? <Image source={{ uri: exercise.photoUri }} style={[pr.thumb, { backgroundColor: P.inputFill }]} />
+            : <View style={[pr.thumb, { backgroundColor: P.inputFill }]} />}
+        </Pressable>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Pressable onPress={onPress} disabled={!editable} style={({ pressed }) => [editable && pressed && { opacity: 0.6 }]}>
+            <Text style={[pr.name, { color: P.ink }]} numberOfLines={2}>{exercise.name}</Text>
+          </Pressable>
+          {editable ? notesField : !!exercise.notes && <Text style={[pr.notes, pr.notesWrap, { color: P.muted }]}>{exercise.notes}</Text>}
+        </View>
+        {onDelete && (
+          <Pressable onPress={onDelete} hitSlop={8} style={[pr.iconBtn, { borderColor: P.outline }]} accessibilityRole="button" accessibilityLabel={`Delete ${exercise.name}`}>
+            <Ionicons name="close" size={14} color={P.ink} />
+          </Pressable>
+        )}
+        {editable && (
+          <Pressable onPress={onPress} hitSlop={8} accessibilityElementsHidden importantForAccessibility="no">
+            <Ionicons name="chevron-forward" size={18} color={P.muted} />
+          </Pressable>
+        )}
+      </View>
+    )
+  }
+
   return (
     <View style={styles.card}>
       <Pressable
@@ -93,28 +151,7 @@ export function ExerciseLibraryCard({ exercise, onPress, onDelete, onEditingChan
         </View>
       </Pressable>
 
-      {editable ? (
-        <View style={styles.notesWrap}>
-          <TextInput
-            value={notes}
-            onChangeText={handleChange}
-            onFocus={() => onEditingChange?.(true)}
-            onBlur={handleBlur}
-            placeholder="Add a description…"
-            placeholderTextColor={C.textMuted}
-            multiline
-            scrollEnabled={false}
-            textAlignVertical="top"
-            onContentSizeChange={(e) => setInputHeight(e.nativeEvent.contentSize.height)}
-            style={[styles.notes, styles.notesInput, inputHeight > 0 && { height: inputHeight }]}
-          />
-          {status !== "idle" && (
-            <Text style={[styles.status, status === "error" && { color: C.red }]}>
-              {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "Not saved"}
-            </Text>
-          )}
-        </View>
-      ) : (
+      {editable ? notesField : (
         !!exercise.notes && <Text style={[styles.notes, styles.notesWrap]}>{exercise.notes}</Text>
       )}
 
@@ -148,3 +185,13 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   },
   deleteBtnText: { fontSize: 15, color: C.textMuted },
 }))
+
+const pr = StyleSheet.create({
+  row: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 12 },
+  thumb: { width: 56, height: 56, borderRadius: 12 },
+  name: { fontFamily: font.bold, fontSize: 17, lineHeight: 21 },
+  notesWrap: { paddingTop: 3 },
+  notes: { fontFamily: font.body, fontSize: 13, lineHeight: 18 },
+  status: { fontFamily: font.mono, fontSize: 9.5, letterSpacing: 1, textTransform: "uppercase", color: "#5E5866", marginTop: 3 },
+  iconBtn: { width: 30, height: 30, borderRadius: 15, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+})
