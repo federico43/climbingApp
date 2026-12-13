@@ -372,7 +372,7 @@ export function AthleteDetail({
             {pane("stats", <View style={styles.stack}>{climbingCard}{statsCard}</View>)}
             {pane("templates", templatesCard)}
             {pane("videos", videos)}
-            {pane("home", <AthleteHomePreview key={athlete.$id} athlete={athlete} plan={plan} sessions={sessions} planWorkouts={planWorkouts} />)}
+            {pane("home", <AthleteHomePreview key={athlete.$id} athlete={athlete} plan={plan} sessions={sessions} />)}
           </View>
           <View style={{ height: 40 }} />
         </Animated.ScrollView>

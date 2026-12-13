@@ -76,6 +76,9 @@ interface State {
   // Coach: a week gone by, to correct who came (pastBack weeks before this one; 0 = none shown)
   pastBack: number
   past: { weekStart: string; classes: GymClass[]; blocks: BlockedTime[] } | null
+  // This week and next as the server has them (what athletes see), for
+  // athleteWeeksOf: the coach's preview of an athlete's Home.
+  weeks: { this: ClassWeek; next: ClassWeek } | null
 }
 
 const emptyWeek = (weekStart: string): AthleteWeek => ({
@@ -86,7 +89,7 @@ let state: State = {
   status: "idle", error: null, busy: false, me: "", names: {}, athletes: [], requests: [],
   thisWeek: emptyWeek(""), shown: emptyWeek(""), shownNext: false, nextWeek: null, defaults: [], pkg: null,
   planning: "next", thisOpen: false, nextWeekStart: "", nextClasses: [], blocks: [], published: false, packages: [], left: {}, series: [],
-  virtual: [], pastBack: 0, past: null,
+  virtual: [], pastBack: 0, past: null, weeks: null,
 }
 const listeners = new Set<() => void>()
 
@@ -292,6 +295,7 @@ async function load() {
     set({
       status: "ready", error: null, me, names, requests, pkg, packages, left, virtual,
       past: pastWeek ? pastView(pastWeek, names) : null,
+      weeks: { this: thisWeek, next: nextWeek },
       // Deactivated accounts can't be added to classes.
       athletes,
       defaults: meRow?.defaultClasses ?? [],
@@ -304,6 +308,17 @@ async function load() {
   } catch (e: any) {
     console.log("Class schedule load failed", e)
     set({ status: "error", error: e?.message ?? "Couldn't load the classes." })
+  }
+}
+
+// Coach: an athlete's week as their own Home reads it (this week, and next
+// once published), from what the coach's schedule already loaded: no reads.
+// Null until it's loaded.
+export function athleteWeeksOf(s: State, athleteId: string): { thisWeek: AthleteWeek; nextWeek: AthleteWeek | null } | null {
+  if (!s.weeks) return null
+  return {
+    thisWeek: weekFor(s.weeks.this, s.requests, athleteId, s.names),
+    nextWeek: s.weeks.next.published ? weekFor(s.weeks.next, s.requests, athleteId, s.names) : null,
   }
 }
 

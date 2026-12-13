@@ -5,11 +5,12 @@ import { sideMelt, type MeltBox } from "@/utils/meltShape"
 import type { PickCard, UpcomingCard, UpcomingGroup } from "@/utils/upcoming"
 import { Ionicons } from "@expo/vector-icons"
 import { useState, type ReactNode } from "react"
-import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "react-native"
+import { ActivityIndicator, Pressable, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import type { DayPage } from "./DayPager"
 import { HeroMelt } from "./HeroMelt"
 import { HERO_PAD, heroCapOffset, HeroName } from "./HeroName"
+import { usePageSize } from "./pageSize"
 import { Level2, MonoText } from "./parts"
 
 // Upcoming Workouts, the Home's second page (Federico 2026-12-12, canvas
@@ -61,7 +62,7 @@ export function useComingUpPage({
   footer?: ReactNode             // under the list (the next-session tasks when no card holds them)
 }): DayPage {
   const t = usePaper()
-  const { width } = useWindowDimensions()
+  const { width } = usePageSize()
   const insets = useSafeAreaInsets()
   const fit = fitHero(TITLE, { maxWidth: Math.min(345, width - SIDE * 2), max: 66 })
   const heroTop = TITLE_TOP - HERO_PAD

@@ -7,11 +7,12 @@ import { fitHero } from "@/utils/heroFit"
 import { curtainMelt } from "@/utils/meltShape"
 import type { ColumnPart } from "@/utils/timeColumn"
 import { useState, type ReactNode } from "react"
-import { Pressable, Text, useWindowDimensions, View } from "react-native"
+import { Pressable, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import type { DayPage } from "./DayPager"
 import { HeroMelt } from "./HeroMelt"
 import { HERO_PAD, heroCapOffset, HeroName } from "./HeroName"
+import { usePageSize } from "./pageSize"
 import { DayRow, Level2, MonoLink, MonoText, OutlineButton } from "./parts"
 import { TimeColumn } from "./TimeColumn"
 
@@ -59,7 +60,7 @@ export function useTodayPage({
   onLibrary?: () => void
 }): DayPage {
   const t = usePaper()
-  const { width, height } = useWindowDimensions()
+  const { width, height } = usePageSize()
   const insets = useSafeAreaInsets()
   const fit = fitHero(model.hero, { maxWidth: Math.min(345, width - SIDE * 2) })
   // The name's last line ends here (content y): 239 on the canvas phone, higher on a small one.

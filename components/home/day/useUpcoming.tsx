@@ -5,7 +5,7 @@ import type { ProtocolRow, SessionRow } from "@/services/BoulderGraphService"
 import { saveDayStatus } from "@/services/dayStatus"
 import { itemName, sheetLine } from "@/utils/dayHome"
 import { relativeDay, type DayItem } from "@/utils/dayPlan"
-import { dayStatusFor, shortVersion, type DayStatusEntry } from "@/utils/dayStatus"
+import { dayStatusFor, type DayStatusEntry } from "@/utils/dayStatus"
 import { dueByOf, shortDay } from "@/utils/homework"
 import { isNetworkError } from "@/utils/network"
 import { tasksAllowedFor } from "@/utils/sessionTasks"
@@ -22,6 +22,7 @@ import { useComingUpPage, type CardStatus } from "./ComingUpPage"
 import type { DayPage } from "./DayPager"
 import { DaySheet, type SheetModel } from "./DaySheet"
 import { DayTasks } from "./DayTasks"
+import { cardStatus } from "./todayShared"
 import { cardioShortChoices, type CardioDay } from "./useCardioDay"
 
 // Upcoming Workouts (Federico 2026-12-12, canvas JhbdXNLdUFyjF2xpwZAtKG):
@@ -95,15 +96,7 @@ export function useUpcoming({
   const refOf = (card: UpcomingCard): { $id: string; name: string } | null =>
     card.item ? card.item.workout ?? null : JUMP_ROPE
 
-  const statusOf = (card: UpcomingCard): CardStatus | null => {
-    const ref = refOf(card)
-    const entry = ref ? dayStatusFor(entries, card.date, ref.$id) : null
-    if (!entry) return null
-    if (entry.status === "cant") return { kind: "cant" }
-    const w = card.item?.workout as ProtocolRow | null | undefined
-    const minutes = w ? shortVersion(parseBlocks(w), history, entry.minutes ?? 0).minutes : entry.minutes ?? 0
-    return { kind: "short", minutes }
-  }
+  const statusOf = (card: UpcomingCard): CardStatus | null => cardStatus(card, refOf(card), entries, history)
 
   async function undo(card: UpcomingCard) {
     const ref = refOf(card)

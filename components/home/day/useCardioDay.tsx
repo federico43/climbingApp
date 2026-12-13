@@ -3,7 +3,7 @@ import { CardioSessionModal } from "@/components/cardio/CardioSessionModal"
 import type { ShortChoice } from "@/components/home/DayActions"
 import { saveCardioPlan, type CardioSessionRow } from "@/services/cardio"
 import { syncCardioReminders } from "@/services/cardioReminders"
-import { canTrainToday, commitPlan, todaySession, weekdayOf, type CardioPlan, type TodaySession, type Weekday } from "@/utils/cardio"
+import { commitPlan, sessionToday, todaySession, type CardioPlan, type TodaySession, type Weekday } from "@/utils/cardio"
 import { cardioDates, cardioShort, UPCOMING_DAYS } from "@/utils/upcoming"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
@@ -94,13 +94,7 @@ export function useCardioDay({ userId, data, today, cantDays, onPlan, onDone }: 
 
   const live = committed ? plan : null
   const dates = useMemo(() => (live ? cardioDates(live.days, today, UPCOMING_DAYS) : []), [live, today])
-  const allowed = useMemo(() => {
-    if (!live || !canTrainToday(today, sessionDates, !!live.state?.painCap).ok) return null
-    return todaySession(live, today, false)
-  }, [live, today, sessionDates])
-  const ropeDay = !!live && live.days.includes(weekdayOf(today))
-  const todo = ropeDay ? allowed : null
-  const extra = ropeDay ? null : allowed
+  const { todo, extra } = useMemo(() => sessionToday(live, today, sessionDates), [live, today, sessionDates])
 
   async function commit(days: Weekday[], time: string) {
     if (!userId) return

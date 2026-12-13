@@ -1,6 +1,5 @@
 import { ConsumeAuth } from "@/components/auth-context"
 import { ConditioningBasics } from "@/components/ConditioningBasics"
-import { DayActions, DayResult } from "@/components/home/DayActions"
 import { LaunchExtras } from "@/components/LaunchExtras"
 import { parseBlocks, pickLatestWorkout, startWorkout } from "@/components/LatestWorkoutCard"
 import { PaperBackground, usePaper } from "@/components/paper"
@@ -23,7 +22,7 @@ import {
 import { takeServerProjects } from "@/services/projects"
 import { dayStatusFor, parseDayStatus, shortVersion, type DayStatusEntry } from "@/utils/dayStatus"
 import { refreshClassSchedule, useClassSchedule } from "@/utils/classScheduleStore"
-import { alsoRows, alsoWithStatus, columnParts, optionalCardioRow, todayModel, todayWithCardio, type WorkoutInfo } from "@/utils/dayHome"
+import { columnParts, todayModel, todayWithCardio, type WorkoutInfo } from "@/utils/dayHome"
 import { classesOfWeek, dayItems, followsDays, todayView, type DayItem, type PlanWorkout } from "@/utils/dayPlan"
 import { trainingDays } from "@/utils/extraSession"
 import { addDays, localDateStr } from "@/utils/planRotation"
@@ -33,12 +32,13 @@ import { buildDurationHistory, summarizeBlocks, summarizeColumn } from "@/utils/
 import { useFocusEffect } from "@react-navigation/native"
 import { useRouter } from "expo-router"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ActivityIndicator, View } from "react-native"
+import { ActivityIndicator } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { DayPager } from "./DayPager"
-import { InitialButton, MonoLink } from "./parts"
+import { InitialButton } from "./parts"
 import { planPause, PlanSection, shortDate } from "./PlanSection"
 import { useTodayPage } from "./TodayPage"
+import { TodayActions, todayAlso } from "./todayShared"
 import { cardioShortChoices, useCardioDay, type CardioData } from "./useCardioDay"
 import { useUpcoming } from "./useUpcoming"
 
@@ -64,6 +64,7 @@ interface HomeData {
 }
 
 const NO_SESSIONS: SessionRow[] = []
+const JUMP_ROPE = { $id: CARDIO_REF, name: CARDIO_NAME }
 
 export function DayHome() {
   const t = usePaper()
@@ -252,64 +253,33 @@ export function DayHome() {
     } else startWorkout(workoutCtx, w)
   }
 
-  const mainEntry = main ? dayStatusFor(dayEntries, today, main.$id) : null
   // Homework today: its own "I can't" (the coach is told, then another day
   // before the deadline), and it can move to another day.
   const mainHomework = main?.planPart === "homework" ? main : null
-  const jumpRope = { $id: CARDIO_REF, name: CARDIO_NAME }
   const todayActions = main ? (
-    <>
-      {mainEntry && (
-        <View style={{ marginBottom: 12 }}>
-          <DayResult workout={main} blocks={mainBlocks} history={history} day={today} today={today} entry={mainEntry} onEntries={setDayEntries} />
-        </View>
-      )}
-      <DayActions
-        workout={main}
-        blocks={mainBlocks}
-        history={history}
-        day={today}
-        today={today}
-        entries={dayEntries}
-        onEntries={setDayEntries}
-        onCant={mainHomework ? () => upcoming.cantAttend(mainHomework) : undefined}
-      />
-      {mainHomework && !mainEntry && (
-        <MonoLink label="Change the day" onPress={() => upcoming.pickDay(mainHomework)} style={{ marginTop: 16, alignSelf: "center" }} />
-      )}
-    </>
+    <TodayActions
+      workout={main}
+      blocks={mainBlocks}
+      history={history}
+      today={today}
+      entries={dayEntries}
+      onEntries={setDayEntries}
+      onCant={mainHomework ? () => upcoming.cantAttend(mainHomework) : undefined}
+      onPickDay={mainHomework ? () => upcoming.pickDay(mainHomework) : undefined}
+    />
   ) : ropeToday ? (
-    <>
-      {ropeEntry && (
-        <View style={{ marginBottom: 12 }}>
-          <DayResult workout={jumpRope} blocks={[]} history={history} day={today} today={today} entry={ropeEntry} onEntries={setDayEntries} />
-        </View>
-      )}
-      <DayActions
-        workout={jumpRope}
-        blocks={[]}
-        history={history}
-        day={today}
-        today={today}
-        entries={dayEntries}
-        onEntries={setDayEntries}
-        short={cardioShortChoices(cardio.todo)}
-      />
-    </>
+    <TodayActions
+      workout={JUMP_ROPE}
+      blocks={[]}
+      history={history}
+      today={today}
+      entries={dayEntries}
+      onEntries={setDayEntries}
+      short={cardioShortChoices(cardio.todo)}
+    />
   ) : undefined
 
-  // Also today: what they told their coach shows on each row.
-  const also = [
-    ...alsoRows(view, info).map((row) => {
-      const w = row.item ? (row.workout as ProtocolRow | null) : null
-      const e = w ? dayStatusFor(dayEntries, today, w.$id) : null
-      if (!w || !e) return row
-      return alsoWithStatus(row, e.status === "cant"
-        ? { kind: "cant" }
-        : { kind: "short", minutes: shortVersion(parseBlocks(w), history, e.minutes ?? 0).minutes })
-    }),
-    ...(ropeRow ? [ropeRow] : cardio.extra ? [optionalCardioRow(cardioMinutes(cardio.extra), CARDIO_PLACE)] : []),
-  ]
+  const also = todayAlso({ view, info, entries: dayEntries, today, history, ropeRow, extra: cardio.extra })
 
   const todayPage = useTodayPage({
     model,

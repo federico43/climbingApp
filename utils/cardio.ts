@@ -498,6 +498,18 @@ export function recordSession(
   }
 }
 
+/**
+ * Today on the Home, once the athlete has started (committedAt): the session
+ * while it's still to do on one of its days (`todo`), or on another day the
+ * plan allows all the same (`extra`, optional). Neither when done today, right
+ * after yesterday's, or the week is full.
+ */
+export function sessionToday(plan: CardioPlan | null, today: string, sessionDates: string[]): { todo: TodaySession | null; extra: TodaySession | null } {
+  if (!plan?.committedAt || !canTrainToday(today, sessionDates, !!plan.state?.painCap).ok) return { todo: null, extra: null }
+  const session = todaySession(plan, today, false)
+  return plan.days.includes(weekdayOf(today)) ? { todo: session, extra: null } : { todo: null, extra: session }
+}
+
 // ── reminders ────────────────────────────────────────────────────────────
 
 /**
