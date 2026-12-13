@@ -268,11 +268,11 @@ function ScheduleScreenBody() {
           id="class-week-tour"
           ready={!setup && !deciding && st.status === "ready"}
           steps={[
-            { target: "a-header", title: "Your week", text: "It works like a calendar. Use ‹ › to switch between this week and next, and Today to come back." },
+            { target: "a-header", title: "Your week", text: "It works like a calendar. Switch between this week and next with This week / Next week." },
             { target: "a-grid", title: "Tap Open to join", text: "Solid mint classes are yours. A class that says Open has a free spot: tap it, choose just this week or every week, and you're in." },
             { target: "a-grid", title: "Can't go? Tap your class", text: `Move it to an open class, propose another time, or cancel it. Changes are free until ${CHANGE_DEADLINE_H} h before the class; after that your coach decides.` },
             { target: "a-top", title: "Your fixed times", text: "The classes you go to every week. Change them here whenever your schedule changes." },
-            { target: "a-fab", title: "Book in one tap", text: "The + lists every open class that fits around yours." },
+            { target: "a-fab", title: "Book in one tap", text: "Book a class lists every open class that fits around yours." },
             { target: "a-legend", title: "What the colours mean", text: "Mint is yours, dashed means waiting for your coach, hatched means full or blocked." },
             { target: "a-info", title: "See this again", text: "Tap here any time to replay this tour." },
           ]}
@@ -330,7 +330,7 @@ function ScheduleScreenBody() {
                 <Text style={s.welcomeTitle}>{openCount ? "Pick your classes" : "No free spots left"}</Text>
                 <Text style={s.welcomeText}>
                   {openCount
-                    ? `Tap a class that says Open (${openCount} this week) and press Join, or use the + button.`
+                    ? `Tap a class that says Open (${openCount} this week) and press Join, or use Book a class.`
                     : "Every class this week is full or too close to another. Ask your coach."}
                 </Text>
               </View>
