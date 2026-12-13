@@ -21,7 +21,7 @@ Federico 2026-11-22: the intro comes the first time the athlete meets a task, in
 
 ## Rules
 
-- **Which workouts get the blocks:** plan workouts, the athlete's own workouts, and extra solo sessions. Only workouts with a climbing block get them (warm-up, project, 4x4, sequence, exploration, route exploration), so a strength-only or cardio-only session doesn't ask for a boulder. Never added to: the coach's homework workouts, "Leave as homework" leftovers, plan S&C split-offs, the plan's Benchmark, single library blocks, sequences, or coach tests.
+- **Which workouts get the blocks:** plan workouts, the athlete's own workouts, and extra solo sessions. Only workouts with a climbing block get them (warm-up, project, 4x4, sequence, exploration, route exploration), so a strength-only or cardio-only session doesn't ask for a boulder. Never added to: the coach's homework workouts, "Leave as homework" leftovers, plan S&C split-offs, the plan's Benchmark homework (built before 2026-12-07; it's in the workout now), single library blocks, sequences, or coach tests.
 - **Where:** right after the last warm-up block at the start of the workout. With no warm-up, before the first climbing block.
 - **Runtime only:** the blocks are added to this session's copy of the workout, never to the saved workout, so plans and the coach's builder don't change. A resumed workout (app closed mid-session) already has them, so they're never added twice.
 - **Record:** the task block is saved with the session like any project block (tries, sends, fall reasons), with the task on the block (`focusTask`), including whether it was closed. The coach sees it in the athlete's session history.
