@@ -269,8 +269,8 @@ Since 2026-11-13 the whole app runs inside one `<PaperScope>` (app/_layout.tsx),
 - Screens opened from Settings or the coach tools use `SubScreenHeader`: a 40px outlined back button, the mono subtitle as eyebrow and the screen title as the poster headline with the melt behind it. Screen roots use `ScreenGradient`, which is `PaperBackground` (paper, dark glow, grain) inside the scope.
 - Home (every athlete, since 2026-12-10) is the day-based Home of §6, with or without a plan.
 - Coach tab: outlined icon tools, "Your athletes · N" + COACH poster. The athlete detail, its timeline and the block review follow the theme (no more forced dark).
-- Always dark (`PaperDark`): the class calendar (calTheme) and the media screens: video player, coach feedback recorder, feedback viewer, spray wall photo editor.
-- The tab bar (coaches) and the minimised workout bar follow the theme on every screen except the class calendar.
+- Always dark (`PaperDark`): the media screens only: video player, coach feedback recorder, feedback viewer, camera. Since the restyle (2026-12-12) the class calendar (calTheme = the paper palette) and the spray wall route editor with its level step are on the paper.
+- The tab bar (coaches) and the minimised workout bar follow the theme on every screen.
 - **No red or yellow anywhere** (2026-11-22, Federico): inside the scope the old `C.red` reads as ink and `C.yellow` as the muted label colour (big yellow numbers as ink). Old red/yellow fills (time's up, fell, stop) become the neutral alert chip `C.alertFill` (#CFC7DA, ink outline, dark text). Homework counts are pink: filled = overdue, outline = pending. Only exceptions: the spray wall's own hold colours (start / finish) and route colour chips (the gym's boulder colours on a running screen's notes, e.g. Blue · Green · Yellow · Red).
 - The melt sits behind the headline only; on list screens it is clipped to the header so lists sit on plain paper.
 
@@ -312,3 +312,18 @@ Every timer uses one look: the 1 on 1 off ring, `TimerRing` in `components/Inter
 - Logging screens (route exploration part 1, exploration session) used `TimerBar` from 2026-11-25; since 2026-12-08 their clock is the header's timer pill too.
 - **Every timer must be pausable** (Federico, 2026-11-25). No exceptions: block time limits, rests, get-ready countdowns, holds, top-bar chips and the summary's "closing in". Pass `paused` and `onTogglePause` to `TimerRing`: tapping the ring pauses / resumes. Paused = ink ring (big: the caption reads "Paused" and the button shows play; small: a play badge in the corner). The dial's button is the pause button and the whole dial is tappable, so a big ring gets no second Pause button beside it. Paused timers send no background notification and don't beep.
 - Code: count against `usePauseClock()` (`hooks/usePauseClock.ts`, logic in `utils/pauseClock.ts`) instead of `Date.now()`, and pass `clock.real(endsAt)` to the alert hooks. The workout's shared rest (`startRestTimer`) pauses through `useRestPause()` (`utils/blockTimer.ts`).
+
+## 12. The Home style on every screen (restyle, 2026-12-12)
+
+Federico's canvas "Apply Home style to all screens" (batches 1–5), built in one PR. What every screen now follows:
+
+- **The name guides.** Level 1 (L1) is the screen's purpose or its most important thing ("Exercises", "2 classes", "1 problem", the athlete's name), level 2 a thin line under it.
+- **Sub-screens: `ScreenTop`** (components/paper/ScreenTop.tsx): Back circle, mono screen name, L1 with the side melt, L2; `action` = one round button (+ New…), `right` = anything else; `width` / `maxWidth` for a Mac's pane. It sits under the SafeAreaView top edge and draws the melt under the status bar; while any ScreenTop is focused the status bar is light (a module counter keeps it light when a sheet with its own top closes over one).
+- **On the paper, no cards.** Rows with hairlines, sections with a mono name over a 1.5 ink rule (`SectionRule` / coach `cardSheet.headerRow`), outlined pills and circles, picks in ink (`Options`), the ink **Start bar** as the main action. Nothing white on white.
+- **Forms = §5** (nav bar with Cancel · title + mono status · mint Save pill). Quick questions = **`PaperSheet`** (handle, outlined close, mono sub, pinned footer above the bottom inset).
+- **Sticky pill tabs** (`PillTabs`) on the coach's athlete page; an overlay copy fades in when the in-flow tabs reach the top.
+- **Hold colours toned** (shown small: dots, thin bars, never a filled button): orange #CE8546, blue #517ABE, green #458C56, yellow #E3BB64, red #B14D50, black = ink. Block colours on bars use `barTone()` (utils/timeColumn.ts).
+- **The workout** (batch 2): top row of 40 circles with the block pill (outlined) or the timer pill (ink edge, mint fill); block start = Today's layout (centred name, curtain melt); inside a block L1 = what you do now (side melt). One timer per screen; jump rope and 1 on 1 off show the TimerRing dial in the middle and the count left with a dot per series (`CountLeft`). Steps as swipe cards before a part (`StepDeck`), a numbered list while it runs (`StepList`). Attempts as numbered boxes (`AttemptBoxes`: Top mint, Fell outlined, Now ink edge, to come dashed).
+- **Classes** (batch 4a): the week grid tells states apart by fill, outline, dashes and hatching (yours mint, open ink outline, full hatched, pending dashed mint, coach away light hatch); 24 h times.
+- **Media stay dark** in the dark tokens (REC dot mint, light bar with ink text); the route editor and Add video are on the paper.
+- Follow-up: the coach's "Their home" tab still shows the old Home preview.
