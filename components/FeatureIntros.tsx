@@ -102,8 +102,11 @@ const flagKey = (key: string) => `feature-intro-seen:${key}`
 const seen = new Map<string, boolean>()
 let loadStarted = false
 const listeners = new Set<() => void>()
-let version = 0
-const emit = () => { version += 1; listeners.forEach((l) => l()) }
+// What renders read: a new object on every change, so a render that depends
+// on the flags is never served from a cached result (the React Compiler
+// memoizes on what a component reads, and the Map above never changes).
+let snapshot: Readonly<Record<string, boolean>> = {}
+const emit = () => { snapshot = Object.fromEntries(seen); listeners.forEach((l) => l()) }
 
 export function loadIntroFlags(): void {
   if (loadStarted) return
@@ -134,16 +137,22 @@ export function resetIntro(key: string): void {
 }
 
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l) } }
-const getVersion = () => version
+const getSnapshot = () => snapshot
 
-function useIntroFlags(): number {
+function useIntroFlags(): Readonly<Record<string, boolean>> {
   useEffect(loadIntroFlags, [])
-  return useSyncExternalStore(subscribe, getVersion, getVersion)
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }
 
 // The unseen intros a workout's blocks need, in order.
 export function dueFeatureIntros(blocks: any[]): FeatureIntro[] {
   return FEATURE_INTROS.filter((f) => !isIntroSeen(f.key) && f.applies(blocks))
+}
+
+// The same from a render: `flags` is useIntroFlags()'s snapshot (a key not
+// read yet counts as seen, like isIntroSeen).
+function dueIntrosIn(blocks: any[], flags: Readonly<Record<string, boolean>>): FeatureIntro[] {
+  return FEATURE_INTROS.filter((f) => !(flags[f.key] ?? true) && f.applies(blocks))
 }
 
 export function dueFeatureIntro(blocks: any[]): FeatureIntro | null {
@@ -201,8 +210,8 @@ export function FeatureIntroHost() {
 // workout, see how it works before starting. Athletes only (`show`).
 export function NewFeatureRow({ blocks, show = true }: { blocks: any[]; show?: boolean }) {
   const t = usePaper()
-  useIntroFlags()
-  const intro = show ? dueFeatureIntro(blocks) : null
+  const flags = useIntroFlags()
+  const intro = show ? dueIntrosIn(blocks, flags)[0] ?? null : null
   if (!intro) return null
   return (
     <Pressable

@@ -99,10 +99,13 @@ export const topBar_stylesSheet = paperSheet((C, P) => StyleSheet.create({
 // ─── Shared ───────────────────────────────────────────────────────────────────
 
 export const shared_stylesSheet = paperSheet((C, P) => StyleSheet.create({
-  // full-screen wrapper — no padding
+  // full-screen wrapper — no padding. On the paper it's see-through: the
+  // workout overlay paints the paper, and the stage draws a part's melt
+  // behind the block (WorkoutStage), which an opaque screen would cut off
+  // under the header.
   screen: {
     flex: 1,
-    backgroundColor: C.bg,
+    backgroundColor: P ? "transparent" : C.bg,
   },
   // intro scrollable content area
   introContent: {
