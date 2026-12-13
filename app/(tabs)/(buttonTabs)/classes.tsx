@@ -1,4 +1,4 @@
-import { PaperSwitch, StartBar } from "@/components/paper"
+import { PaperSwitch, PaperThemeOverride, StartBar } from "@/components/paper"
 import { useAuth } from "@/components/auth-context"
 import { InitialButton } from "@/components/home/day/parts"
 import { PaperScope } from "@/theme/paper/legacy"
@@ -58,11 +58,16 @@ const MAX_BACK = 8
 // On the paper since the restyle (batch 4a, 2026-12-12): level 1 is the
 // week, the rows under it go to sessions left and the requests, and the
 // Publish bar shows only while the week has something to publish.
+// The calendar's palette (calTheme K) is the light paper only, so the shared
+// Paper pieces on it (screen top, bars, switches, sheets) are forced light
+// too, also when the phone is in dark mode.
 export default function ClassesScreen() {
   return (
-    <PaperScope>
-      <ClassesScreenBody />
-    </PaperScope>
+    <PaperThemeOverride mode="light">
+      <PaperScope>
+        <ClassesScreenBody />
+      </PaperScope>
+    </PaperThemeOverride>
   )
 }
 
@@ -269,7 +274,7 @@ function ClassesScreenBody() {
           return (
             <View key={a.id} style={s.req}>
               <View style={[s.leftBox, low && s.leftBoxLow]}>
-                <Text style={[s.leftN, low && { color: C.red }]}>{p ? p.left : "–"}</Text>
+                <Text style={[s.leftN, low && { color: C.onInk }]}>{p ? p.left : "–"}</Text>
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={s.reqWho}>{a.name}</Text>

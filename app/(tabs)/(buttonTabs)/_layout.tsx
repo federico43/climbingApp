@@ -159,15 +159,16 @@ function TabsWithPlan() {
 
 // ─── Custom tab bar — adds MinimizedWorkoutBar above the default ──────────────
 
-// Every screen is Paper Mint now, so the bar follows the Paper light/dark
-// everywhere (the class calendar left its dark-only theme in the restyle).
-const DARK_ROUTES = new Set<string>()
+// The bar follows the Paper light/dark, except under the class calendar:
+// it is drawn on the light paper only (calTheme K, restyle batch 4a), so its
+// bar is light too, also in dark mode.
+const LIGHT_ROUTES = new Set(["classes", "schedule"])
 
 function CustomTabBar({ tabBarProps, hideBar }: { tabBarProps: BottomTabBarProps; hideBar: boolean }) {
   const route = tabBarProps.state.routes[tabBarProps.state.index]?.name
-  if (!DARK_ROUTES.has(route)) return <TabBarBody tabBarProps={tabBarProps} hideBar={hideBar} />
+  if (!LIGHT_ROUTES.has(route)) return <TabBarBody tabBarProps={tabBarProps} hideBar={hideBar} />
   return (
-    <PaperThemeOverride mode="dark">
+    <PaperThemeOverride mode="light">
       <TabBarBody tabBarProps={tabBarProps} hideBar={hideBar} />
     </PaperThemeOverride>
   )

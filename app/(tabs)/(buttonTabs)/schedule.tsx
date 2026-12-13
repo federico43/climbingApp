@@ -1,4 +1,4 @@
-import { StartBar } from "@/components/paper"
+import { PaperThemeOverride, StartBar } from "@/components/paper"
 import { PaperScope } from "@/theme/paper/legacy"
 import { useAuth } from "@/components/auth-context"
 
@@ -44,11 +44,15 @@ const MISSING_KEY = (user: string, weekStart: string) => `missing-usual-seen:${u
 // this week or every week); tap one of yours if you can't go.
 // On the paper since the restyle (batch 4a, 2026-12-12): the screen top
 // says how many classes are yours, Book a class is the ink bar.
+// The calendar's palette (calTheme K) is the light paper only, so the shared
+// Paper pieces on it are forced light too, also in dark mode.
 export default function ScheduleScreen() {
   return (
-    <PaperScope>
-      <ScheduleScreenBody />
-    </PaperScope>
+    <PaperThemeOverride mode="light">
+      <PaperScope>
+        <ScheduleScreenBody />
+      </PaperScope>
+    </PaperThemeOverride>
   )
 }
 
