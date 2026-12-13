@@ -68,25 +68,29 @@ export function MonoLink({ label, onPress, style }: { label: string; onPress: ()
 }
 
 // Secondary action: outlined, Archivo 700 15.
-export function OutlineButton({ label, icon, onPress, compact, style }: {
+export function OutlineButton({ label, icon, onPress, compact, disabled, style }: {
   label: string
   icon?: keyof typeof Ionicons.glyphMap
   onPress: () => void
   compact?: boolean
+  disabled?: boolean
   style?: StyleProp<ViewStyle>
 }) {
   const t = usePaper()
   return (
     <Pressable
       onPress={onPress}
+      disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
       hitSlop={compact ? 6 : 0}
       style={({ pressed }) => [
         {
           height: compact ? 40 : 48, borderRadius: compact ? 20 : 24, borderWidth: 1.5, borderColor: t.outline,
           paddingHorizontal: compact ? 14 : 18, flexDirection: "row", alignItems: "center", gap: 8,
           backgroundColor: pressed ? t.inputFill : "transparent",
+          opacity: disabled ? 0.5 : 1,
         },
         style,
       ]}

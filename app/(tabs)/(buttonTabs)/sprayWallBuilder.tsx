@@ -1,8 +1,10 @@
 import { SprayWallBuilder } from "@/components/SprayWallBuilder"
 import { getSprayWall, saveSprayRoute, updateSprayRoute } from "@/services/BoulderGraphService"
 import { parseVariations, RouteVariations } from "@/utils/sequenceVariations"
-import { useLocalSearchParams, useRouter } from "expo-router"
-import { useEffect, useState } from "react"
+import { useAppPaperMode } from "@/theme/paper/PaperThemeProvider"
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router"
+import { setStatusBarStyle } from "expo-status-bar"
+import { useCallback, useEffect, useState } from "react"
 import { Alert, StyleSheet } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
@@ -22,6 +24,13 @@ export default function SprayWallBuilderScreen() {
     wallImageUri?: string
   }>()
   const [saving, setSaving] = useState(false)
+  // The editor is drawn on the light paper in both modes (restyle batch 5):
+  // dark status bar text while it's up, the app's own on the way out.
+  const appMode = useAppPaperMode()
+  useFocusEffect(useCallback(() => {
+    setStatusBarStyle("dark", true)
+    return () => setStatusBarStyle(appMode === "dark" ? "light" : "dark", true)
+  }, [appMode]))
 
   const isEditing = !!params.routeId
   const wallId = params.wallId || undefined

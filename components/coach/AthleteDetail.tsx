@@ -185,9 +185,13 @@ export function AthleteDetail({
     },
   })
   const inkBar = !!P && P.mode !== "dark" && pastTop
+  // In a pane (iPad / Mac wide) the page doesn't reach the status bar: it
+  // sits over the paper, so its text follows the paper.
   useFocusEffect(useCallback(() => {
-    if (P) setStatusBarStyle(inkBar ? "dark" : "light", true)
-  }, [P, inkBar]))
+    if (!P) return
+    if (!underStatusBar) setStatusBarStyle(P.mode === "dark" ? "light" : "dark", true)
+    else setStatusBarStyle(inkBar ? "dark" : "light", true)
+  }, [P, inkBar, underStatusBar]))
 
   const today = localDateStr(new Date())
   const subtitle = loadingPlan ? " " : !plan ? "No training plan"

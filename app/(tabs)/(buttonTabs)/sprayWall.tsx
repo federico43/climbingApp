@@ -271,7 +271,7 @@ export default function SprayWallScreen() {
   const grouped = useMemo(() => groupByDate(filteredRoutes), [filteredRoutes])
   const { width } = useWindowDimensions()
   const columns = width >= 1200 ? 4 : width >= 800 ? 3 : 2
-  const GRID_PADDING = 16
+  const GRID_PADDING = 24 // = styles.list's side padding
   const GRID_GAP = 10
   const cardWidth = (width - GRID_PADDING * 2 - GRID_GAP * (columns - 1)) / columns
 
@@ -324,7 +324,9 @@ export default function SprayWallScreen() {
           onBack={() => router.navigate("/(tabs)/(buttonTabs)/design" as any)}
           name="Coach · Spray wall"
           hero="Routes"
-          l2={loading ? null : `${routes.length} on ${walls.length} wall${walls.length === 1 ? "" : "s"}`}
+          l2={loading ? null : selectedWallId
+            ? `${routes.length} on ${wallsById.get(selectedWallId)?.name ?? "this wall"}`
+            : `${routes.length} on ${walls.length} wall${walls.length === 1 ? "" : "s"}`}
           action={{ icon: "add", label: "New route", onPress: handleNewRoute }}
         />
       ) : <SubScreenHeader title="Spray Wall" onBack={() => router.navigate("/(tabs)/(buttonTabs)/design" as any)} />}

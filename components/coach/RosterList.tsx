@@ -5,8 +5,13 @@ import {
   type AthleteSummary, type RosterFilter,
 } from "@/utils/coachRoster"
 import { Ionicons } from "@expo/vector-icons"
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native"
+
+// Roster filter boxes on the paper: the gap, and the narrowest a box can be
+// before its label ("Inactive 14d+" and the count) gets cut.
+const CHIP_GAP = 8
+const CHIP_MIN = 96
 
 const ROW_HEIGHT = 64
 const GROUP_HEIGHT = 30
@@ -86,6 +91,11 @@ export function RosterList({
     // Accounts the coach turned off — only shown when there are some.
     ...(counts.deactivated > 0 || filter === "deactivated" ? [{ key: "deactivated" as const, label: "Deactivated" }] : []),
   ]
+  // Equal boxes in one row while each has room for its label; else two
+  // columns (the Mac's narrow roster pane, or four filters on a phone).
+  const [chipsWidth, setChipsWidth] = useState(0)
+  const perRow = chipsWidth > 0 && (chipsWidth - CHIP_GAP * (chips.length - 1)) / chips.length < CHIP_MIN ? 2 : chips.length
+  const chipWidth = chipsWidth > 0 ? Math.floor((chipsWidth - CHIP_GAP * (perRow - 1)) / perRow) : undefined
 
   return (
     <FlatList
@@ -121,13 +131,13 @@ export function RosterList({
               </Pressable>
             )}
           </View>
-          <View style={styles.chips}>
+          <View style={styles.chips} onLayout={P ? (e) => setChipsWidth(e.nativeEvent.layout.width) : undefined}>
             {chips.map((c) => {
               const on = filter === c.key
               return (
                 <Pressable
                   key={c.key}
-                  style={[styles.chip, on && styles.chipOn]}
+                  style={[styles.chip, P && chipWidth ? { flex: 0, width: chipWidth } : null, on && styles.chipOn]}
                   onPress={() => onFilter(c.key)}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
@@ -212,7 +222,7 @@ const stylesSheet = paperSheet((C, P) => StyleSheet.create({
     ? { flex: 1, color: P.ink, fontFamily: font.body, fontSize: 15, height: 44, paddingVertical: 0 }
     : { flex: 1, color: C.textPrimary, fontSize: 14.5, height: 40 },
   // Paper: the filters as equal boxes in one row (§5 Options), picked = ink.
-  chips: P ? { flexDirection: "row", gap: 8 } : { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  chips: P ? { flexDirection: "row", flexWrap: "wrap", gap: CHIP_GAP } : { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   chip: P
     ? {
       flex: 1, minWidth: 0, height: 44, borderRadius: 14, borderWidth: 1.5, borderColor: P.outline,

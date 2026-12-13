@@ -121,7 +121,9 @@ export default function ExercisesScreen() {
   for (const ex of filtered) {
     if (grouped[ex.type]) grouped[ex.type].push(ex)
   }
-  for (const list of Object.values(grouped)) {
+  // On the paper they are rows, so they stay alphabetical: re-sorting by
+  // description after a save would move rows while one is being typed in.
+  if (!P) for (const list of Object.values(grouped)) {
     list.sort((a, b) => (b.notes?.trim().length ?? 0) - (a.notes?.trim().length ?? 0))
   }
   const hasResults = filtered.length > 0
@@ -223,7 +225,7 @@ export default function ExercisesScreen() {
           <Text style={styles.emptyIcon}>🏋️</Text>
           <Text style={styles.emptyTitle}>No exercises yet</Text>
           {isCoach && (
-            <Text style={styles.emptyText}>Tap &quot;+ New&quot; to add exercises to the library.</Text>
+            <Text style={styles.emptyText}>{P ? "Tap + at the top to add exercises to the library." : "Tap \"+ New\" to add exercises to the library."}</Text>
           )}
         </View>
       ) : (

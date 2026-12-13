@@ -97,10 +97,10 @@ export function ExerciseLibraryCard({ exercise, onPress, onDelete, onEditingChan
         scrollEnabled={false}
         textAlignVertical="top"
         onContentSizeChange={(e) => setInputHeight(e.nativeEvent.contentSize.height)}
-        style={[P ? pr.notes : styles.notes, styles.notesInput, inputHeight > 0 && { height: inputHeight }]}
+        style={[P ? [pr.notes, { color: P.textMuted }] : styles.notes, styles.notesInput, inputHeight > 0 && { height: inputHeight }]}
       />
       {status !== "idle" && (
-        <Text style={[P ? pr.status : styles.status, status === "error" && { color: C.red }]}>
+        <Text style={[P ? [pr.status, { color: P.muted }] : styles.status, status === "error" && { color: C.red }]}>
           {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "Not saved"}
         </Text>
       )}

@@ -100,7 +100,7 @@ export function HomeworkCoachSheet({ hw, onClose, onChanged }: {
         </View>
         <Text style={[s.pHint, { color: P.textMuted }]}>The athlete is notified and picks a day again.</Text>
         <View style={[s.pDivider, { borderTopColor: P.hairline }]}>
-          <OutlineButton label={busy === "cancel" ? "Cancelling…" : "Cancel homework"} icon="trash-outline" onPress={cancel} style={{ justifyContent: "center" }} />
+          <OutlineButton label={busy === "cancel" ? "Cancelling…" : "Cancel homework"} icon="trash-outline" onPress={cancel} disabled={!!busy} style={{ justifyContent: "center" }} />
         </View>
       </PaperSheet>
     )

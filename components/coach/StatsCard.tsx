@@ -1,4 +1,4 @@
-import { onInk, paperSheet, useC, useSheet, type Palette } from "@/theme/paper/legacy"
+import { onInk, paperSheet, useC, usePaperScope, useSheet, type Palette } from "@/theme/paper/legacy"
 import { font } from "@/theme/paper/tokens"
 import { cardSheet } from "@/components/coach/styles"
 import { BlockReviewView } from "@/components/BlockReviewView"
@@ -136,6 +136,7 @@ function PeriodView({ stats, loading, wide, width, periodKey, onSample }: {
   onSample: () => void
 }) {
   const C = useC()
+  const paper = usePaperScope() !== null
   const card = useSheet(cardSheet)
   const styles = useSheet(stylesSheet)
   const [selectedId, setSelectedId] = useState("edge_lift_max")
@@ -156,12 +157,14 @@ function PeriodView({ stats, loading, wide, width, periodKey, onSample }: {
   const metrics = stats.metrics.filter((m) => m.unit === "workouts" || m.points.length > 0)
   const selected = metrics.find((m) => m.id === selectedId) ?? metrics[0]
   const patterns = visiblePatterns(stats.sc)
-  // Space inside the card: padding 16 and border 1 on each side.
-  const inner = width - 34
+  // Space inside the card: padding 16 and border 1 on each side (on the
+  // paper the card has neither).
+  const inner = paper ? width : width - 34
   // Panels: two side by side on wide screens with a 10 gap. A chart inside
-  // one gets what's left after the panel's padding 12 and border 1.
+  // one gets what's left after the panel's padding and border (12 + 1; on
+  // the paper 14 + 1.5).
   const panelOuter = Math.floor(wide ? (inner - 10) / 2 : inner)
-  const panelWidth = panelOuter - 26
+  const panelWidth = panelOuter - (paper ? 31 : 26)
   // Tiles keep one width, so an odd last tile doesn't stretch across the row.
   const cols = wide ? 4 : 2
   const tileWidth = width > 0 ? Math.floor((inner - 10 * (cols - 1)) / cols) : undefined
