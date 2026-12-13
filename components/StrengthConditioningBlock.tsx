@@ -70,7 +70,7 @@ import {
 } from "react-native"
 import { Image } from "expo-image"
 import { Ionicons } from "@expo/vector-icons"
-import { useNextBlockLabel } from "@/utils/blockNav"
+import { useNextBlockLabel, useNextBlockSub } from "@/utils/blockNav"
 import { ScReviewSlides } from "@/components/ScReviewSlides"
 import { reviewExercise, reviewLog, type ExerciseReview, type ReviewAnswers } from "@/utils/scReview"
 
@@ -190,6 +190,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
   const shared_styles = useSheet(shared_stylesSheet)
   const styles = useSheet(sheet)
   const nextLabel = useNextBlockLabel("Continue")
+  const nextSub = useNextBlockSub()
   const blockTimer = useBlockTimer()
   // The plan workout this block belongs to, if any: a "Change exercise" can
   // then also be made for the rest of the plan (utils/scSwap).
@@ -1194,7 +1195,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     )
     return (
       <View style={shared_styles.screen}>
-        <ScReviewSlides reviews={reviews} details={details} finishLabel={nextLabel} onFinish={finish} />
+        <ScReviewSlides reviews={reviews} details={details} finishLabel={nextLabel} finishSub={nextSub} onFinish={finish} />
       </View>
     )
   }
