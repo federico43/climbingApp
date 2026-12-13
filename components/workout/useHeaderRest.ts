@@ -1,5 +1,5 @@
 import { useHeaderLeft } from "@/utils/blockTimer"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 // A block's rest shown as the header's timer pill (restyle canvas: "one
 // timer per screen", the rest's clock in the top row; 4x4, spray wall,
@@ -16,6 +16,15 @@ export function useHeaderRest({ active, total, remaining, rest }: {
   useEffect(() => {
     if (active) setClock({ start: Date.now(), pausedAt: 0 })
   }, [active, total])
+  // The rest started over at the same length (the picked length tapped
+  // again, another attempt logged during it): its time left jumps up, so the
+  // pill starts over too. A pause and resume never raises it.
+  const lastLeft = useRef<number | null>(null)
+  useEffect(() => {
+    const before = lastLeft.current
+    lastLeft.current = remaining
+    if (active && remaining != null && before != null && remaining > before) setClock({ start: Date.now(), pausedAt: 0 })
+  }, [active, remaining])
   function toggle() {
     setClock((c) => (rest.paused
       ? { start: c.pausedAt ? c.start + (Date.now() - c.pausedAt) : c.start, pausedAt: 0 }

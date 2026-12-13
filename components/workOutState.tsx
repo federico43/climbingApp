@@ -221,7 +221,7 @@ export function WorkOutState({
   // what it shows changes.
   const leftsRef = useRef(new Map<string, { left: HeaderLeft; priority: number; order: number }>())
   const leftOrder = useRef(0)
-  const [headerLeft, setHeaderLeft] = useState<{ sig: string; left: HeaderLeft | null }>({ sig: "", left: null })
+  const [headerLeft, setHeaderLeft] = useState<{ sig: string; left: HeaderLeft | null; priority: number }>({ sig: "", left: null, priority: 0 })
   const registerLeft = useCallback((id: string, left: HeaderLeft | null, priority: number) => {
     const map = leftsRef.current
     if (left) map.set(id, { left, priority, order: map.get(id)?.order ?? ++leftOrder.current })
@@ -229,9 +229,14 @@ export function WorkOutState({
     let best: { left: HeaderLeft; priority: number; order: number } | null = null
     for (const e of map.values()) if (!best || e.priority > best.priority || (e.priority === best.priority && e.order > best.order)) best = e
     const next = best?.left ?? null
+    const nextPriority = best?.priority ?? 0
     const sig = headerLeftSignature(next)
-    setHeaderLeft((prev) => (prev.sig === sig && prev.left?.kind === next?.kind && (next?.kind !== "clock") ? prev : { sig, left: next }))
+    setHeaderLeft((prev) => (prev.sig === sig && prev.priority === nextPriority && prev.left?.kind === next?.kind && (next?.kind !== "clock") ? prev : { sig, left: next, priority: nextPriority }))
   }, [])
+  // A rest's clock (priority 1: 4x4, spray wall, sequence, S&C) is the one
+  // timer while it runs, also in a timed block: the pill shows the rest and
+  // pauses it. The block's clock keeps running behind it.
+  const restInPill = headerLeft.left?.kind === "clock" && headerLeft.priority >= 1
 
 
   // Total time spans the real workout — workoutStartTime lives in the hook, so
@@ -476,7 +481,7 @@ export function WorkOutState({
       <WorkoutHeader
         topInset={insets.top}
         left={headerLeft.left}
-        clock={running && running.total > 0
+        clock={!restInPill && running && running.total > 0
           ? { total: running.total, startedAt: running.at, paused: clockPaused, now: clockNow, toggle: clockToggle }
           : null}
         onBack={backMode === "custom" ? () => backRef.current?.() : backMode === "default" && currentBlockIndex > 0 ? goToPreviousBlock : undefined}
