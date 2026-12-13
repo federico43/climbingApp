@@ -59,7 +59,8 @@ export default function PushLogScreen() {
         {/* Paper (restyle 4b): level 1 = how many didn't go out. */}
         <ScreenTop
           name="Settings · Notifications sent"
-          hero={loading ? "Notifications" : problems ? `${problems} problem${problems === 1 ? "" : "s"}` : "All sent"}
+          // A log that didn't load says nothing about what was sent.
+          hero={loading || errorText ? "Notifications" : problems ? `${problems} problem${problems === 1 ? "" : "s"}` : "All sent"}
           l2={person ? `Only ${person.name}` : "Every push, newest first"}
           heroLines={1}
         />
@@ -76,7 +77,7 @@ export default function PushLogScreen() {
                   accessibilityRole="tab"
                   accessibilityState={{ selected: picked }}
                 >
-                  <Text style={[styles.toggleText, picked && styles.toggleTextOn]}>{on ? `Problems${loading ? "" : ` · ${problems}`}` : "All"}</Text>
+                  <Text style={[styles.toggleText, picked && styles.toggleTextOn]}>{on ? `Problems${loading || errorText ? "" : ` · ${problems}`}` : "All"}</Text>
                 </Pressable>
               )
             })}
