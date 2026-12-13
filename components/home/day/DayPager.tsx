@@ -1,4 +1,5 @@
 import { usePaper } from "@/components/paper"
+import { useWorkoutModalVisible } from "@/contexts/workoutOverlay"
 import { useFocusEffect } from "@react-navigation/native"
 import { setStatusBarStyle } from "expo-status-bar"
 import { useCallback, useEffect, useState, type ReactNode, type RefObject } from "react"
@@ -52,11 +53,13 @@ export function DayPager({ pages, refreshing, onRefresh, goTo }: {
 
   const current = pages[page]
   const light = t.mode === "dark" || (!!current?.melt && !scrolledPast[current.key])
+  // Set again when the workout overlay closes: it set the status bar for itself.
+  const overlay = useWorkoutModalVisible()
   useFocusEffect(
     useCallback(() => {
       setStatusBarStyle(light ? "light" : "dark", true)
       return () => setStatusBarStyle(t.mode === "dark" ? "light" : "dark", true)
-    }, [light, t.mode])
+    }, [light, t.mode, overlay])
   )
 
   function onScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {

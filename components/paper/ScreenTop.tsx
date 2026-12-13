@@ -2,7 +2,8 @@ import { HeroMelt } from "@/components/home/day/HeroMelt"
 import { HERO_PAD, heroCapOffset, HeroName } from "@/components/home/day/HeroName"
 import { bandFor, sideMeltBox } from "@/components/home/day/ComingUpPage"
 import { Level2, MonoText } from "@/components/home/day/parts"
-import { usePaper } from "@/theme/paper/PaperThemeProvider"
+import { useAppPaperMode, usePaper } from "@/theme/paper/PaperThemeProvider"
+import { useWorkoutModalVisible } from "@/contexts/workoutOverlay"
 import { fitHero } from "@/utils/heroFit"
 import { sideMelt } from "@/utils/meltShape"
 import { Ionicons } from "@expo/vector-icons"
@@ -109,6 +110,11 @@ export function ScreenTop({
   const capTop = insets.top + heroTop + heroCapOffset(fit)
   const { box, touch } = sideMeltBox(fit, SIDE, capTop)
 
+  // Going back to the app's own paper, not a forced one (the class calendar
+  // is light paper in dark mode too). Set again when the workout overlay
+  // closes over this screen: it set the status bar for itself.
+  const appMode = useAppPaperMode()
+  const overlay = useWorkoutModalVisible()
   useFocusEffect(
     useCallback(() => {
       lightTops++
@@ -116,9 +122,9 @@ export function ScreenTop({
       return () => {
         lightTops--
         // A sheet with its own top closing over a screen with one: keep light.
-        if (lightTops === 0) setStatusBarStyle(t.mode === "dark" ? "light" : "dark", true)
+        if (lightTops === 0) setStatusBarStyle(appMode === "dark" ? "light" : "dark", true)
       }
-    }, [t.mode])
+    }, [appMode, overlay])
   )
 
   const nameLeft = back === "back" ? 16 + ROW_H + 12 : SIDE
