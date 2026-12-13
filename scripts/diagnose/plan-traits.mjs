@@ -110,7 +110,8 @@ console.log(`\n${plans.length} active plan${plans.length === 1 ? "" : "s"}:`)
 for (const plan of plans) {
   const own = parseTraits(plan.traits)
   const t = own ?? legacy(plan.focus, plan.startType)
-  const mine = built.filter((w) => w.planId === plan.$id && w.planPart !== "sc")
+  // As the coach's plan card counts them: not split-off S&C or homework.
+  const mine = built.filter((w) => w.planId === plan.$id && !w.planPart && w.planIndex)
   const nextIndex = mine.reduce((m, w) => Math.max(m, w.planIndex ?? 0), 0) + 1
   const patterns = json(plan.scPatterns, []).map((p) => p?.movementType).filter(Boolean)
   const kind = plan.kind === "conditioning" ? "conditioning" : "climbing"
