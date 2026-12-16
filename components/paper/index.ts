@@ -5,6 +5,8 @@ export { PrimaryCTA, MintButton, GhostButton, IconButton, TextButton, StartBar }
 export { Card, CollapsibleBlockCard, hexAlpha } from "./Cards"
 export { IconCircle, ListRow, SettingsRow, SelectValue } from "./Rows"
 export { TextField, HeadlineInput, Stepper, PaperSwitch } from "./Inputs"
+export { Options } from "./Options"
+export type { Option } from "./Options"
 export { DayCircle, ProgressBar, WeekPill, TimelineLegend } from "./Timeline"
 export type { DayState } from "./Timeline"
 export { NavBar, AddBar, StickyFooter, PaperTabBar } from "./Bars"

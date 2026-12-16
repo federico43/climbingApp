@@ -12,10 +12,18 @@ import Svg, { ClipPath, Defs, FeGaussianBlur, Filter, G, LinearGradient, Path, R
 // react-native-svg (its blur works on iOS and Android), so it ships in an
 // EAS update; no native build.
 //
-// Android blurs a copy of the whole drawing per blurred layer, so the
-// layers share their blurs and Android draws it at half size (the melt is
-// soft anyway). iOS keeps the mass going far above the top, for the bounce
-// of a pull-to-refresh.
+// It is costly to draw: react-native-svg renders every blurred layer (seven
+// here) into a bitmap the size of the whole drawing, on iOS too
+// (RNSVGRenderable renderTo: draws the layer, copies what's under it, blurs
+// with Core Image, draws it back). That was fine on Home alone, but the
+// restyle put a melt on almost every screen and at every block start, and
+// screens took a moment to show (Federico 2026-12-16). So, on both
+// platforms, the drawing is made at half size and scaled up (every layer is
+// blurred, so it looks the same: checked against a full-size render, 0.01%
+// of pixels differ by more than 8/255), and only 36 pt of it goes above the
+// screen's top. iOS still shows the mass above the top on a pull-to-refresh
+// bounce: there it's one flat colour (the gradient's first stop), so a plain
+// view draws it, not the svg. Android doesn't bounce.
 
 const BODY: [number, string][] = [
   [0, "#7B35D5"], [0.11, "#7434D9"], [0.225, "#6A32E0"], [0.34, "#5C30E5"], [0.45, "#5132EB"], [0.56, "#4534EF"],
@@ -26,8 +34,12 @@ const HAZE = "#8C72EA"
 const CONTACT = "#1C1430"
 
 const ANDROID = Platform.OS === "android"
-const SCALE = ANDROID ? 0.5 : 1
-const ABOVE = ANDROID ? 0 : 400
+const SCALE = 0.5
+// How far above its top (y 0) the drawing starts: enough that the edge of
+// the blurs stays off screen.
+const ABOVE = ANDROID ? 0 : 36
+// How far the flat mass goes above that (iOS bounce), as a plain view.
+const BOUNCE = ANDROID ? 0 : 400
 
 // `height`: how far down the drawing may reach (past the letters' top, for the rim's glow).
 export function HeroMelt({ paths, width, height }: { paths: MeltPaths; width: number; height: number }) {
@@ -35,6 +47,7 @@ export function HeroMelt({ paths, width, height }: { paths: MeltPaths; width: nu
   const id = `m${useId().replace(/[^a-zA-Z0-9]/g, "")}`
   const url = (k: string) => `url(#${id}${k})`
   const h = height + ABOVE
+  const band = BOUNCE - ABOVE
   const blur = (k: string, std: number, pad = 60) => (
     <Filter id={`${id}${k}`} x={`-${pad}%`} y={`-${pad}%`} width={`${100 + pad * 2}%`} height={`${100 + pad * 2}%`}>
       <FeGaussianBlur stdDeviation={std} />
@@ -45,13 +58,15 @@ export function HeroMelt({ paths, width, height }: { paths: MeltPaths; width: nu
       pointerEvents="none"
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
-      style={{ position: "absolute", left: 0, top: -ABOVE, width, height: h, opacity: t.meltOpacity }}
+      style={{ position: "absolute", left: 0, top: -ABOVE - band, width, height: h + band, opacity: t.meltOpacity }}
     >
+      {/* Under the svg's top edge (its blurs fade there), so no seam shows. */}
+      {band > 0 && <View style={{ position: "absolute", left: 0, top: 0, width, height: band + 12, backgroundColor: BODY[0][1] }} />}
       <Svg
         width={width * SCALE}
         height={h * SCALE}
         viewBox={`0 ${-ABOVE} ${width} ${h}`}
-        style={SCALE !== 1 ? { transform: [{ scale: 1 / SCALE }], transformOrigin: "0 0" } : undefined}
+        style={{ position: "absolute", left: 0, top: band, transform: [{ scale: 1 / SCALE }], transformOrigin: "0 0" }}
       >
         <Defs>
           <LinearGradient id={`${id}b`} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={paths.bottom}>

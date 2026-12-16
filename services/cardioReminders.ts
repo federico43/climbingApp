@@ -13,7 +13,8 @@ const CHANNEL = "cardio-reminder"
 
 let queue: Promise<void> = Promise.resolve()
 
-export function syncCardioReminders(plan: CardioPlan | null, today: string, sessionDates: string[]): Promise<void> {
+// `skip`: jump rope days the athlete said "I can't" to (no ring those days).
+export function syncCardioReminders(plan: CardioPlan | null, today: string, sessionDates: string[], skip: string[] = []): Promise<void> {
   if (Platform.OS === "web") return Promise.resolve()
   queue = queue.then(async () => {
     const scheduled = await Notifications.getAllScheduledNotificationsAsync()
@@ -28,7 +29,7 @@ export function syncCardioReminders(plan: CardioPlan | null, today: string, sess
       })
     }
     const now = new Date()
-    const dates = reminderDates(plan, today, now.getHours() * 60 + now.getMinutes(), sessionDates)
+    const dates = reminderDates(plan, today, now.getHours() * 60 + now.getMinutes(), sessionDates, 14, skip)
     for (const r of dates) {
       const [y, m, d] = r.date.split("-").map(Number)
       await Notifications.scheduleNotificationAsync({

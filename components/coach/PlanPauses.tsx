@@ -1,11 +1,15 @@
-import { PaperAppTheme, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { PaperAppTheme, paperSheet, useC, useSheet, usePaperScope } from "@/theme/paper/legacy"
+import { PaperRow, PlusCircle, SettingHelp, SettingName } from "@/components/paper/PaperRows"
+import { PaperSheet } from "@/components/paper/PaperSheet"
+import { Options, StartBar } from "@/components/paper"
+import { font } from "@/theme/paper/tokens"
 import { cardSheet } from "@/components/coach/styles"
 import { getActiveTrainingPlan, TrainingPlanRow } from "@/services/BoulderGraphService"
 import { savePlanPauses } from "@/services/classSchedule"
 import {
   endPauseEarly, MAX_PAUSE_WEEKS, pauseFor, pauseOn, pauseProblem, type PlanPause,
 } from "@/utils/planPauses"
-import { localDateStr, planEndFor } from "@/utils/planRotation"
+import { addDays, localDateStr, planEndFor } from "@/utils/planRotation"
 import DateTimePicker from "@react-native-community/datetimepicker"
 import { useEffect, useState } from "react"
 import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native"
@@ -29,6 +33,7 @@ export function PlanPauses({ plan, onPlanChanged, onHomeworkChanged }: {
 }) {
   const styles = useSheet(stylesSheet)
   const card = useSheet(cardSheet)
+  const P = usePaperScope()
   const today = localDateStr(new Date())
   const [adding, setAdding] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -84,9 +89,22 @@ export function PlanPauses({ plan, onPlanChanged, onHomeworkChanged }: {
           </View>
         )
       })}
-      <Pressable onPress={() => setAdding(true)} hitSlop={8} style={{ alignSelf: "flex-start" }} disabled={saving}>
-        <Text style={card.link}>{saving ? "Saving…" : "+ Add pause"}</Text>
-      </Pressable>
+      {P ? (
+        // Paper (canvas batch 3a): a row with a round + on the right edge.
+        <PaperRow
+          first
+          name={saving ? "Saving…" : "Pause the plan"}
+          line="Holidays, injury or illness: the end moves back."
+          right={<PlusCircle />}
+          chevron={false}
+          onPress={saving ? undefined : () => setAdding(true)}
+          accessibilityLabel="Pause the plan"
+        />
+      ) : (
+        <Pressable onPress={() => setAdding(true)} hitSlop={8} style={{ alignSelf: "flex-start" }} disabled={saving}>
+          <Text style={card.link}>{saving ? "Saving…" : "+ Add pause"}</Text>
+        </Pressable>
+      )}
       <PaperAppTheme>
         <AddPauseModal
           visible={adding}
@@ -111,6 +129,7 @@ function AddPauseModal({ visible, plan, saving, onClose, onSave }: {
   onSave: (pause: PlanPause) => void
 }) {
   const C = useC()
+  const P = usePaperScope()
   const styles = useSheet(stylesSheet)
   const [start, setStart] = useState(localDateStr(new Date()))
   const [weeks, setWeeks] = useState(1)
@@ -129,6 +148,72 @@ function AddPauseModal({ visible, plan, saving, onClose, onSave }: {
   const pause = pauseFor(start, weeks, reason)
   const problem = pauseProblem(pause, plan.pauses, plan)
   const newEnd = planEndFor(plan.windowStart, [...plan.pauses, pause])
+
+  // Paper (canvas batch 3b): a sheet. From, For and Reason as §5 settings,
+  // the ink bar says when they're back and when the plan now ends.
+  if (P) {
+    const fromField = (
+      <Pressable onPress={() => setPickerOpen(true)} accessibilityRole="button" style={[styles.pField, { backgroundColor: P.inputFill }]}>
+        <Text style={[styles.pFieldText, { color: P.ink }]}>{formatDay(start)}</Text>
+      </Pressable>
+    )
+    return (
+      <PaperSheet
+        visible={visible}
+        onClose={onClose}
+        title="Pause the plan"
+        footer={
+          <StartBar
+            label={saving ? "Saving…" : "Pause plan"}
+            sub={`Back on ${formatDay(addDays(pause.end, 1))} · ends ${formatDay(newEnd)}`}
+            icon="pause"
+            disabled={!!problem || saving}
+            onPress={() => onSave(pause)}
+          />
+        }
+      >
+        <SettingHelp>The plan stops and its end date moves back. No classes on those days, and the package and pending homework last that much longer.</SettingHelp>
+        <SettingName style={{ marginTop: 20 }}>From</SettingName>
+        <View style={{ marginTop: 10 }}>{fromField}</View>
+        {pickerOpen && (
+          <DateTimePicker
+            value={new Date(start + "T12:00:00")}
+            mode="date"
+            display="default"
+            onChange={(_, selected) => {
+              setPickerOpen(false)
+              if (selected) setStart(localDateStr(selected))
+            }}
+          />
+        )}
+        <SettingName style={{ marginTop: 20 }}>For</SettingName>
+        <Options
+          label="For"
+          options={WEEKS.map((n) => ({ key: String(n), label: `${n} week${n > 1 ? "s" : ""}` }))}
+          value={String(weeks)}
+          onChange={(k) => setWeeks(Number(k))}
+          style={{ marginTop: 10 }}
+        />
+        <SettingName style={{ marginTop: 20 }}>Reason (optional)</SettingName>
+        <Options
+          label="Reason"
+          options={REASONS.map((r) => ({ key: r, label: r }))}
+          value={(REASONS as readonly string[]).includes(reason) ? reason : null}
+          onChange={(r) => setReason(reason === r ? "" : r)}
+          style={{ marginTop: 10 }}
+        />
+        <TextInput
+          style={[styles.pField, styles.pFieldText, { marginTop: 10, backgroundColor: P.inputFill, color: P.ink }]}
+          value={reason}
+          onChangeText={setReason}
+          placeholder="Or write one"
+          placeholderTextColor={P.muted}
+          maxLength={60}
+        />
+        {problem && <Text style={[styles.pProblem, { color: P.ink }]}>{problem}</Text>}
+      </PaperSheet>
+    )
+  }
 
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
@@ -200,6 +285,9 @@ function AddPauseModal({ visible, plan, saving, onClose, onSave }: {
 }
 
 const stylesSheet = paperSheet((C) => StyleSheet.create({
+  pField: { height: 48, borderRadius: 14, paddingHorizontal: 14, justifyContent: "center" },
+  pFieldText: { fontFamily: font.body, fontSize: 15 },
+  pProblem: { marginTop: 12, fontFamily: font.bodyBold, fontSize: 13 },
   wrap: { gap: 8 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   icon: { fontSize: 13, color: C.textSecondary },

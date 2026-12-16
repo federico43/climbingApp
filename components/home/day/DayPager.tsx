@@ -1,4 +1,5 @@
 import { usePaper } from "@/components/paper"
+import { useWorkoutModalVisible } from "@/contexts/workoutOverlay"
 import { useFocusEffect } from "@react-navigation/native"
 import { setStatusBarStyle } from "expo-status-bar"
 import { useCallback, useEffect, useState, type ReactNode, type RefObject } from "react"
@@ -8,12 +9,12 @@ import {
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
-// The day Home's pages (Today · Coming up · Stats), swiped sideways, with
-// the page dots at the bottom (canvas Home1–Home8). Each page scrolls on its
-// own and pulls to refresh. A page's melt is drawn behind its scroll and
-// moves with it, so it can run up under the status bar (where the scroll
-// can't draw) and the letters stay in it. A page's footer (the Start bar)
-// stays put above the dots.
+// The day Home's pages (Today · Upcoming workouts), swiped sideways, with the page
+// dots at the bottom (canvas Home1–Home6; Stats moved to the coach's athlete
+// page, 2026-12-12). Each page scrolls on its own and pulls to refresh. A
+// page's melt is drawn behind its scroll and moves with it, so it can run up
+// under the status bar (where the scroll can't draw) and the letters stay in
+// it. A page's footer (the Start bar) stays put above the dots.
 //
 // The status bar text is light while a page's melt is under it.
 
@@ -52,11 +53,15 @@ export function DayPager({ pages, refreshing, onRefresh, goTo }: {
 
   const current = pages[page]
   const light = t.mode === "dark" || (!!current?.melt && !scrolledPast[current.key])
+  // Under the workout overlay the overlay sets the status bar; set it again
+  // when the overlay closes.
+  const overlay = useWorkoutModalVisible()
   useFocusEffect(
     useCallback(() => {
+      if (overlay) return
       setStatusBarStyle(light ? "light" : "dark", true)
       return () => setStatusBarStyle(t.mode === "dark" ? "light" : "dark", true)
-    }, [light, t.mode])
+    }, [light, t.mode, overlay])
   )
 
   function onScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
@@ -138,7 +143,7 @@ function Page({ page, width, refreshing, onRefresh, onPast }: {
 
 function Dots({ page, count, onGo }: { page: number; count: number; onGo: (i: number) => void }) {
   const t = usePaper()
-  const names = ["Today", "Coming up", "Stats"]
+  const names = ["Today", "Upcoming workouts"]
   return (
     <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: DOTS_BOTTOM, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 10 }}>
       {Array.from({ length: count }, (_, i) => (

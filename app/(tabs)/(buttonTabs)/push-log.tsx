@@ -1,7 +1,9 @@
-import { paperSheet, useC, useSheet, type Palette } from "@/theme/paper/legacy"
+import { onInk, paperSheet, useC, useSheet, type Palette } from "@/theme/paper/legacy"
 import { useAuth } from "@/components/auth-context"
 import { ScreenGradient } from "@/components/ScreenGradient"
-import { SubScreenHeader } from "@/components/SubScreenHeader"
+import { ScreenTop } from "@/components/paper/ScreenTop"
+import { font, type PaperTheme } from "@/theme/paper/tokens"
+import { usePaper } from "@/theme/paper/PaperThemeProvider"
 import { loadPushLog, PushLogEntry, PushStatus } from "@/services/pushLog"
 import { groupByDay, humanize, timeLabel } from "@/utils/pushLog"
 import { useFocusEffect } from "@react-navigation/native"
@@ -49,26 +51,52 @@ export default function PushLogScreen() {
   )
 
   const groups = useMemo(() => groupByDay(entries), [entries])
+  const problems = problemsOnly ? entries.length : entries.filter((e) => e.status !== "sent").length
 
   return (
     <ScreenGradient>
       <SafeAreaView style={styles.safe} edges={["top"]}>
-        <SubScreenHeader title="Notifications sent" subtitle="Every push, newest first" />
+        {/* Paper (restyle 4b): level 1 = how many didn't go out. */}
+        <ScreenTop
+          name="Settings · Notifications sent"
+          // A log that didn't load says nothing about what was sent.
+          hero={loading || errorText ? "Notifications" : problems ? `${problems} problem${problems === 1 ? "" : "s"}` : "All sent"}
+          l2={person ? `Only ${person.name}` : "Every push, newest first"}
+          heroLines={1}
+        />
 
         <View style={styles.filters}>
-          <Chip label="All" active={!problemsOnly} onPress={() => setProblemsOnly(false)} />
-          <Chip label="Problems" active={problemsOnly} onPress={() => setProblemsOnly(true)} />
-          {person ? <Chip label={`${person.name} ✕`} active onPress={() => setPerson(null)} /> : null}
+          <View style={styles.toggle} accessibilityRole="tablist">
+            {([false, true] as const).map((on) => {
+              const picked = problemsOnly === on
+              return (
+                <Pressable
+                  key={String(on)}
+                  onPress={() => setProblemsOnly(on)}
+                  style={[styles.toggleItem, picked && styles.toggleOn]}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: picked }}
+                >
+                  <Text style={[styles.toggleText, picked && styles.toggleTextOn]}>{on ? `Problems${loading || errorText ? "" : ` · ${problems}`}` : "All"}</Text>
+                </Pressable>
+              )
+            })}
+          </View>
+          {person ? (
+            <Chip label={`${person.name} ✕`} active onPress={() => setPerson(null)} />
+          ) : (
+            <Text style={styles.hint}>Tap a name to see only theirs.</Text>
+          )}
         </View>
 
         {role !== "coach" ? (
           <Text style={styles.empty}>Only coaches can see this.</Text>
         ) : loading ? (
-          <ActivityIndicator style={{ marginTop: 40 }} color={C.green} />
+          <ActivityIndicator style={{ marginTop: 40 }} color={C.textPrimary} />
         ) : (
           <ScrollView
             contentContainerStyle={styles.scroll}
-            refreshControl={<RefreshControl refreshing={refreshing} tintColor={C.green} onRefresh={() => { setRefreshing(true); load() }} />}
+            refreshControl={<RefreshControl refreshing={refreshing} tintColor={C.textPrimary} onRefresh={() => { setRefreshing(true); load() }} />}
           >
             {errorText ? <Text style={[styles.empty, { color: C.red }]}>{errorText}</Text> : null}
             {!errorText && groups.length === 0 ? (
@@ -103,6 +131,8 @@ function Row({ entry: e, last, onPerson }: { entry: PushLogEntry; last: boolean;
   const C = useC()
   const styles = useSheet(stylesSheet)
   const st = STATUS(C)[e.status] ?? STATUS(C).failed
+  const t = usePaper()
+  const badge = badgeFor(e.status, t)
   const meta = [humanize(e.type), humanize(e.source)].filter(Boolean).join(" · ")
   return (
     <View style={[styles.row, last && styles.rowLast]}>
@@ -111,8 +141,8 @@ function Row({ entry: e, last, onPerson }: { entry: PushLogEntry; last: boolean;
         <Pressable onPress={onPerson} hitSlop={6} style={{ flex: 1 }}>
           <Text style={styles.name} numberOfLines={1}>{e.userName || "athlete"}</Text>
         </Pressable>
-        <View style={[styles.badge, { borderColor: st.color }]}>
-          <Text style={[styles.badgeText, { color: st.color }]}>{st.label}</Text>
+        <View style={[styles.badge, badge.box]}>
+          <Text style={[styles.badgeText, { color: badge.text }]}>{st.label}</Text>
         </View>
       </View>
       {e.title ? <Text style={styles.title}>{e.title}</Text> : null}
@@ -132,33 +162,48 @@ function Chip({ label, active, onPress }: { label: string; active: boolean; onPr
   )
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
+// Sent = mint outline, Failed = the neutral alert chip (no red), No device
+// = grey outline (restyle 4b). From the theme, so they read in dark mode too.
+function badgeFor(status: PushStatus, t: PaperTheme): { box: object; text: string } {
+  if (status === "sent") return { box: { borderWidth: 1.5, borderColor: t.mintDeep }, text: t.mintText }
+  if (status === "no_token") return { box: { borderWidth: 1.5, borderColor: t.outline }, text: t.muted }
+  // The alert chip is a fixed light fill: ink on it in both modes.
+  return { box: { borderWidth: 1.5, borderColor: "#1D1430", backgroundColor: "#CFC7DA" }, text: "#1D1430" }
+}
+
+const stylesSheet = paperSheet((C, PT) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: "transparent" },
-  filters: { flexDirection: "row", gap: 8, paddingHorizontal: 16, paddingBottom: 12, flexWrap: "wrap" },
+  filters: { paddingHorizontal: 24, paddingTop: 20, paddingBottom: 6, gap: 8, alignItems: "flex-start" },
+  toggle: { alignSelf: "stretch", flexDirection: "row", gap: 4, padding: 4, borderRadius: 26, borderWidth: 1.5, borderColor: "rgba(29,20,48,0.14)" },
+  toggleItem: { flex: 1, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  toggleOn: { backgroundColor: C.textPrimary },
+  toggleText: { fontFamily: font.bold, fontSize: 13, color: C.textPrimary },
+  toggleTextOn: { color: PT ? onInk(PT) : C.bg },
+  hint: { fontFamily: font.body, fontSize: 13, lineHeight: 18, color: C.textSecondary },
   chip: {
-    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14,
-    backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
+    height: 34, justifyContent: "center", paddingHorizontal: 12, borderRadius: 17,
+    borderWidth: 1.5, borderColor: "rgba(29,20,48,0.25)",
   },
-  chipActive: { backgroundColor: C.surfaceHigh, borderColor: C.green },
-  chipText: { fontSize: 13, color: C.textSecondary, fontWeight: "600" },
-  chipTextActive: { color: C.green },
-  scroll: { paddingHorizontal: 16, paddingBottom: 40, gap: 20 },
-  empty: { color: C.textSecondary, fontSize: 14, textAlign: "center", marginTop: 32, paddingHorizontal: 24 },
-  section: { gap: 8 },
+  chipActive: { backgroundColor: C.textPrimary, borderColor: C.textPrimary },
+  chipText: { fontFamily: font.bold, fontSize: 13, color: C.textPrimary },
+  chipTextActive: { color: PT ? onInk(PT) : C.bg },
+  scroll: { paddingHorizontal: 24, paddingBottom: 40, gap: 22 },
+  empty: { fontFamily: font.body, color: C.textSecondary, fontSize: 14, textAlign: "center", marginTop: 32, paddingHorizontal: 24 },
+  section: { gap: 2, marginTop: 4 },
   sectionLabel: {
-    fontSize: 12, fontWeight: "600", color: C.textMuted,
-    textTransform: "uppercase", letterSpacing: 0.8, paddingHorizontal: 4,
+    fontFamily: font.mono, fontSize: 10.5, color: C.textSecondary,
+    textTransform: "uppercase", letterSpacing: 1.4,
   },
-  card: { backgroundColor: C.surface, borderRadius: 16, borderWidth: 1, borderColor: C.border, overflow: "hidden" },
-  row: { paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.border, gap: 3 },
+  card: {},
+  row: { paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: C.border, gap: 3 },
   rowLast: { borderBottomWidth: 0 },
   rowTop: { flexDirection: "row", alignItems: "center", gap: 10 },
-  time: { fontSize: 13, color: C.textSecondary, fontVariant: ["tabular-nums"], width: 42 },
-  name: { fontSize: 15, color: C.textPrimary, fontWeight: "600" },
-  badge: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 },
-  badgeText: { fontSize: 12, fontWeight: "700" },
-  title: { fontSize: 14, color: C.textPrimary, fontWeight: "500", marginLeft: 52 },
-  body: { fontSize: 13, color: C.textSecondary, marginLeft: 52 },
-  meta: { fontSize: 12, color: C.textMuted, marginLeft: 52 },
-  error: { fontSize: 12, color: C.red, marginLeft: 52 },
+  time: { fontFamily: font.mono, fontSize: 10, letterSpacing: 1, color: C.textSecondary, fontVariant: ["tabular-nums"] },
+  name: { fontFamily: font.bold, fontSize: 14, color: C.textPrimary, textDecorationLine: "underline", textDecorationColor: "rgba(29,20,48,0.25)" },
+  badge: { height: 22, borderRadius: 11, paddingHorizontal: 9, justifyContent: "center" },
+  badgeText: { fontFamily: font.mono, fontSize: 9, letterSpacing: 1, textTransform: "uppercase" },
+  title: { fontFamily: font.bold, fontSize: 16, color: C.textPrimary, marginTop: 4 },
+  body: { fontFamily: font.body, fontSize: 13, lineHeight: 18, color: C.textSecondary },
+  meta: { fontFamily: font.mono, fontSize: 9, letterSpacing: 1, textTransform: "uppercase", color: C.textSecondary, marginTop: 3 },
+  error: { fontFamily: font.mono, fontSize: 9, letterSpacing: 1, color: C.textPrimary },
 }))

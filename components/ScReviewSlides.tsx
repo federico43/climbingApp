@@ -11,6 +11,7 @@ import {
   type ExerciseReview, type FormAnswer, type ReviewAnswers, type Trend, type Verdict,
 } from "@/utils/scReview"
 import { FOCUS_LABEL } from "@/utils/scProgression"
+import { IconButton, StartBar } from "@/components/paper/Buttons"
 import { Ionicons } from "@expo/vector-icons"
 import React, { useState } from "react"
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
@@ -33,13 +34,14 @@ function shortDate(iso?: string): string {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" })
 }
 
-export function ScReviewSlides({ reviews, details, finishLabel, onFinish }: {
+export function ScReviewSlides({ reviews, details, finishLabel, finishSub, onFinish }: {
   reviews: ExerciseReview[]
   details: React.ReactNode     // the block summary, shown as the last slide
   finishLabel: string
+  /** The mono line under the finish label (the next block), like every block's end bar. */
+  finishSub?: string | null
   onFinish: (answers: Record<string, ReviewAnswers>) => void
 }) {
-  const C = useC()
   const styles = useSheet(sheet)
   // overview, one per exercise, then the summary
   const count = reviews.length ? reviews.length + 2 : 1
@@ -74,19 +76,17 @@ export function ScReviewSlides({ reviews, details, finishLabel, onFinish }: {
         </ScrollView>
       )}
 
+      {/* The ink Start bar like every block's end (restyle §12), Back as an
+          outlined circle beside it. */}
       <View style={styles.footer}>
-        {slide > 0 && (
-          <Pressable style={({ pressed }) => [styles.btn, styles.btnSecondary, pressed && { opacity: 0.8 }]} onPress={() => setSlide((s) => s - 1)}>
-            <Ionicons name="arrow-back" size={18} color={C.textPrimary} />
-          </Pressable>
-        )}
-        <Pressable
-          style={({ pressed }) => [styles.btn, { flex: 1 }, pressed && { opacity: 0.8 }]}
+        {slide > 0 && <IconButton icon="arrow-back" label="Back" size={52} onPress={() => setSlide((s) => s - 1)} />}
+        <StartBar
+          style={{ flex: 1 }}
+          label={last ? finishLabel : "Next"}
+          sub={last ? finishSub ?? undefined : `${slide + 1} of ${count}`}
+          icon="arrow-forward"
           onPress={() => (last ? onFinish(answers) : setSlide((s) => s + 1))}
-        >
-          <Text style={styles.btnText}>{last ? finishLabel : "Next"}</Text>
-          <Ionicons name="arrow-forward" size={18} color={C.onAccent} />
-        </Pressable>
+        />
       </View>
     </KeyboardAvoidingView>
   )
@@ -244,8 +244,5 @@ const sheet = paperSheet((C) => StyleSheet.create({
   chipText: { fontSize: 14, fontWeight: "600", color: C.textPrimary },
   chipTextSelected: { color: C.bg },
   input: { minHeight: 64, borderRadius: 14, backgroundColor: C.surfaceHigh, color: C.textPrimary, padding: 12, fontSize: 15, textAlignVertical: "top" },
-  footer: { flexDirection: "row", gap: 10, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 20, backgroundColor: C.bg },
-  btn: { height: 52, minWidth: 52, borderRadius: 16, backgroundColor: C.green, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 16 },
-  btnSecondary: { backgroundColor: C.surfaceHigh },
-  btnText: { fontSize: 16, fontWeight: "800", color: C.onAccent },
+  footer: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 20, backgroundColor: C.bg },
 }))

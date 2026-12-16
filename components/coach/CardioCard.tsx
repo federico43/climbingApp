@@ -1,4 +1,6 @@
-import { paperSheet, useC, useSheet, type Palette } from "@/theme/paper/legacy"
+import { paperSheet, useC, usePaperScope, useSheet, type Palette } from "@/theme/paper/legacy"
+import { Options, PaperSwitch } from "@/components/paper"
+import { SettingHelp, SettingName } from "@/components/paper/PaperRows"
 import type { AppUser } from "@/services/BoulderGraphService"
 import { deleteCardioPlan, getCardioUser, listCardioSessions, saveCardioPlan, setCardioEnabled, type CardioSessionRow } from "@/services/cardio"
 import {
@@ -39,6 +41,7 @@ export function CardioCard({ athlete }: { athlete: AppUser }) {
   const C = useC()
   const card = useSheet(cardSheet)
   const s = useSheet(sSheet)
+  const P = usePaperScope()
   const [loading, setLoading] = useState(true)
   const [missing, setMissing] = useState(false)
   const [enabled, setEnabled] = useState(false)
@@ -112,7 +115,9 @@ export function CardioCard({ athlete }: { athlete: AppUser }) {
       <View style={card.headerRow}>
         <Text style={card.title}>Jump rope cardio</Text>
         {!loading && !missing && (
-          <Switch value={enabled} onValueChange={toggle} trackColor={{ true: C.green, false: C.surfaceHigh }} />
+          P
+            ? <PaperSwitch value={enabled} onValueChange={toggle} label="Jump rope cardio" />
+            : <Switch value={enabled} onValueChange={toggle} trackColor={{ true: C.green, false: C.surfaceHigh }} />
         )}
       </View>
 
@@ -129,7 +134,28 @@ export function CardioCard({ athlete }: { athlete: AppUser }) {
               </Text>
             )}
 
-            {!state ? (
+            {!state && P ? (
+              // Paper (§5): the setting, one line on what the pick does, equal boxes.
+              <View>
+                <SettingName>Starting step</SettingName>
+                <SettingHelp>
+                  {plan?.coachStartStep == null
+                    ? "First session is the app's short test."
+                    : `Starts with ${protocolLabel(protocolFor(plan.coachStartStep as CardioStep, 1))}`}
+                </SettingHelp>
+                <Options
+                  label="Starting step"
+                  columns={4}
+                  options={[
+                    { key: "test", label: "App's test", disabled: saving },
+                    ...Array.from({ length: MAX_STEP + 1 }, (_, n) => ({ key: String(n), label: String(n), disabled: saving })),
+                  ]}
+                  value={plan?.coachStartStep == null ? "test" : String(plan.coachStartStep)}
+                  onChange={(k) => savePlan((p) => coachSetStep(p, k === "test" ? null : (Number(k) as CardioStep)))}
+                  style={{ marginTop: 12 }}
+                />
+              </View>
+            ) : !state ? (
               <View style={{ gap: 8 }}>
                 <Text style={s.label}>Starting step</Text>
                 <View style={s.chips}>

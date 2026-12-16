@@ -5,6 +5,7 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 // RefreshControl from gesture-handler: the react-native one never fires inside its ScrollView.
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native"
 import { Gesture, GestureDetector, RefreshControl, ScrollView } from "react-native-gesture-handler"
+import Svg, { Defs, Path, Pattern, Rect } from "react-native-svg"
 
 // The smallest hour row; rows grow to fill the screen when there's room.
 // Screens read taps on this scale (see onPressTime).
@@ -75,7 +76,7 @@ export function WeekGrid({
           const off = offDays.includes(i)
           return (
             <Pressable key={i} style={s.head} disabled={!onPressDay} onPress={() => onPressDay?.(i)}>
-              <Text style={[s.letter, big && { fontSize: 12 }, isToday && { color: C.green }]}>{big ? LETTERS[i] : LETTERS[i][0]}</Text>
+              <Text style={[s.letter, big && { fontSize: 12 }, isToday && { color: C.ink }]}>{big ? LETTERS[i] : LETTERS[i][0]}</Text>
               <View style={[s.num, big && s.numBig, isToday && s.numToday]}>
                 <Text style={[s.numText, big && { fontSize: 22 }, dimPast && i < today && { color: C.past }, isToday && s.numTextToday, off && s.numOff]}>{d.getDate()}</Text>
               </View>
@@ -88,7 +89,7 @@ export function WeekGrid({
         showsVerticalScrollIndicator={false}
         scrollEnabled={dragDay === null}
         onLayout={(e) => setHh(Math.max(HOUR_HEIGHT, Math.floor(e.nativeEvent.layout.height / HOURS.length)))}
-        refreshControl={refresh ? <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.green} /> : undefined}
+        refreshControl={refresh ? <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={C.greenDeep} /> : undefined}
       >
         <View style={[s.body, { height: HOURS.length * hh }]}>
           <View style={[s.gutter, big && { width: 52 }]}>
@@ -129,21 +130,18 @@ export function WeekGrid({
 
 export type Tone = "mine" | "open" | "other" | "full" | "pending" | "skip" | "pick" | "new" | "blocked"
 
-// Diagonal hatch (full classes, blocked time): thin rotated lines, clipped.
-function Hatch({ strong }: { strong?: boolean }) {
+// Diagonal hatch (full classes, blocked time): thin ink lines on the paper.
+export function Hatch({ strong }: { strong?: boolean }) {
+  const id = strong ? "cal-hatch-full" : "cal-hatch-off"
   return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: "hidden" }]}>
-      {Array.from({ length: 24 }, (_, i) => (
-        <View
-          key={i}
-          style={{
-            position: "absolute", top: -40, left: i * 9 - 60, width: 4, height: 600,
-            backgroundColor: strong ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.04)",
-            transform: [{ rotate: "45deg" }],
-          }}
-        />
-      ))}
-    </View>
+    <Svg pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Defs>
+        <Pattern id={id} patternUnits="userSpaceOnUse" width={7} height={7}>
+          <Path d="M-1,1 l2,-2 M0,7 l7,-7 M6,8 l2,-2" stroke={strong ? "rgba(29,20,48,0.16)" : "rgba(29,20,48,0.09)"} strokeWidth={1.5} />
+        </Pattern>
+      </Defs>
+      <Rect x={0} y={0} width="100%" height="100%" fill={`url(#${id})`} />
+    </Svg>
   )
 }
 
@@ -175,7 +173,7 @@ function BlockText({ text, tone, hours, seats }: { text: string; tone: Tone; hou
       <Text numberOfLines={1} style={[s.blockTitle, { fontSize: size + 1, lineHeight: lineH + 1 }, toneText[tone]]}>{first}</Text>
       {seats && <Seats {...seats} tone={tone} />}
       {rest.slice(0, room).map((l, i) => (
-        <Text key={i} numberOfLines={1} style={[s.blockText, { fontSize: size - 1, lineHeight: lineH }, toneText[tone], l.startsWith("·") && s.blockNote]}>
+        <Text key={i} numberOfLines={1} style={[s.blockText, { fontSize: size - 1, lineHeight: lineH }, toneText[tone], l.startsWith("·") && [s.blockNote, (tone === "mine" || tone === "new" || tone === "skip") && toneText[tone]]]}>
           {l.replace(/^·/, "")}
         </Text>
       ))}
@@ -395,24 +393,24 @@ function DraggableBlock({
 
 // Event states (spec §5.2): never colour alone, each also says what it is.
 const tones = StyleSheet.create({
-  mine: { backgroundColor: C.green },
-  open: { backgroundColor: C.openBg, borderWidth: 1, borderColor: "rgba(255,255,255,0.14)" },
-  other: { backgroundColor: C.surfaceHigh, borderWidth: 1, borderColor: C.border },
-  full: { backgroundColor: "#1B1821", borderWidth: 1, borderColor: C.border },
-  pending: { backgroundColor: "transparent", borderWidth: 1.5, borderColor: C.green, borderStyle: "dashed" },
-  skip: { backgroundColor: "transparent", borderWidth: 1.5, borderColor: C.textMuted, borderStyle: "dashed" },
-  pick: { backgroundColor: C.openBg, borderWidth: 2, borderColor: C.green, borderStyle: "dashed" },
-  new: { backgroundColor: C.green, borderWidth: 2, borderColor: C.textPrimary },
-  blocked: { backgroundColor: "#141118", borderWidth: 1, borderColor: C.border },
+  mine: { backgroundColor: C.green, borderWidth: 1, borderColor: "rgba(29,20,48,0.18)" },
+  open: { backgroundColor: C.openBg, borderWidth: 1.5, borderColor: C.ink },
+  other: { backgroundColor: C.surfaceHigh, borderWidth: 1, borderColor: "transparent" },
+  full: { backgroundColor: C.surfaceHigh, borderWidth: 1, borderColor: C.outline },
+  pending: { backgroundColor: "rgba(138,214,162,0.14)", borderWidth: 1.5, borderColor: C.greenDeep, borderStyle: "dashed" },
+  skip: { backgroundColor: "transparent", borderWidth: 1.5, borderColor: C.dim, borderStyle: "dashed" },
+  pick: { backgroundColor: "rgba(138,214,162,0.16)", borderWidth: 2, borderColor: C.greenDeep, borderStyle: "dashed" },
+  new: { backgroundColor: C.green, borderWidth: 2, borderColor: C.ink },
+  blocked: { backgroundColor: "transparent", borderWidth: 1, borderColor: C.border },
 })
 const toneText = StyleSheet.create({
   mine: { color: C.onMint },
-  open: { color: C.textPrimary },
-  other: { color: C.textSecondary },
+  open: { color: C.ink },
+  other: { color: C.textMuted },
   full: { color: C.textMuted },
-  pending: { color: C.green },
+  pending: { color: C.greenText },
   skip: { color: C.textMuted, textDecorationLine: "line-through" },
-  pick: { color: C.textPrimary },
+  pick: { color: C.ink },
   new: { color: C.onMint },
   blocked: { color: C.textMuted },
 })
@@ -422,28 +420,28 @@ const s = StyleSheet.create({
   heads: { flexDirection: "row", paddingLeft: 12, paddingRight: 6, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: C.border },
   gutter: { width: 34 },
   head: { flex: 1, alignItems: "center", gap: 2 },
-  letter: { fontFamily: KF.mono, fontSize: 10.5, color: C.label, letterSpacing: 0.6 },
+  letter: { fontFamily: KF.mono, fontSize: 10, color: C.textMuted, letterSpacing: 0.6 },
   num: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" },
   numBig: { width: 40, height: 40, borderRadius: 20 },
-  numToday: { backgroundColor: C.green },
-  numText: { fontFamily: KF.title, fontSize: 18, color: C.textPrimary, fontVariant: ["tabular-nums"] },
+  numToday: { backgroundColor: C.green, borderWidth: 1.5, borderColor: C.ink },
+  numText: { fontFamily: KF.black, fontSize: 16, color: C.textPrimary, fontVariant: ["tabular-nums"] },
   numTextToday: { color: C.onMint },
-  numOff: { textDecorationLine: "line-through", color: C.textMuted },
+  numOff: { textDecorationLine: "line-through", color: C.past },
   body: { flexDirection: "row", paddingLeft: 12, paddingRight: 6 },
-  hour: { position: "absolute", right: 4, fontFamily: KF.mono, fontSize: 8.5, color: C.textMuted },
-  col: { flex: 1, borderLeftWidth: 1, borderLeftColor: "rgba(255,255,255,0.05)" },
-  line: { position: "absolute", left: 0, right: 0, height: 1, backgroundColor: "rgba(255,255,255,0.07)" },
-  now: { position: "absolute", left: -1, right: 0, height: 2, backgroundColor: C.green, zIndex: 20 },
-  nowDot: { position: "absolute", left: -5, top: -4, width: 10, height: 10, borderRadius: 5, backgroundColor: C.green },
+  hour: { position: "absolute", right: 4, fontFamily: KF.mono, fontSize: 8, color: C.textMuted },
+  col: { flex: 1, borderLeftWidth: 1, borderLeftColor: "rgba(29,20,48,0.06)" },
+  line: { position: "absolute", left: 0, right: 0, height: 1, backgroundColor: "rgba(29,20,48,0.07)" },
+  now: { position: "absolute", left: -1, right: 0, height: 2, backgroundColor: C.greenDeep, zIndex: 20 },
+  nowDot: { position: "absolute", left: -5, top: -4, width: 10, height: 10, borderRadius: 5, backgroundColor: C.greenDeep },
   seats: { flexDirection: "row", gap: 3, marginTop: 2, marginBottom: 1 },
   seat: { width: 6, height: 6, borderRadius: 3, borderWidth: 1 },
-  tag: { position: "absolute", top: 2, right: 2, backgroundColor: C.green, borderRadius: 6, paddingHorizontal: 3, paddingVertical: 1 },
+  tag: { position: "absolute", top: 2, right: 2, backgroundColor: C.green, borderWidth: 1, borderColor: C.ink, borderRadius: 4, paddingHorizontal: 2, paddingVertical: 0 },
   tagText: { fontFamily: KF.mono, fontSize: 8.5, color: C.onMint },
   block: { position: "absolute", left: 1, right: 2, borderRadius: 6, paddingHorizontal: 4, paddingVertical: 3, overflow: "hidden" },
   handle: { position: "absolute", left: 1, right: 1, height: HANDLE, alignItems: "center", justifyContent: "center" },
   grip: { width: 16, height: 3, borderRadius: 2, backgroundColor: C.textMuted },
-  dragging: { opacity: 0.9, borderWidth: 2, borderColor: C.green, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
+  dragging: { opacity: 0.9, borderWidth: 2, borderColor: C.ink, shadowColor: C.ink, shadowOpacity: 0.18, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
   blockTitle: { fontFamily: KF.bold },
   blockText: { fontFamily: KF.body },
-  blockNote: { opacity: 0.75, fontStyle: "italic" },
+  blockNote: { fontFamily: KF.bodyBold, color: C.greenText },
 })

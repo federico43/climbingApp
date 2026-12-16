@@ -13,11 +13,25 @@ export interface MainSwap {
   to: LibraryBlockRef
 }
 
+const mainRefOf = (b: any): LibraryBlockRef | null => {
+  if (typeof b?.blockName !== "string" || typeof b?.type !== "string") return null
+  for (const mainType of MAIN_CYCLE) {
+    const ref = MAIN_BLOCKS[mainType].find((r) => r.type === b.type && sameName(r.name, b.blockName))
+    if (ref) return ref
+  }
+  return null
+}
+
 // What block `index` can switch to: only a main block (matched by name +
-// type, like builtMainBlock) of a type with two of them. null otherwise.
+// type, like builtMainBlock) of a type with two of them, in a workout whose
+// main blocks are all copies of that one — the Alternate way (as before).
+// A Fixed order workout already holds every block of its session (plan
+// redesign 2026-12-10), so it gets no switch. null otherwise.
 export function mainSwapFor(blocks: any[], index: number): MainSwap | null {
   const b = blocks[index]
   if (typeof b?.blockName !== "string" || typeof b?.type !== "string") return null
+  const own = mainRefOf(b)
+  if (own && blocks.some((x) => { const r = mainRefOf(x); return !!r && (r.type !== own.type || !sameName(r.name, own.name)) })) return null
   for (const mainType of MAIN_CYCLE) {
     const from = MAIN_BLOCKS[mainType].find((r) => r.type === b.type && sameName(r.name, b.blockName))
     if (!from) continue

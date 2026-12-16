@@ -140,6 +140,15 @@ function fix(s: any, p: Palette, t: PaperTheme) {
     if (s.shadowColor === p.red || s.shadowColor === p.yellow) s.shadowColor = "transparent"
   }
   if (s.borderColor === p.green) s.borderColor = t.mintDeep
+  // A card on the paper (filled, rounded, a hairline round it) → an outlined
+  // box on the paper, like the Home style's options and pills (restyle
+  // canvas, Federico 2026-12-12: rows and boxes on the paper, no cards,
+  // nothing white on white). Sheets (no border) keep their solid fill.
+  if (s.backgroundColor === p.surface && (s.borderWidth ?? 0) >= 1 && (s.borderRadius ?? 0) >= 10 && s.borderColor === p.border) {
+    s.backgroundColor = "transparent"
+    s.borderWidth = 1.5
+    s.borderColor = t.outline
+  }
   // Old yellow also meant "score / achievement" on big numbers: those read in ink.
   if (s.color === p.yellow && (s.fontSize ?? 0) >= 24) s.color = t.ink
   // Old code wrote text on green buttons in the background colour.

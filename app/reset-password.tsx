@@ -1,11 +1,12 @@
 import { paperSheet, useSheet } from "@/theme/paper/legacy"
 import { account } from '@/components/AppWrite'
-import CustomButton from '@/components/customButton'
-import CustomTextInput from '@/components/customTextInput'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
-import { Melt, PaperBackground, PosterHeadline } from '@/components/paper'
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import { PaperBackground, StartBar, TextField } from '@/components/paper'
+import { ScreenTop } from '@/components/paper/ScreenTop'
+import { font } from '@/theme/paper/tokens'
 
 export default function ResetPasswordScreen() {
   const styles = useSheet(stylesSheet)
@@ -36,71 +37,59 @@ export default function ResetPasswordScreen() {
     }
   }
 
-  if (done) {
-    return (
-      <PaperBackground>
-      <View style={styles.container}>
-        <Title>Password updated</Title>
-        <Text style={styles.subtitle}>Your password has been changed. You can now sign in with your new password.</Text>
-        <CustomButton title="Sign in" onPress={() => router.replace('/auth')} />
-      </View>
-      </PaperBackground>
-    )
-  }
-
+  // Paper (restyle batch 5): like Sign in, no Back, the ink bar.
   return (
     <PaperBackground>
-    <View style={styles.container}>
-      <Title>New password</Title>
-      <Text style={styles.subtitle}>Choose a strong password for your account.</Text>
-
-      <CustomTextInput placeHolder="New password" onChangeText={setPassword} secureTextEntry />
-      <CustomTextInput placeHolder="Confirm new password" onChangeText={setConfirm} secureTextEntry />
-
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-
-      <CustomButton
-        title={loading ? "Updating…" : "Update password"}
-        onPress={handleReset}
-        disabled={loading}
-      />
-    </View>
+    <SafeAreaView style={{ flex: 1 }} edges={["top", "bottom"]}>
+      <ScreenTop back="none" name="Reset password" hero={done ? "Password updated" : "New password"} heroLines={2} />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        {done ? (
+          <>
+            <Text style={styles.subtitle}>Your password has been changed. You can now sign in with your new password.</Text>
+            <StartBar label="Sign in" icon="arrow-forward" onPress={() => router.replace('/auth')} style={{ marginTop: 26 }} />
+          </>
+        ) : (
+          <>
+            <Text style={styles.subtitle}>Choose a strong password for your account.</Text>
+            <TextField label="New password" onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} style={styles.field} />
+            <TextField label="Confirm new password" onChangeText={setConfirm} secureTextEntry autoCapitalize="none" autoCorrect={false} style={styles.field} />
+            {error ? <Text style={styles.error}>{error}</Text> : null}
+            <StartBar
+              label={loading ? "Updating…" : "Update password"}
+              icon="checkmark"
+              onPress={handleReset}
+              disabled={loading}
+              style={{ marginTop: 26 }}
+            />
+          </>
+        )}
+      </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
     </PaperBackground>
-  )
-}
-
-// The screen's poster headline (one per screen) with the melt behind it.
-function Title({ children }: { children: string }) {
-  return (
-    <View style={{ marginBottom: 8 }}>
-      <Melt top={10} height={240} />
-      <PosterHeadline size={64}>{children}</PosterHeadline>
-    </View>
   )
 }
 
 const stylesSheet = paperSheet((C) => StyleSheet.create({
   container: {
-    flex: 1,
-    justifyContent: 'center',
     paddingHorizontal: 24,
-    gap: 10,
+    paddingTop: 28,
+    paddingBottom: 40,
   },
-  title: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: C.textPrimary,
-    marginBottom: 4,
-  },
+  field: { marginTop: 18 },
   subtitle: {
-    fontSize: 14,
-    color: C.textSecondary,
-    marginBottom: 12,
-    lineHeight: 20,
+    fontFamily: font.body,
+    fontSize: 16,
+    color: C.textPrimary,
+    lineHeight: 23,
   },
   error: {
-    fontSize: 14,
-    color: '#ff6b6b',
+    fontFamily: font.body,
+    fontSize: 13,
+    lineHeight: 18,
+    color: C.textPrimary,
     textAlign: 'center',
+    marginTop: 14,
   },
 }))

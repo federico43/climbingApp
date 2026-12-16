@@ -165,7 +165,7 @@ export function ProjectCoachBlock({ block, logAttempt, undoLastAttempt, attempts
   useHeaderBack(back)
 
   if (!state.started) {
-    if (phase === "intro") return <StrategyIntro onNext={() => setPhase("choose")} />
+    if (phase === "intro") return <StrategyIntro minutes={Math.round(total / 60)} onNext={() => setPhase("choose")} />
     return <ChooseProject list={list} initial={pick} onStart={begin} />
   }
 

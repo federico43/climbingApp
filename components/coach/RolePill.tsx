@@ -1,4 +1,5 @@
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
+import { font } from "@/theme/paper/tokens"
 import { getUsers, setUserRole, type AppUser, type UserRole } from "@/services/BoulderGraphService"
 import { Ionicons } from "@expo/vector-icons"
 import { useEffect, useState } from "react"
@@ -10,6 +11,7 @@ import { Alert, Pressable, StyleSheet, Text } from "react-native"
 // the athlete's name on the coach dashboard) lets the coach assign it.
 export function RolePill({ athlete, onChanged }: { athlete: AppUser; onChanged?: () => void }) {
   const C = useC()
+  const P = usePaperScope()
   const styles = useSheet(stylesSheet)
   const [role, setRole] = useState<UserRole | null>(athlete.role ?? null)
   const [saving, setSaving] = useState(false)
@@ -51,6 +53,21 @@ export function RolePill({ athlete, onChanged }: { athlete: AppUser; onChanged?:
   }
 
   const missing = !role
+  // Paper: an outlined pill that opens the choice (no warning colours).
+  if (P) {
+    return (
+      <Pressable
+        onPress={choose}
+        disabled={saving}
+        hitSlop={6}
+        style={({ pressed }) => [styles.pPill, pressed && { opacity: 0.6 }]}
+        accessibilityLabel={`Role: ${role ?? "not set"}. Tap to change`}
+      >
+        <Text style={styles.pText}>{role ? role[0].toUpperCase() + role.slice(1) : "No role"}</Text>
+        <Ionicons name="chevron-down" size={12} color={P.muted} />
+      </Pressable>
+    )
+  }
   return (
     <Pressable
       onPress={choose}
@@ -68,7 +85,12 @@ export function RolePill({ athlete, onChanged }: { athlete: AppUser; onChanged?:
   )
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
+const stylesSheet = paperSheet((C, P) => StyleSheet.create({
+  pPill: {
+    flexDirection: "row", alignItems: "center", gap: 5, height: 36, paddingLeft: 12, paddingRight: 10,
+    borderRadius: 18, borderWidth: 1.5, borderColor: P?.outline ?? C.border,
+  },
+  pText: { fontFamily: font.bodyBold, fontSize: 13, color: P?.ink ?? C.textPrimary },
   pill: {
     flexDirection: "row", alignItems: "center", gap: 4,
     paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999,

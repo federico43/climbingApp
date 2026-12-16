@@ -6,7 +6,7 @@
 // Three shapes:
 //   curtain — from the top of the screen into a centred name (Today)
 //   side    — a band along the top edge, sweeping right and falling into the
-//             end of the name's first line (Coming up, Stats)
+//             end of the name's first line (Coming up)
 //   lip     — a shallow lip along a sheet's top edge (the day card)
 // This file only computes the paths (SVG path data), from the name's box, so
 // the melt fits any name; components/home/day/HeroMelt.tsx draws them.
@@ -78,7 +78,7 @@ export function curtainMelt({ width: W, top, left, right }: MeltBox): MeltPaths 
   }
 }
 
-// Coming up and Stats (canvas Home6/Home7): a band along the top edge that
+// Coming up (canvas Home6): a band along the top edge that
 // sweeps to the right and comes back down into the end of the name's first
 // line ("comes down the right into the gap next to line 1"). `band`: where
 // the band's lower edge leaves the left side of the screen. `touch`: how

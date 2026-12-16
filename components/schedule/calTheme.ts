@@ -1,28 +1,34 @@
 import { font } from "@/theme/paper/tokens"
 
-// Paper Mint (dark) for the class calendar screens (Claude Design spec
-// "Classes calendar", §3). Same keys as the old `C` palette so the screens
-// swap one import; mint is the only action colour, red only for sessions
-// running out. No gradient behind the calendar: plain paper.
+// The class calendar on the paper (restyle batch 4a, 2026-12-12: it left
+// its always-dark theme). Same keys as the old `C` palette so the screens
+// swap one import. Mint fills (yours, today, now); mint as text or a line
+// is `greenText` / `greenDeep` so it reads on the paper. Block states are
+// told apart by fill, outline, dashes and hatching, never colour alone.
 export const K = {
-  bg: "#0E0C12",
-  surface: "#17141D",       // sheets, cards
-  surfaceHigh: "#221E2A",   // event blocks, inputs
-  popover: "#1C1823",
-  openBg: "#24202C",        // a class you can join
-  border: "rgba(255,255,255,0.08)",
-  hair2: "rgba(255,255,255,0.05)",
-  textPrimary: "#F1ECE4",
-  textSecondary: "#CFC7DA",
-  textMuted: "#8D859A",
-  label: "#B9B0C6",
-  green: "#8AD6A2",         // mint
-  greenDeep: "#2F9E63",
-  onMint: "#121014",
-  red: "#F1ECE4",           // no red in Paper Mint: "running out" reads in ink (bold)
-  yellow: "#8AD6A2",        // "waiting" is mint (dashed), not yellow, in Paper Mint
-  side: "#A78BFA",
-  past: "#6F687B",
+  bg: "#F2F1F0",            // paper
+  surface: "#F2F1F0",       // sheets: the paper too
+  surfaceHigh: "rgba(29,20,48,0.06)", // other classes, inputs
+  popover: "#F2F1F0",
+  openBg: "rgba(255,255,255,0.6)",    // a class you can join (ink outline)
+  border: "rgba(29,20,48,0.12)",      // hairline
+  hair2: "rgba(29,20,48,0.07)",
+  textPrimary: "#1D1430",   // ink
+  textSecondary: "#3D3644",
+  textMuted: "#5E5866",
+  label: "#4A3F55",
+  green: "#8AD6A2",         // mint, as a fill
+  greenDeep: "#2F9E63",     // mint lines (now, pending, pick)
+  greenText: "#2A7A4E",     // mint as text on the paper
+  onMint: "#1D1430",
+  red: "#1D1430",           // no red: "running out" reads in ink (bold)
+  yellow: "#2A7A4E",        // "waiting" reads mint (dashed), not yellow
+  side: "#3A1572",
+  past: "rgba(29,20,48,0.35)",
+  ink: "#1D1430",
+  onInk: "#F6F3ED",
+  outline: "rgba(29,20,48,0.25)",
+  dim: "rgba(29,20,48,0.4)",
 } as const
 
 export const KF = font

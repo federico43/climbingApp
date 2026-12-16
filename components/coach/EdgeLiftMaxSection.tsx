@@ -1,4 +1,5 @@
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { paperSheet, useC, useSheet, usePaperScope } from "@/theme/paper/legacy"
+import { font } from "@/theme/paper/tokens"
 import { cardSheet } from "@/components/coach/styles"
 import { AppUser, createProtocol, getUsers, setEdgeLiftMax } from "@/services/BoulderGraphService"
 import { notifyHomeworkAssigned } from "@/services/homework"
@@ -22,6 +23,7 @@ export function EdgeLiftMaxSection({ athlete, onHomeworkChanged }: {
   const C = useC()
   const styles = useSheet(stylesSheet)
   const card = useSheet(cardSheet)
+  const P = usePaperScope()
   const [max, setMax] = useState<number | null>(currentMax(athlete))
   const [log, setLog] = useState<MaxEntry[]>(parseMaxLog(athlete.edgeLiftMaxLog))
   const [draft, setDraft] = useState("")
@@ -102,12 +104,12 @@ export function EdgeLiftMaxSection({ athlete, onHomeworkChanged }: {
           placeholderTextColor={C.textMuted}
           keyboardType="decimal-pad"
         />
-        <Pressable style={[card.outlineBtn, !draft && { opacity: 0.4 }]} onPress={save} disabled={!draft || !!busy}>
-          {busy === "save" ? <ActivityIndicator size="small" color={C.green} /> : <Text style={card.outlineBtnText}>Save</Text>}
+        <Pressable style={[P ? [card.primaryBtn, { minHeight: 46 }] : card.outlineBtn, !draft && { opacity: 0.4 }]} onPress={save} disabled={!draft || !!busy}>
+          {busy === "save" ? <ActivityIndicator size="small" color={P ? P.paper : C.green} /> : <Text style={P ? card.primaryBtnText : card.outlineBtnText}>Save</Text>}
         </Pressable>
       </View>
-      <Pressable style={card.primaryBtn} onPress={sendTest} disabled={!!busy}>
-        {busy === "test" ? <ActivityIndicator size="small" color={C.bg} /> : <Text style={card.primaryBtnText}>Send max test as homework</Text>}
+      <Pressable style={P ? [card.outlineBtn, { alignSelf: "stretch", minHeight: 48 }] : card.primaryBtn} onPress={sendTest} disabled={!!busy}>
+        {busy === "test" ? <ActivityIndicator size="small" color={P ? P.ink : C.bg} /> : <Text style={P ? card.outlineBtnText : card.primaryBtnText}>Send max test as homework</Text>}
       </Pressable>
       {log.length > 0 && (
         <View style={{ gap: 4, marginTop: 4 }}>
@@ -123,19 +125,29 @@ export function EdgeLiftMaxSection({ athlete, onHomeworkChanged }: {
   )
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
-  headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  label: { fontSize: 14, fontWeight: "700", color: C.textPrimary },
-  needsTest: {
-    fontSize: 12, fontWeight: "700", color: C.yellow, overflow: "hidden",
-    backgroundColor: C.surfaceHigh, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3,
-  },
+// Paper (canvas batch 3a, §5): the setting's name 17/800 with a neutral
+// outlined state on the right, the field filled, Save in ink, the test as
+// an outlined full-width pill.
+const stylesSheet = paperSheet((C, P) => StyleSheet.create({
+  headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: P ? 18 : 0 },
+  label: P ? { fontFamily: font.bold, fontSize: 17, color: P.ink } : { fontSize: 14, fontWeight: "700", color: C.textPrimary },
+  needsTest: P
+    ? {
+      fontFamily: font.mono, fontSize: 9.5, letterSpacing: 1.2, textTransform: "uppercase", color: P.ink, overflow: "hidden",
+      borderWidth: 1.5, borderColor: P.outline, borderRadius: 11, paddingHorizontal: 9, paddingVertical: 3,
+    }
+    : {
+      fontSize: 12, fontWeight: "700", color: C.yellow, overflow: "hidden",
+      backgroundColor: C.surfaceHigh, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3,
+    },
   inputRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  input: {
-    flex: 1, height: 38, borderRadius: 10, backgroundColor: C.surfaceHigh, paddingHorizontal: 12,
-    fontSize: 15, color: C.textPrimary,
-  },
+  input: P
+    ? { flex: 1, height: 46, borderRadius: 14, backgroundColor: P.inputFill, paddingHorizontal: 14, fontFamily: font.body, fontSize: 15, color: P.ink }
+    : {
+      flex: 1, height: 38, borderRadius: 10, backgroundColor: C.surfaceHigh, paddingHorizontal: 12,
+      fontSize: 15, color: C.textPrimary,
+    },
   logRow: { flexDirection: "row", justifyContent: "space-between" },
-  logWhen: { fontSize: 13, color: C.textSecondary },
-  logKg: { fontSize: 13, fontWeight: "700", color: C.textPrimary },
+  logWhen: P ? { fontFamily: font.body, fontSize: 13, color: P.textMuted } : { fontSize: 13, color: C.textSecondary },
+  logKg: P ? { fontFamily: font.bold, fontSize: 13, color: P.ink } : { fontSize: 13, fontWeight: "700", color: C.textPrimary },
 }))

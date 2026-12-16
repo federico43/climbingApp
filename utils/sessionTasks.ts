@@ -2,12 +2,15 @@
 // workout the athlete sets up to two tasks — their project, or a movement
 // they haven't figured out — each with a number of tries or a time limit.
 // Every following workout with climbing in it runs them as their own blocks
-// right after the warm-up, until the athlete closes them.
+// right after the warm-up, until the athlete closes them — except on route
+// exploration days (plan redesign 2026-12-10).
 //
 // Stored as JSON on users.nextTasks, with a copy on the phone
 // (services/sessionTasks.ts). Pure — no React, no Appwrite.
 
 import { isBenchmark } from "@/utils/benchmark"
+import { planBlockKeyOf } from "@/utils/planDrills"
+import { isSprayBlock } from "@/utils/sprayBlocks"
 
 export type TaskMode = "tries" | "time"
 
@@ -216,14 +219,24 @@ export function taskBlock(task: SessionTask): any {
 
 // Block types you climb in. A workout with none of them (S&C, cardio, a
 // stretching break) gets no task blocks — nobody can try a boulder there.
+// The spray-wall free sessions (Power and Coordination boulders) count too.
 const CLIMBING_TYPES = new Set([
   "constraint_warmup", "project_bouldering", "four_by_four", "sequence", "exploration_session", "route_exploration",
 ])
+const isClimbing = (b: any) => CLIMBING_TYPES.has(b?.type) || isSprayBlock(b)
+
+// What runs before the main climbing: constraint warm-ups, a 1 on 1 off
+// warm-up, the plan's Technique drill and Fall practice.
+function isWarmupBlock(b: any): boolean {
+  return b?.type === "constraint_warmup" || (b?.type === "intervals" && b?.kind === "warmup") || !!planBlockKeyOf(b)
+}
 
 // Does a workout started from this row get the task blocks? Plan workouts,
 // the athlete's own and extra solo sessions — with climbing in them. Not the
-// coach's homework, "Leave as homework" leftovers, plan S&C split-offs or
-// the plan's Benchmark (an extra block would stop it counting as one).
+// coach's homework, "Leave as homework" leftovers, plan S&C split-offs, the
+// plan's Benchmark (an extra block would stop it counting as one), or a
+// route exploration day (Federico 2026-12-09: the exploration is the day's
+// climbing, plan or not).
 export function tasksAllowedFor(row: { planPart?: string | null; blocks?: string | null }): boolean {
   if (row.planPart === "sc") return false
   let blocks: any[] = []
@@ -232,19 +245,19 @@ export function tasksAllowedFor(row: { planPart?: string | null; blocks?: string
     if (Array.isArray(parsed)) blocks = parsed
   } catch { return false }
   if (blocks.some((b) => b?.leftAsHomework?.on) || isBenchmark(blocks)) return false
+  if (blocks.some((b) => b?.type === "route_exploration")) return false
   if (row.planPart === "homework" && !blocks.some((b) => b?.extraSession?.to)) return false
-  return blocks.some((b) => CLIMBING_TYPES.has(b?.type) && !isTaskSlot(b))
+  return blocks.some((b) => isClimbing(b) && !isTaskSlot(b))
 }
 
-// Where the task blocks go: right after the warm-up run at the start (the
-// last constraint warm-up before the first other climbing block), else before
-// the first climbing block, else at the end.
+// Where the task blocks go: right before the first main climbing block,
+// after the warm-up run before it (constraints, 1 on 1 off, the Technique
+// drill, Fall practice); else at the end.
 export function taskInsertIndex(blocks: any[]): number {
   let afterWarmup = -1
   for (let i = 0; i < blocks.length; i++) {
-    const type = blocks[i]?.type
-    if (type === "constraint_warmup") afterWarmup = i + 1
-    else if (CLIMBING_TYPES.has(type)) return afterWarmup >= 0 ? afterWarmup : i
+    if (isWarmupBlock(blocks[i])) afterWarmup = i + 1
+    else if (isClimbing(blocks[i])) return afterWarmup >= 0 ? afterWarmup : i
   }
   return afterWarmup >= 0 ? afterWarmup : blocks.length
 }

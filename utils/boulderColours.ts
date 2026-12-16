@@ -3,13 +3,17 @@
 // a plain module (no React Native imports) so the pure progression rules —
 // and their Node tests — can read the order. `color` is the swatch shown in
 // pickers/pills; `on` is the foreground colour when a grade is selected.
+// The colours are toned for the paper (Federico 2026-12-12: the old ones
+// looked "super bright"): same hues, softer, black = the app's ink. One set
+// for the whole app (utils/projects.ts COLOURS reads the same values). Show
+// them small (dots, thin bars), never filling a button.
 export const BoulderLevelOptions = [
-  { label: "Orange", value: "orange", color: "#E8833A", on: "#3A2300" },
-  { label: "Blue", value: "blue", color: "#4F8EF7", on: "#fff" },
-  { label: "Green", value: "green", color: "#3FB950", on: "#06210C" },
-  { label: "Yellow", value: "yellow", color: "#E3B341", on: "#3A2E00" },
-  { label: "Red", value: "red", color: "#E5484D", on: "#fff" },
-  { label: "Black", value: "black", color: "#111111", on: "#fff" },
+  { label: "Orange", value: "orange", color: "#CE8546", on: "#1D1430" },
+  { label: "Blue", value: "blue", color: "#517ABE", on: "#F2F1F0" },
+  { label: "Green", value: "green", color: "#458C56", on: "#F2F1F0" },
+  { label: "Yellow", value: "yellow", color: "#E3BB64", on: "#1D1430" },
+  { label: "Red", value: "red", color: "#B14D50", on: "#F2F1F0" },
+  { label: "Black", value: "black", color: "#1D1430", on: "#F2F1F0" },
 ]
 
 // Position on the scale (0 = orange); -1 for anything not on it.

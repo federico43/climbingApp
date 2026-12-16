@@ -1,4 +1,5 @@
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
+import { ScreenTop } from "@/components/paper/ScreenTop"
 import { ScreenGradient } from "@/components/ScreenGradient"
 import { SubScreenHeader } from "@/components/SubScreenHeader"
 import { getSessions, getSessionsByUserId, SessionRow } from "@/services/BoulderGraphService"
@@ -205,6 +206,7 @@ function MetricChart({
 
 export default function ExerciseProgressScreen() {
   const C = useC()
+  const P = usePaperScope()
   const styles = useSheet(stylesSheet)
   const { name, athleteId } = useLocalSearchParams<{ name: string; athleteId?: string }>()
   const router = useRouter()
@@ -251,12 +253,23 @@ export default function ExerciseProgressScreen() {
 
   return (
     <ScreenGradient>
-    <SafeAreaView style={styles.screen}>
-      <SubScreenHeader
-        title={name ?? "Exercise"}
-        subtitle="Progress"
-        onBack={() => router.navigate((athleteId ? "/(tabs)/(buttonTabs)/design" : "/(tabs)/(buttonTabs)/") as any)}
-      />
+    <SafeAreaView style={styles.screen} edges={P ? ["top"] : undefined}>
+      {P ? (
+        // Paper (restyle 4b): level 1 is the exercise.
+        <ScreenTop
+          onBack={() => router.navigate((athleteId ? "/(tabs)/(buttonTabs)/design" : "/(tabs)/(buttonTabs)/") as any)}
+          name={athleteId ? "Their progress" : "Your progress"}
+          hero={name ?? "Exercise"}
+          l2="S&C"
+          max={60}
+        />
+      ) : (
+        <SubScreenHeader
+          title={name ?? "Exercise"}
+          subtitle="Progress"
+          onBack={() => router.navigate((athleteId ? "/(tabs)/(buttonTabs)/design" : "/(tabs)/(buttonTabs)/") as any)}
+        />
+      )}
 
       {loading ? (
         <ActivityIndicator style={{ marginTop: 40 }} />
@@ -309,19 +322,19 @@ export default function ExerciseProgressScreen() {
               <MetricChart
                 label="Average Reps"
                 points={repsPoints}
-                color={C.green}
+                color={P ? P.ink : C.green}
                 chartWidth={chartWidth}
               />
               <MetricChart
                 label="Average Weight"
                 points={weightPoints}
-                color={C.yellow}
+                color={P ? P.ink : C.yellow}
                 chartWidth={chartWidth}
               />
               <MetricChart
                 label="Average RPE"
                 points={rpePoints}
-                color={C.red}
+                color={P ? P.ink : C.red}
                 chartWidth={chartWidth}
                 maxValue={10}
               />

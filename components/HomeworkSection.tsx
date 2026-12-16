@@ -18,7 +18,7 @@ import { extraSessionOf, preferredDay, weekdaysLabel } from "@/utils/extraSessio
 import { addDays, localDateStr } from "@/utils/planRotation"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { Ionicons } from "@expo/vector-icons"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type MutableRefObject } from "react"
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
 
 // The athlete's homework (docs/training-plan-implementation.md §10): a card
@@ -27,6 +27,13 @@ import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Tex
 // picker; and the can't-attend message box. Also keeps this phone's
 // reminders in step with the rows, and acts on tapped notifications
 // (services/homework.ts intents).
+
+// What Upcoming Workouts asks of the homework pop-ups: pick (or move) its
+// day, or "I can't attend".
+export interface HomeworkControl {
+  pick: (hw: ProtocolRow) => void
+  decline: (hw: ProtocolRow) => void
+}
 
 const PROMPTED_KEY = "homework:prompted"
 const OVERDUE_SHOWN_DAYS = 7
@@ -38,6 +45,8 @@ export function HomeworkSection({
   onStart,
   onChanged,
   compact,
+  headless,
+  controlRef,
 }: {
   homework: ProtocolRow[]
   sessions?: SessionRow[] | null // fetched here when not given
@@ -46,6 +55,12 @@ export function HomeworkSection({
   // The slimmer home slide (mock-up 2026-12-05): a label + one tappable row
   // per homework; tapping opens its actions.
   compact?: boolean
+  // Upcoming Workouts (2026-12-12) shows the homework itself: a card on its
+  // day, or at the end of the list with Pick a day. This keeps only the
+  // pop-ups, the reminders and the notification taps; `controlRef` opens the
+  // pop-ups from the cards.
+  headless?: boolean
+  controlRef?: MutableRefObject<HomeworkControl | null>
 }) {
   const [ownSessions, setOwnSessions] = useState<SessionRow[] | null>(null)
   useEffect(() => {
@@ -72,6 +87,12 @@ export function HomeworkSection({
   const [scheduling, setScheduling] = useState<ProtocolRow | null>(null)
   const [declining, setDeclining] = useState<ProtocolRow | null>(null)
   const [prompt, setPrompt] = useState<ProtocolRow | null>(null)
+
+  useEffect(() => {
+    if (!controlRef) return
+    controlRef.current = { pick: setScheduling, decline: setDeclining }
+    return () => { controlRef.current = null }
+  }, [controlRef])
 
   // "You've got homework" — once per homework, for ones without a day yet.
   useEffect(() => {
@@ -115,9 +136,23 @@ export function HomeworkSection({
     else if (intent.action === "reschedule" || open) setScheduling(item.hw)
   }, [intent, items, sessions])
 
-  if (items.length === 0) {
-    return <PromptModal hw={prompt} onClose={() => closePrompt()} onPick={() => closePrompt(() => setScheduling(prompt))} />
-  }
+  const modals = (
+    <>
+      <PromptModal hw={prompt} onClose={() => closePrompt()} onPick={() => closePrompt(() => setScheduling(prompt))} />
+      {scheduling && (
+        <ScheduleModal hw={scheduling} today={today} onClose={() => setScheduling(null)} onSaved={() => { setScheduling(null); onChanged() }} />
+      )}
+      {declining && (
+        <CantAttendModal
+          hw={declining}
+          today={today}
+          onClose={(changed) => { setDeclining(null); if (changed) onChanged() }}
+          onPick={() => { const hw = declining; setDeclining(null); onChanged(); setScheduling(hw) }}
+        />
+      )}
+    </>
+  )
+  if (headless || items.length === 0) return modals
 
   return (
     <>
@@ -151,19 +186,7 @@ export function HomeworkSection({
           ))}
         </Card>
       )}
-
-      <PromptModal hw={prompt} onClose={() => closePrompt()} onPick={() => closePrompt(() => setScheduling(prompt))} />
-      {scheduling && (
-        <ScheduleModal hw={scheduling} today={today} onClose={() => setScheduling(null)} onSaved={() => { setScheduling(null); onChanged() }} />
-      )}
-      {declining && (
-        <CantAttendModal
-          hw={declining}
-          today={today}
-          onClose={(changed) => { setDeclining(null); if (changed) onChanged() }}
-          onPick={() => { const hw = declining; setDeclining(null); onChanged(); setScheduling(hw) }}
-        />
-      )}
+      {modals}
     </>
   )
 }

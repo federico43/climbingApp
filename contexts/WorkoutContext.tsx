@@ -1,6 +1,7 @@
 import { useAuth } from "@/components/auth-context"
 import { dueFeatureIntros, showFeatureIntros } from "@/components/FeatureIntros"
 import { useSessionTasks } from "@/contexts/SessionTasksContext"
+import { WorkoutOverlayContext } from "@/contexts/workoutOverlay"
 import { saveProjectsAfterSession } from "@/services/projects"
 import { isCoachBlock } from "@/utils/projectCoach"
 import { closedTaskIds, fillIntroBlock, removeTasks, withTaskBlocks, type SessionTask } from "@/utils/sessionTasks"
@@ -313,7 +314,11 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     refreshKey,
   }
 
-  return <WorkoutContext.Provider value={value}>{children}</WorkoutContext.Provider>
+  return (
+    <WorkoutContext.Provider value={value}>
+      <WorkoutOverlayContext.Provider value={modalVisible}>{children}</WorkoutOverlayContext.Provider>
+    </WorkoutContext.Provider>
+  )
 }
 
 // The homework to make from the blocks the athlete left (null = none), on

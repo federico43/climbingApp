@@ -47,7 +47,7 @@ function Lock() {
           disabled={checking}
           onPress={() => { setChecking(true); reloadClassSchedule().finally(() => setChecking(false)) }}
         >
-          {checking ? <ActivityIndicator color={C.bg} /> : <Text style={s.buttonText}>Check again</Text>}
+          {checking ? <ActivityIndicator color="#1D1430" /> : <Text style={s.buttonText}>Check again</Text>}
         </Pressable>
         <Pressable hitSlop={10} onPress={signOut}>
           <Text style={s.link}>Sign out</Text>
@@ -64,6 +64,6 @@ const sSheet = paperSheet((C) => StyleSheet.create({
   button: {
     marginTop: 8, backgroundColor: C.green, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 32, minWidth: 180, alignItems: "center",
   },
-  buttonText: { color: C.bg, fontSize: 16, fontWeight: "800" },
+  buttonText: { color: "#1D1430", fontSize: 16, fontWeight: "800" },
   link: { color: C.textMuted, fontSize: 14, fontWeight: "700", marginTop: 8 },
 }))

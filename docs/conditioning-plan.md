@@ -22,7 +22,8 @@ Different:
   the athlete's three columns, "Workout 3 · Max force".
 - The coach can still ⇄ swap the S&C focus of the next workout.
 
-Code: `isConditioningOnly`, `canRotate`, `mainTypeLabel` in utils/planRotation.ts;
+Code: `isConditioningOnly`, `mainTypeLabel` in utils/planRotation.ts (every plan rotates
+since plans lost their focus, so `canRotate` is gone; utils/planTraits.ts);
 `workoutSpec` returns `mainBlock: null`, `warmup: "none"`, `withTest: false`;
 `buildPlanWorkout` and `summarizeSpec` stop after S&C.
 

@@ -1,15 +1,17 @@
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
+import { font } from "@/theme/paper/tokens"
 import { setUserActive, type AppUser } from "@/services/BoulderGraphService"
 import { isAccountActive } from "@/utils/coachRoster"
 import { Ionicons } from "@expo/vector-icons"
 import { useEffect, useState } from "react"
-import { Alert, Pressable, StyleSheet, Text } from "react-native"
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native"
 
 // Next to the role pill on the coach dashboard: turns the athlete's account
 // off or on. A deactivated athlete sees "talk to your coach" instead of the
 // app (components/InactiveAccount.tsx) and leaves the roster's main list.
 export function ActivePill({ athlete, onChanged }: { athlete: AppUser; onChanged?: () => void }) {
   const C = useC()
+  const P = usePaperScope()
   const styles = useSheet(stylesSheet)
   const [active, setActive] = useState(isAccountActive(athlete))
   const [saving, setSaving] = useState(false)
@@ -46,6 +48,22 @@ export function ActivePill({ athlete, onChanged }: { athlete: AppUser; onChanged
     )
   }
 
+  // Paper: an outlined pill with a dot (mint = active), opening the choice.
+  if (P) {
+    return (
+      <Pressable
+        onPress={choose}
+        disabled={saving}
+        hitSlop={6}
+        style={({ pressed }) => [styles.pPill, pressed && { opacity: 0.6 }]}
+        accessibilityLabel={`${active ? "Active" : "Deactivated"}. Tap to change`}
+      >
+        <View style={[styles.pDot, { backgroundColor: active ? P.mintDeep : P.muted }]} />
+        <Text style={styles.pText}>{active ? "Active" : "Deactivated"}</Text>
+        <Ionicons name="chevron-down" size={12} color={P.muted} />
+      </Pressable>
+    )
+  }
   return (
     <Pressable
       onPress={choose}
@@ -60,7 +78,13 @@ export function ActivePill({ athlete, onChanged }: { athlete: AppUser; onChanged
   )
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
+const stylesSheet = paperSheet((C, P) => StyleSheet.create({
+  pPill: {
+    flexDirection: "row", alignItems: "center", gap: 5, height: 36, paddingLeft: 11, paddingRight: 10,
+    borderRadius: 18, borderWidth: 1.5, borderColor: P?.outline ?? C.border,
+  },
+  pDot: { width: 8, height: 8, borderRadius: 4 },
+  pText: { fontFamily: font.bodyBold, fontSize: 13, color: P?.ink ?? C.textPrimary },
   pill: {
     flexDirection: "row", alignItems: "center", gap: 4,
     paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999,

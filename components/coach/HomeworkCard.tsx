@@ -5,6 +5,7 @@ import { ProtocolRow, SessionRow } from "@/services/BoulderGraphService"
 import { HOMEWORK_STATE_LABEL, dueByOf, homeworkStatus, leftByAthlete, shortDay, type HomeworkState } from "@/utils/homework"
 import { extraSessionOf, weekdaysLabel } from "@/utils/extraSession"
 import { addDays, localDateStr } from "@/utils/planRotation"
+import { font } from "@/theme/paper/tokens"
 import { Ionicons } from "@expo/vector-icons"
 import { useState } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
@@ -84,8 +85,8 @@ export function HomeworkCard({ homework, sessions, onChanged }: {
 
       {pending.length === 0 && done.length === 0 && <Text style={card.empty}>No homework.</Text>}
 
-      {pending.map(({ hw, status }) => (
-        <Pressable key={hw.$id} style={styles.row} onPress={() => setManaging(hw)}>
+      {pending.map(({ hw, status }, i) => (
+        <Pressable key={hw.$id} style={[styles.row, P && i === 0 && { borderTopWidth: 0, paddingTop: 2 }]} onPress={() => setManaging(hw)}>
           <View style={{ flex: 1 }}>
             <Text style={styles.name} numberOfLines={1}>{hw.name}</Text>
             <Text style={styles.due}>
@@ -101,7 +102,7 @@ export function HomeworkCard({ homework, sessions, onChanged }: {
           <Text style={[styles.state, { color: STATE_COLOR(C)[status.state] }]}>
             {HOMEWORK_STATE_LABEL[status.state]}{status.date ? ` ${shortDay(status.date)}` : ""}
           </Text>
-          <Ionicons name="chevron-forward" size={16} color={C.textMuted} />
+          <Ionicons name="chevron-forward" size={P ? 18 : 16} color={C.textMuted} />
         </Pressable>
       ))}
 
@@ -110,7 +111,11 @@ export function HomeworkCard({ homework, sessions, onChanged }: {
           <Text style={styles.divider}>Done · last 3 weeks</Text>
           {done.map(({ hw, status }) => (
             <View key={hw.$id} style={styles.doneRow}>
-              <Ionicons name="checkmark-circle" size={15} color={C.green} />
+              {P ? (
+                <View style={styles.doneTick}><Ionicons name="checkmark" size={12} color={P.onMint} /></View>
+              ) : (
+                <Ionicons name="checkmark-circle" size={15} color={C.green} />
+              )}
               <Text style={[styles.name, styles.doneName]} numberOfLines={1}>{hw.name}</Text>
               <Text style={styles.due}>{status.date ? shortDay(status.date) : ""}</Text>
             </View>
@@ -125,16 +130,31 @@ export function HomeworkCard({ homework, sessions, onChanged }: {
   )
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
-  count: { flexDirection: "row", alignItems: "center", gap: 3, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
-  countText: { fontSize: 11, fontWeight: "800", color: C.bg },
-  row: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, borderTopWidth: 1, borderTopColor: C.border },
-  name: { fontSize: 14, fontWeight: "600", color: C.textPrimary },
+// Paper (canvas batch 3a): rows on the paper split by hairlines, names
+// 17/800, the state in mono, done ones with a mint tick.
+const stylesSheet = paperSheet((C, P) => StyleSheet.create({
+  count: P
+    ? { flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 11, height: 22, paddingHorizontal: 9 }
+    : { flexDirection: "row", alignItems: "center", gap: 3, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  countText: P
+    ? { fontFamily: font.mono, fontSize: 9.5, letterSpacing: 1.2, textTransform: "uppercase", color: C.bg }
+    : { fontSize: 11, fontWeight: "800", color: C.bg },
+  row: P
+    ? { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, borderTopWidth: 1, borderTopColor: P.hairline }
+    : { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, borderTopWidth: 1, borderTopColor: C.border },
+  name: P ? { fontFamily: font.bold, fontSize: 17, color: P.ink } : { fontSize: 14, fontWeight: "600", color: C.textPrimary },
   left: { fontSize: 12, color: C.textSecondary, marginTop: 2, fontStyle: "italic" },
-  due: { fontSize: 12, color: C.textSecondary, marginTop: 2 },
+  due: P ? { fontFamily: font.body, fontSize: 13, color: P.textMuted, marginTop: 2 } : { fontSize: 12, color: C.textSecondary, marginTop: 2 },
   note: { fontSize: 12, color: C.textSecondary, fontStyle: "italic", marginTop: 4 },
-  state: { fontSize: 12, fontWeight: "700" },
-  divider: { fontSize: 11, fontWeight: "700", color: C.textMuted, textTransform: "uppercase", letterSpacing: 0.6, marginTop: 4 },
-  doneRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  doneName: { flex: 1, color: C.textSecondary, fontWeight: "500" },
+  state: P
+    ? { fontFamily: font.mono, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase", maxWidth: 130, textAlign: "right" }
+    : { fontSize: 12, fontWeight: "700" },
+  divider: P
+    ? { fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase", color: P.muted, marginTop: 6 }
+    : { fontSize: 11, fontWeight: "700", color: C.textMuted, textTransform: "uppercase", letterSpacing: 0.6, marginTop: 4 },
+  doneRow: P
+    ? { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 4 }
+    : { flexDirection: "row", alignItems: "center", gap: 8 },
+  doneTick: { width: 20, height: 20, borderRadius: 10, backgroundColor: P?.mint ?? C.green, alignItems: "center", justifyContent: "center" },
+  doneName: P ? { flex: 1, fontSize: 15 } : { flex: 1, color: C.textSecondary, fontWeight: "500" },
 }))

@@ -61,6 +61,14 @@ export function skipsExplosiveness(m?: string | null): boolean {
   return m === "core" || m === "balance" || isJointPattern(m)
 }
 
+// The joints and balance have no focus at all (coach 2026-12-09, OK
+// 2026-12-10): reps only, one more than last time up to 15, never a weight
+// or level change (utils/scRepsOnly.ts). Core keeps its max force ↔
+// hypertrophy flip.
+export function isRepsOnlyPattern(m?: string | null): boolean {
+  return m === "balance" || isJointPattern(m)
+}
+
 export const MOVEMENT_TYPE_LABEL: Record<MovementType, string> = {
   pull_vertical:    "Pull (vertical)",
   pull_horizontal:  "Pull (horizontal)",

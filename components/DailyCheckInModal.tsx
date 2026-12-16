@@ -1,10 +1,15 @@
 import { usePopupTurn } from "@/utils/popupTurn"
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { CheckinRow, saveCheckin } from "@/services/BoulderGraphService"
+import { MonoText } from "@/components/home/day/parts"
+import { StartBar } from "@/components/paper"
+import { Options } from "@/components/paper/Options"
+import { SettingHelp, SettingName } from "@/components/paper/PaperRows"
+import { PaperSheet } from "@/components/paper/PaperSheet"
 import { useEffect, useState } from "react"
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "react-native"
+import { View } from "react-native"
 
-const REST_LEVELS = [1, 2, 3, 4, 5]
+const REST_LEVELS = ["1", "2", "3", "4", "5"] as const
+type Rest = (typeof REST_LEVELS)[number]
 
 interface Props {
   visible: boolean
@@ -20,9 +25,10 @@ interface Props {
 // Quick daily readiness check-in — how rested the athlete is and whether
 // they've eaten — shown once per day before the Home screen content, and
 // reachable any time after from Settings if they skipped it.
+// Home style (restyle canvas, board "Daily check-in"): a sheet on the paper
+// over Today; each question is a setting (name, one line of help) with
+// equal options, and the ink Continue bar.
 export function DailyCheckInModal({ visible, onDone, onClose, initial }: Props) {
-  const C = useC()
-  const s = useSheet(sSheet)
   const [restRating, setRestRating] = useState<number | null>(null)
   const [ate, setAte] = useState<boolean | null>(null)
   const [saving, setSaving] = useState(false)
@@ -49,102 +55,42 @@ export function DailyCheckInModal({ visible, onDone, onClose, initial }: Props) 
   }
 
   return (
-    <Modal visible={shown} animationType="fade" transparent onRequestClose={onClose}>
-      <View style={s.overlay}>
-        <View style={s.card}>
-          <Pressable style={s.closeBtn} onPress={onClose} hitSlop={8}>
-            <Text style={s.closeBtnText}>✕</Text>
-          </Pressable>
-
-          <Text style={s.title}>How are you feeling today?</Text>
-          <Text style={s.sub}>Quick check-in before you train</Text>
-
-          <Text style={s.label}>How well rested are you?</Text>
-          <View style={s.chipRow}>
-            {REST_LEVELS.map((n) => {
-              const sel = restRating === n
-              return (
-                <Pressable
-                  key={n}
-                  style={[s.chip, sel && s.chipSelected]}
-                  onPress={() => setRestRating(n)}
-                >
-                  <Text style={[s.chipText, sel && s.chipTextSelected]}>{n}</Text>
-                </Pressable>
-              )
-            })}
-          </View>
-          <View style={s.scaleLabels}>
-            <Text style={s.scaleLabelText}>Exhausted</Text>
-            <Text style={s.scaleLabelText}>Fully rested</Text>
-          </View>
-
-          <Text style={s.label}>Have you eaten today?</Text>
-          <View style={s.toggleRow}>
-            <Pressable
-              style={[s.toggleBtn, ate === true && s.toggleBtnActive]}
-              onPress={() => setAte(true)}
-            >
-              <Text style={[s.toggleBtnText, ate === true && s.toggleBtnTextActive]}>Yes</Text>
-            </Pressable>
-            <Pressable
-              style={[s.toggleBtn, ate === false && s.toggleBtnActive]}
-              onPress={() => setAte(false)}
-            >
-              <Text style={[s.toggleBtnText, ate === false && s.toggleBtnTextActive]}>Not yet</Text>
-            </Pressable>
-          </View>
-
-          <Pressable
-            style={[s.submitBtn, (!canSubmit || saving) && { opacity: 0.4 }]}
-            onPress={handleSubmit}
-            disabled={!canSubmit || saving}
-          >
-            {saving ? <ActivityIndicator color={C.bg} /> : <Text style={s.submitBtnText}>Continue</Text>}
-          </Pressable>
-        </View>
+    <PaperSheet
+      visible={shown}
+      onClose={onClose}
+      title="How are you feeling today?"
+      sub="Quick check-in before you train"
+      footer={
+        <StartBar
+          label={saving ? "Saving…" : "Continue"}
+          icon="arrow-forward"
+          onPress={handleSubmit}
+          disabled={!canSubmit || saving}
+        />
+      }
+    >
+      <SettingName style={{ marginTop: 30 }}>How well rested are you?</SettingName>
+      <SettingHelp>1 is exhausted, 5 is fully rested.</SettingHelp>
+      <Options<Rest>
+        label="How well rested are you?"
+        options={REST_LEVELS.map((n) => ({ key: n, label: n }))}
+        value={restRating != null ? (String(restRating) as Rest) : null}
+        onChange={(k) => setRestRating(Number(k))}
+        style={{ marginTop: 12 }}
+      />
+      <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 8 }}>
+        <MonoText size={9.5}>Exhausted</MonoText>
+        <MonoText size={9.5}>Fully rested</MonoText>
       </View>
-    </Modal>
+
+      <SettingName style={{ marginTop: 26 }}>Have you eaten today?</SettingName>
+      <Options<"yes" | "no">
+        label="Have you eaten today?"
+        options={[{ key: "yes", label: "Yes" }, { key: "no", label: "Not yet" }]}
+        value={ate == null ? null : ate ? "yes" : "no"}
+        onChange={(k) => setAte(k === "yes")}
+        style={{ marginTop: 12 }}
+      />
+    </PaperSheet>
   )
 }
-
-const sSheet = paperSheet((C) => StyleSheet.create({
-  overlay: {
-    flex: 1, backgroundColor: "rgba(0,0,0,0.6)",
-    justifyContent: "center", alignItems: "center", padding: 24,
-  },
-  card: {
-    backgroundColor: C.surface, borderRadius: 18, padding: 20,
-    width: "100%", maxWidth: 420, gap: 4,
-  },
-  closeBtn: {
-    position: "absolute", top: 12, right: 12, zIndex: 1,
-    width: 28, height: 28, borderRadius: 14,
-    backgroundColor: C.surfaceHigh, alignItems: "center", justifyContent: "center",
-  },
-  closeBtnText: { fontSize: 13, fontWeight: "700", color: C.textSecondary },
-  title: { fontSize: 18, fontWeight: "800", color: C.textPrimary, textAlign: "center", paddingHorizontal: 30 },
-  sub: { fontSize: 13, color: C.textSecondary, lineHeight: 18, textAlign: "center", marginBottom: 8 },
-  label: { fontSize: 13, fontWeight: "600", color: C.textSecondary, marginTop: 14, marginBottom: 8 },
-  chipRow: { flexDirection: "row", gap: 8 },
-  chip: {
-    flex: 1, alignItems: "center", justifyContent: "center",
-    paddingVertical: 12, borderRadius: 12,
-    backgroundColor: C.bg, borderWidth: 1, borderColor: C.border,
-  },
-  chipSelected: { backgroundColor: C.green, borderColor: C.green },
-  chipText: { fontSize: 15, fontWeight: "700", color: C.textSecondary },
-  chipTextSelected: { color: C.bg },
-  scaleLabels: { flexDirection: "row", justifyContent: "space-between", marginTop: 6 },
-  scaleLabelText: { fontSize: 11, color: C.textMuted },
-  toggleRow: { flexDirection: "row", gap: 8 },
-  toggleBtn: {
-    flex: 1, alignItems: "center", paddingVertical: 12, borderRadius: 12,
-    backgroundColor: C.bg, borderWidth: 1, borderColor: C.border,
-  },
-  toggleBtnActive: { backgroundColor: C.green, borderColor: C.green },
-  toggleBtnText: { fontSize: 14, fontWeight: "700", color: C.textSecondary },
-  toggleBtnTextActive: { color: C.bg },
-  submitBtn: { marginTop: 24, backgroundColor: C.green, borderRadius: 16, padding: 16, alignItems: "center" },
-  submitBtnText: { fontSize: 16, fontWeight: "700", color: C.bg },
-}))

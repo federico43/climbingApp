@@ -1,49 +1,59 @@
-import { Mono, SectionHeader, SpecsRow, usePaper } from "@/components/paper"
-import { FullMelt } from "@/components/paper/Surface"
-import { HomeHeader } from "@/components/home/HomeHeader"
-import { StatusCard } from "@/components/home/StatusCard"
-import { HomeFocusSection } from "@/components/home/HomeFocusSection"
-import { ClassesCard } from "@/components/home/ClassesCard"
-import { HomeWorkoutCard } from "@/components/home/HomeWorkoutCard"
-import { HomeworkPreview } from "@/components/HomeworkSection"
-import { PlanTimelineCard } from "@/components/PlanTimelineCard"
-import { pickLatestWorkout } from "@/components/LatestWorkoutCard"
+import { Mono, usePaper } from "@/components/paper"
+import { parseBlocks, pickLatestWorkout } from "@/components/LatestWorkoutCard"
 import { listAthleteTemplates, type AppUser, type ProtocolRow, type SessionRow, type TrainingPlanRow } from "@/services/BoulderGraphService"
-import { useClassSchedule } from "@/utils/classScheduleStore"
-import { buildStatusMessages, dayName } from "@/utils/homeStatus"
-import { parseProjectList, projectMessages } from "@/utils/projects"
-import { currentOrNextPause, pauseOn } from "@/utils/planPauses"
-import { daysLeft as planDaysLeft, donePlanWorkouts, doneThisWeek } from "@/utils/planProgress"
-import { addDays, localDateStr, PLAN_WEEKS, planWeek, WORKOUTS_PER_WEEK } from "@/utils/planRotation"
-import { buildDurationHistory } from "@/utils/workoutSummary"
+import { cardioPlanOf, listCardioSessions, type CardioUserFields } from "@/services/cardio"
+import { sessionToday, todaySession } from "@/utils/cardio"
+import { athleteWeeksOf, useClassSchedule } from "@/utils/classScheduleStore"
+import { columnParts, todayModel, todayWithCardio, type WorkoutInfo } from "@/utils/dayHome"
+import { classesOfWeek, dayItems, followsDays, todayView, type PlanWorkout } from "@/utils/dayPlan"
+import { dayStatusFor, parseDayStatus } from "@/utils/dayStatus"
+import { addDays, localDateStr } from "@/utils/planRotation"
+import {
+  CARDIO_NAME, CARDIO_PLACE, CARDIO_REF, cardioDates, cardioMinutes, cardioParts, homeworkToPick, planLine, upcomingGroups, UPCOMING_DAYS,
+} from "@/utils/upcoming"
+import { buildDurationHistory, summarizeBlocks, summarizeColumn } from "@/utils/workoutSummary"
 import { useEffect, useMemo, useState } from "react"
-import { ActivityIndicator, View } from "react-native"
+import { ActivityIndicator, Text, View } from "react-native"
+import { SafeAreaInsetsContext } from "react-native-safe-area-context"
+import { font } from "@/theme/paper/tokens"
+import { useComingUpPage } from "./day/ComingUpPage"
+import { FOOTER_BOTTOM, type DayPage } from "./day/DayPager"
+import { PageFrameContext } from "./day/pageSize"
+import { InitialButton } from "./day/parts"
+import { planPause, shortDate } from "./day/PlanSection"
+import { useTodayPage } from "./day/TodayPage"
+import { cardStatus, TodayActions, todayAlso } from "./day/todayShared"
 
-// The coach's view of an athlete's home (Federico 2026-12-05): the athlete's
-// three slides, stacked one under the other in phone-wide frames, built from
-// the athlete's own data so the coach can spot what looks wrong. Read-only:
-// no Start, no reminders, no writes (the Project bouldering / Route
-// exploration toggle only changes what this preview shows). What lives on the signed-in phone (this
-// week's classes, cardio, session tasks) isn't shown, and "training right
-// now" can't be known from here.
+// The coach's "Their home" tab (restyle board 3a, CoachTheirHome; Federico
+// 2026-12-12): the athlete's two Home pages, Today and Upcoming workouts,
+// side by side at phone size, built from their own rows the way their Home
+// builds them (components/home/day/DayHome.tsx). Read-only: nothing on them
+// can be pressed. What lives only on their phone (a workout running now, the
+// next-session tasks they haven't synced) can't be known from here.
 
-const FRAME_W = 390
-const FRAME_H = 720
+const PHONE = { width: 393, height: 852 }
+const INSETS = { top: 54, bottom: 34, left: 0, right: 0 }
+const GAP = 14
+// The page's bottom edge sits above the home indicator (dots 36 up, as on the board).
+const HOME_BAR = 18
+const NOOP = () => {}
+const JUMP_ROPE = { $id: CARDIO_REF, name: CARDIO_NAME }
 
 export function AthleteHomePreview({
   athlete,
   plan,
   sessions,
-  planWorkouts,
 }: {
   athlete: AppUser
   plan: TrainingPlanRow | null
   sessions: SessionRow[]
-  planWorkouts: ProtocolRow[]
 }) {
   const t = usePaper()
   const [templates, setTemplates] = useState<ProtocolRow[] | null>(null)
-  const classes = useClassSchedule()
+  const [ropeDates, setRopeDates] = useState<string[]>([])
+  const [width, setWidth] = useState(0)
+  const schedule = useClassSchedule()
+  const cardioOn = athlete.cardioEnabled === true
 
   useEffect(() => {
     let cancelled = false
@@ -54,85 +64,177 @@ export function AthleteHomePreview({
     return () => { cancelled = true }
   }, [athlete.$id])
 
-  const today = localDateStr(new Date())
-  const history = useMemo(() => buildDurationHistory(sessions), [sessions])
-  // Their projects ride on their row (users.project), already read.
-  const projects = useMemo(() => parseProjectList(athlete.project), [athlete.project])
-  const coachNotes = useMemo(() => projectMessages(projects, Date.now()), [projects])
-  if (!templates) return <ActivityIndicator style={{ marginTop: 40 }} color={t.mintDeep} />
-  if (!plan) {
-    return <Mono style={{ marginTop: 20 }}>No training plan: the athlete sees the plain home without slides.</Mono>
-  }
+  // Their jump rope sessions, only when the coach has it on for them.
+  useEffect(() => {
+    let cancelled = false
+    setRopeDates([])
+    if (!cardioOn) return
+    listCardioSessions(athlete.$id)
+      .then((rows) => { if (!cancelled) setRopeDates(rows.map((r) => r.date)) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [athlete.$id, cardioOn])
 
-  const running = today >= plan.windowStart && today <= plan.windowEnd
-  const over = today > plan.windowEnd
-  const notStarted = today < plan.windowStart
-  const week = Math.min(Math.max(planWeek(plan.windowStart, today, plan.pauses), 1), PLAN_WEEKS)
-  const done = donePlanWorkouts(plan.$id, planWorkouts, sessions)
-  const thisWeek = doneThisWeek(plan.windowStart, done, today, plan.pauses)
-  const pause = over ? null : currentOrNextPause(plan.pauses, today)
-  const pausedNow = !!pause && !!pauseOn([pause], today)
-  const left = planDaysLeft(plan.windowStart, plan.windowEnd, today, plan.pauses)
-  const shortDate = (d: string) => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })
-  const specsRight = notStarted ? [`Starts *${shortDate(plan.windowStart)}*`]
-    : over ? ["Plan finished"]
-      : pausedNow ? ["Paused", `Back *${shortDate(addDays(pause!.end, 1))}*`]
-        : [`*${left}* day${left !== 1 ? "s" : ""} left`, `*${thisWeek}* of ${WORKOUTS_PER_WEEK} this week`]
-
-  const messages = buildStatusMessages({
-    today,
-    sessions,
-    workoutInProgress: false,
-    workoutsDoneThisWeek: !over && !notStarted && !pausedNow ? thisWeek : null,
-    workoutsPerWeek: WORKOUTS_PER_WEEK,
-    coachNotes,
-  })
-  const { workout, scPart } = pickLatestWorkout(templates, athlete.homeWorkoutId)
-  const homework = templates.filter((x) => x.planPart === "homework")
-  const initial = (athlete.username || "?").trim().charAt(0).toUpperCase() || "?"
-  const header = <HomeHeader day={dayName(today)} weekLabel={running ? `Week ${week}/${PLAN_WEEKS}` : null} initial={initial} inert />
-  const noop = () => {}
+  const name = athlete.username || "the athlete"
+  // Two phones side by side across the pane: the board's 0.42 on a phone, bigger on a wide screen.
+  const scale = width > 0 ? Math.min(0.7, Math.max(0.36, (width - GAP) / 2 / PHONE.width)) : 0
 
   return (
-    <View style={{ gap: 18, alignItems: "center" }}>
-      <Mono style={{ alignSelf: "flex-start" }}>{`How ${athlete.username || "the athlete"} sees Home · read-only`}</Mono>
-      <Frame label="Slide 1" header={header}>
-        <StatusCard messages={messages} />
-        <HomeFocusSection sessions={sessions} list={projects} />
-        <ClassesCard pkg={classes.left[athlete.$id] ?? null} />
-      </Frame>
-      <Frame label="Slide 2" header={header}>
-        <HomeworkPreview homework={homework} sessions={sessions} />
-        {workout ? (
-          <HomeWorkoutCard workout={workout} scPart={scPart} history={history} onStart={noop} onStartSc={noop} />
-        ) : (
-          <Mono italic>No workout on their home yet</Mono>
-        )}
-      </Frame>
-      <Frame label="Slide 3" header={header}>
-        <SectionHeader style={{ marginTop: 4, marginBottom: 0 }}>Your training plan</SectionHeader>
-        <SpecsRow
-          style={{ marginTop: 0 }}
-          left={[`Week *${week}* of ${PLAN_WEEKS}`, `${shortDate(plan.windowStart)} – ${shortDate(plan.windowEnd)}`]}
-          right={specsRight}
-        />
-        <PlanTimelineCard plan={plan} sessions={sessions} homework={homework} squares />
-      </Frame>
+    <View onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}>
+      <Mono>{`How ${name} sees Home · read-only`}</Mono>
+      {!templates || scale === 0 ? (
+        <ActivityIndicator style={{ marginTop: 40 }} color={t.mintDeep} />
+      ) : (
+        <SafeAreaInsetsContext.Provider value={INSETS}>
+          <PageFrameContext.Provider value={PHONE}>
+            <Pages
+              athlete={athlete}
+              plan={plan}
+              sessions={sessions}
+              templates={templates}
+              ropeDates={ropeDates}
+              weeks={athleteWeeksOf(schedule, athlete.$id)}
+              scale={scale}
+            />
+          </PageFrameContext.Provider>
+        </SafeAreaInsetsContext.Provider>
+      )}
+      <Text style={{ marginTop: 16, fontFamily: font.body, fontSize: 13, lineHeight: 18, color: t.muted }}>
+        The same two pages they swipe between, with their real next workout and days.
+      </Text>
     </View>
   )
 }
 
-// One slide in a phone-wide frame with the full-height melt behind it.
-function Frame({ label, header, children }: { label: string; header: React.ReactNode; children: React.ReactNode }) {
-  const t = usePaper()
+// Inside the phone frame, so the pages lay out at phone size.
+function Pages({ athlete, plan, sessions, templates, ropeDates, weeks, scale }: {
+  athlete: AppUser
+  plan: TrainingPlanRow | null
+  sessions: SessionRow[]
+  templates: ProtocolRow[]
+  ropeDates: string[]
+  weeks: ReturnType<typeof athleteWeeksOf>
+  scale: number
+}) {
+  const today = localDateStr(new Date())
+  const history = useMemo(() => buildDurationHistory(sessions), [sessions])
+  const info = (w: PlanWorkout): WorkoutInfo => {
+    const blocks = parseBlocks(w as ProtocolRow)
+    return { blocks: blocks.length, minutes: summarizeBlocks(blocks, history).minutes }
+  }
+  const entries = parseDayStatus(athlete.dayStatus)
+
+  // Today, as their Home works it out.
+  const classes = weeks ? [...classesOfWeek(weeks.thisWeek), ...(weeks.nextWeek ? classesOfWeek(weeks.nextWeek) : [])] : []
+  const doneIds = new Set(sessions.map((s) => s.protocolId).filter((id): id is string => !!id))
+  const items = dayItems({ workouts: templates, classes, doneIds, localDay: (iso) => localDateStr(new Date(iso)) })
+  const legacy = followsDays(templates) ? null : pickLatestWorkout(templates, athlete.homeWorkoutId)
+  const view = todayView(items, today, legacy?.workout ?? null, legacy?.scPart ?? null)
+  const paused = planPause(plan, today)
+
+  const ropePlan = athlete.cardioEnabled === true ? cardioPlanOf(athlete as CardioUserFields) : null
+  const live = ropePlan?.committedAt ? ropePlan : null
+  const { todo, extra } = sessionToday(live, today, ropeDates)
+  const ropeEntry = dayStatusFor(entries, today, CARDIO_REF)
+  const rope = live && todo && ropeEntry?.status === "short" ? todaySession(live, today, false, { short: true }) : todo
+  const { model, also: ropeRow } = todayWithCardio(
+    todayModel(view, info, paused?.now ? { back: shortDate(addDays(paused.pause.end, 1)), reason: paused.pause.reason ?? null } : null),
+    rope ? { minutes: cardioMinutes(rope), place: CARDIO_PLACE, status: ropeEntry?.status ?? null } : null,
+    !!live && ropeDates.includes(today),
+  )
+  const ropeToday = model.kind === "cardio"
+  const main = view.state === "planned" ? (view.main?.workout as ProtocolRow | null) ?? null : null
+  const mainBlocks = main ? parseBlocks(main) : []
+  const parts = ropeToday && rope ? cardioParts(rope, "now") : columnParts(summarizeColumn(mainBlocks, history))
+  const mainHomework = main?.planPart === "homework" ? main : null
+
+  const todayPage = useTodayPage({
+    model,
+    parts,
+    also: todayAlso({ view, info, entries, today, history, ropeRow, extra }),
+    featureBlocks: null,
+    inProgress: false,
+    actions: main ? (
+      <TodayActions
+        workout={main}
+        blocks={mainBlocks}
+        history={history}
+        today={today}
+        entries={entries}
+        onEntries={NOOP}
+        onCant={mainHomework ? NOOP : undefined}
+        onPickDay={mainHomework ? NOOP : undefined}
+      />
+    ) : ropeToday ? (
+      <TodayActions workout={JUMP_ROPE} blocks={[]} history={history} today={today} entries={entries} onEntries={NOOP} />
+    ) : undefined,
+    today,
+    onStart: NOOP,
+    onStartAlso: NOOP,
+    onResume: NOOP,
+    onComingUp: NOOP,
+    onLibrary: !templates.some((w) => w.source !== "library") ? NOOP : undefined,
+  })
+
+  // Upcoming workouts.
+  const groups = upcomingGroups(items, live ? cardioDates(live.days, today, UPCOMING_DAYS) : [], today)
+  const homework = templates.filter((w) => w.planPart === "homework")
+  const upcomingPage = useComingUpPage({
+    groups,
+    statusOf: (card) => cardStatus(card, card.item ? card.item.workout ?? null : JUMP_ROPE, entries, history),
+    pick: homeworkToPick(homework, sessions, today),
+    invite: false,
+    plan: plan ? planLine(plan, today) : null,
+    onOpen: NOOP,
+    onUndo: async () => {},
+    onPick: NOOP,
+    onOpenPick: NOOP,
+    onPlan: NOOP,
+    onInvite: NOOP,
+    onHideInvite: NOOP,
+  })
+
+  const initial = (athlete.username || "?").trim().charAt(0).toUpperCase() || "?"
   return (
-    <View style={{ width: "100%", maxWidth: FRAME_W, gap: 6 }}>
-      <Mono size={10}>{label}</Mono>
-      <View style={{ minHeight: FRAME_H, borderRadius: 28, overflow: "hidden", backgroundColor: t.paper, borderWidth: 1.5, borderColor: t.hairline }}>
-        <FullMelt />
-        {header}
-        <View style={{ paddingHorizontal: 16, paddingBottom: 28, gap: 12 }}>{children}</View>
+    <View style={{ flexDirection: "row", gap: GAP, marginTop: 14 }}>
+      <Peek page={todayPage} index={0} label="Today" initial={initial} scale={scale} />
+      <Peek page={upcomingPage} index={1} label="Upcoming workouts" initial={initial} scale={scale} />
+    </View>
+  )
+}
+
+// One page in a phone frame, scaled down, laid out as the pager lays it out
+// (components/home/day/DayPager.tsx) without the scrolling. Nothing takes touches.
+function Peek({ page, index, label, initial, scale }: { page: DayPage; index: number; label: string; initial: string; scale: number }) {
+  const t = usePaper()
+  const bottom = page.footer ? FOOTER_BOTTOM + (page.footerHeight ?? 64) + 24 : FOOTER_BOTTOM + 24
+  const viewport = PHONE.height - INSETS.top - HOME_BAR
+  const w = Math.round(PHONE.width * scale)
+  const h = Math.round(PHONE.height * scale)
+  return (
+    <View style={{ width: w }}>
+      <View
+        pointerEvents="none"
+        accessibilityLabel={`${label}, as the athlete sees it`}
+        style={{ width: w, height: h, borderRadius: 22, borderWidth: 1.5, borderColor: t.outline, overflow: "hidden", backgroundColor: t.paper }}
+      >
+        <View style={{ position: "absolute", left: 0, top: 0, width: PHONE.width, height: PHONE.height, transform: [{ scale }], transformOrigin: "top left" }}>
+          {page.melt && <View style={{ position: "absolute", left: 0, right: 0, top: 0 }}>{page.melt}</View>}
+          <View style={{ marginTop: INSETS.top }}>
+            {typeof page.content === "function" ? page.content(Math.max(0, viewport - bottom)) : page.content}
+          </View>
+          {page.footer && (
+            <View style={{ position: "absolute", left: 16, right: 16, bottom: HOME_BAR + FOOTER_BOTTOM }}>{page.footer}</View>
+          )}
+          <View style={{ position: "absolute", left: 0, right: 0, bottom: HOME_BAR + 18, flexDirection: "row", justifyContent: "center", gap: 10 }}>
+            {[0, 1].map((i) => (
+              <View key={i} style={{ height: 11, width: i === index ? 38 : 11, borderRadius: 6, backgroundColor: t.ink, opacity: i === index ? 1 : 0.28 }} />
+            ))}
+          </View>
+          <InitialButton initial={initial} style={{ position: "absolute", right: 22, top: INSETS.top + 8 }} />
+        </View>
       </View>
+      <Mono size={9} style={{ marginTop: 8, textAlign: "center" }}>{label}</Mono>
     </View>
   )
 }
