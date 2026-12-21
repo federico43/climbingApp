@@ -1,5 +1,5 @@
 import { paperSheet, useSheet } from "@/theme/paper/legacy"
-import { ConsumeAuth } from "@/components/auth-context"
+import { useAuth } from "@/components/auth-context"
 import { GymSetup } from "@/components/gym/GymSetup"
 import { usePaper } from "@/components/paper"
 import { HoldDot, PaperRow, SectionLabel, SettingHelp } from "@/components/paper/PaperRows"
@@ -28,7 +28,7 @@ export default function MyGymScreen() {
   const insets = useSafeAreaInsets()
   const styles = useSheet(stylesSheet)
   const router = useRouter()
-  const { User } = ConsumeAuth()
+  const { User } = useAuth()
   const gym = useGym()
   const [walls, setWalls] = useState<SprayWallRow[]>([])
   const [flash, setFlash] = useState<string | null>(null)

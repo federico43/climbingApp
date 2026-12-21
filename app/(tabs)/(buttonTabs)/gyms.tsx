@@ -1,5 +1,5 @@
 import { paperSheet, useSheet } from "@/theme/paper/legacy"
-import { ConsumeAuth } from "@/components/auth-context"
+import { useAuth } from "@/components/auth-context"
 import { GymSetup } from "@/components/gym/GymSetup"
 import { OutlineButton } from "@/components/home/day/parts"
 import { usePaper } from "@/components/paper"
@@ -31,7 +31,7 @@ export default function GymsScreen() {
   const t = usePaper()
   const insets = useSafeAreaInsets()
   const styles = useSheet(stylesSheet)
-  const { User, role } = ConsumeAuth()
+  const { User, role } = useAuth()
   const [list, setList] = useState<GymInfo[] | null>(null)
   const [editing, setEditing] = useState<Gym | null>(null)
   const [busy, setBusy] = useState<string | null>(null)

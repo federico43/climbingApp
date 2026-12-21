@@ -145,7 +145,7 @@ function SetupPages({ userId, flash, edit, admin, wallOnly, onClose, onSaved }: 
       Alert.alert("Permission needed", fromLibrary ? "Allow photo access to pick the wall's picture." : "Allow camera access to take the wall's picture.")
       return
     }
-    const opts = { mediaTypes: ImagePicker.MediaTypeOptions.Images, allowsEditing: false, quality: 0.85 }
+    const opts = { mediaTypes: ["images"] as ImagePicker.MediaType[], allowsEditing: false, quality: 0.85 }
     const result = fromLibrary ? await ImagePicker.launchImageLibraryAsync(opts) : await ImagePicker.launchCameraAsync(opts)
     const asset = result.canceled ? null : result.assets[0]
     if (asset) setPhoto({ uri: asset.uri, w: asset.width, h: asset.height })
