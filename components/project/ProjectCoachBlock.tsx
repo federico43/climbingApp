@@ -10,7 +10,8 @@ import {
   autoEvent, autoStep, isCoachEvent, logStrip, replay, screen, skipEvent, skippedSeconds, skipTarget, startEvent, summarize, timed,
   type CoachEvent, type ProjectStart, type Timing,
 } from "@/utils/projectCoach"
-import { COLOURS, coachRun, listAfterRuns, projectStart, type CoachRun, type ProjectPick } from "@/utils/projects"
+import { hardestColour } from "@/utils/boulderColours"
+import { colours, coachRun, listAfterRuns, projectStart, type CoachRun, type ProjectPick } from "@/utils/projects"
 import { saveVideoLocally } from "@/utils/saveVideo"
 import { ID } from "appwrite"
 import * as Haptics from "expo-haptics"
@@ -70,7 +71,7 @@ export function ProjectCoachBlock({ block, logAttempt, undoLastAttempt, attempts
   const [phase, setPhase] = useState<"intro" | "choose">(first ? "intro" : "choose")
   const [pick, setPick] = useState<ProjectPick>(() => ({
     pid: null, name: "", wall: "vertical",
-    colour: COLOURS.some((c) => c.id === block?.grade) ? block.grade : "black",
+    colour: colours().some((c) => c.id === block?.grade) ? block.grade : hardestColour(),
   }))
   // The event a film circle logs once its clip is saved.
   const [filming, setFilming] = useState<CoachEvent | null>(null)
