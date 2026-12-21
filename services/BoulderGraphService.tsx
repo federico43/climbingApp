@@ -6,6 +6,7 @@ import { FOCUSES, type Focus, type LevelStep } from "@/utils/scProgression"
 import { DEFAULT_START_TYPE, localDateStr, MAIN_CYCLE, type MainType, type PlanFocus, type PlanKind, type ScPattern } from "@/utils/planRotation"
 import { parsePauses, type PlanPause } from "@/utils/planPauses"
 import { parseTraits, serializeTraits, type PlanTraits } from "@/utils/planTraits"
+import { hasStructures, parseStructures, type SessionStructures } from "@/utils/sessionStructure"
 import { parseMaxLog, withNewMax, type MaxSource } from "@/utils/edgeWarmup"
 import type { SavedBands } from "@/utils/bands"
 import { parseHangLog, withHangMax } from "@/utils/maxHangs"
@@ -488,6 +489,10 @@ export const TRAINING_PLANS_TABLE = "training_plans"
 // Written by every plan saved from this version; focus is then null. Old
 // plans have none and are read from focus + startType (traitsFromLegacy).
 // Column made by scripts/plan-traits/create-column.mjs.
+// structures (text, JSON SessionStructures, optional): the coach's own blocks
+// per session type (utils/sessionStructure.ts); a type without one runs the
+// app's own session. Only written once a plan has some (or had), like
+// mobilityIds (scripts/session-structures/create-column.mjs).
 
 export interface TrainingPlanRow {
   $id: string
@@ -500,6 +505,7 @@ export interface TrainingPlanRow {
   kind: PlanKind             // "climbing" unless the row says "conditioning"
   focus: PlanFocus | null   // null on plans made before v2, on conditioning plans and on plans with traits
   traits: PlanTraits | null // null on plans saved before traits (read via planTraits)
+  structures: SessionStructures // {} = every session type is the app's own
   hasSc: boolean
   hasMobility: boolean
   scPatterns: ScPattern[]
@@ -526,6 +532,7 @@ function toTrainingPlan(row: any): TrainingPlanRow {
     kind: row.kind === "conditioning" ? "conditioning" : "climbing",
     focus: row.focus ?? null,
     traits: parseTraits(row.traits),
+    structures: parseStructures(row.structures),
     hasSc: !!row.hasSc,
     hasMobility: !!row.hasMobility,
     scPatterns: parseJsonArray(row.scPatterns),
@@ -573,6 +580,7 @@ export interface TrainingPlanInput {
   // row keeps whatever it had.
   focus?: PlanFocus | null
   traits?: PlanTraits
+  structures?: SessionStructures
   hasSc: boolean
   hasMobility: boolean
   scPatterns: ScPattern[]
@@ -588,6 +596,10 @@ function planData(input: Partial<TrainingPlanInput>, previous?: TrainingPlanRow)
   const data: Record<string, any> = { ...input }
   if (input.scPatterns) data.scPatterns = JSON.stringify(input.scPatterns)
   if (input.traits) data.traits = serializeTraits(input.traits)
+  if ("structures" in input) {
+    if (hasStructures(input.structures) || hasStructures(previous?.structures)) data.structures = JSON.stringify(input.structures ?? {})
+    else delete data.structures
+  }
   if ("startType" in input) {
     const start = input.startType && input.startType !== DEFAULT_START_TYPE ? input.startType : null
     if (start || previous?.startType) data.startType = start
@@ -620,6 +632,9 @@ function planData(input: Partial<TrainingPlanInput>, previous?: TrainingPlanRow)
 function planWriteError(e: unknown): unknown {
   if (/Unknown attribute:?\s*"?traits/i.test(String((e as any)?.message ?? ""))) {
     return new Error('Run scripts/plan-traits/create-column.mjs --apply: training_plans needs the "traits" column for plans without a focus.')
+  }
+  if (/Unknown attribute:?\s*"?structures/i.test(String((e as any)?.message ?? ""))) {
+    return new Error('Run scripts/session-structures/create-column.mjs --apply: training_plans needs the "structures" column to customize a session.')
   }
   if (/Unknown attribute:?\s*"?startType/i.test(String((e as any)?.message ?? ""))) {
     return new Error('Add the optional string column "startType" to the training_plans table in Appwrite to start a plan with something other than strength.')

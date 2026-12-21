@@ -1,4 +1,4 @@
-import { alternateMainBlock, MAIN_BLOCKS, MAIN_CYCLE, type LibraryBlockRef, type MainType } from "@/utils/planRotation"
+import { alternateMainBlock, MAIN_BLOCKS, MAIN_CYCLE, planSessionOf, type LibraryBlockRef, type MainType } from "@/utils/planRotation"
 
 // The athlete's own ⇄ switch of a plan workout's main block mid-workout
 // (Project ↔ Max, 4×4 ↔ Base 1) — the same alternation as the coach's ⇄ Swap
@@ -26,10 +26,11 @@ const mainRefOf = (b: any): LibraryBlockRef | null => {
 // type, like builtMainBlock) of a type with two of them, in a workout whose
 // main blocks are all copies of that one — the Alternate way (as before).
 // A Fixed order workout already holds every block of its session (plan
-// redesign 2026-12-10), so it gets no switch. null otherwise.
+// redesign 2026-12-10), so it gets no switch; nor does a block the coach
+// chose in the plan's session structure. null otherwise.
 export function mainSwapFor(blocks: any[], index: number): MainSwap | null {
   const b = blocks[index]
-  if (typeof b?.blockName !== "string" || typeof b?.type !== "string") return null
+  if (typeof b?.blockName !== "string" || typeof b?.type !== "string" || planSessionOf(b)) return null
   const own = mainRefOf(b)
   if (own && blocks.some((x) => { const r = mainRefOf(x); return !!r && (r.type !== own.type || !sameName(r.name, own.name)) })) return null
   for (const mainType of MAIN_CYCLE) {

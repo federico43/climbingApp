@@ -597,7 +597,7 @@ console.log("all plan-workout tests passed")
   assert.equal(toPower.mainType, "power")
   assert.deepEqual(toPower.mainBlock, MB.power[0])
   assert.equal(toPower.scFocus, "explosiveness")
-  assert.deepEqual(specWithType(rot, "strength", plan, []), { mainType: "strength", mainBlock: rot.mainBlock, scFocus: rot.scFocus, constraints: rot.constraints })
+  assert.deepEqual(specWithType(rot, "strength", plan, []), { mainType: "strength", mainBlock: rot.mainBlock, structure: null, scFocus: rot.scFocus, constraints: rot.constraints })
   // Only the focuses the plan has on.
   assert.equal(specWithType(rot, "power", { scFocuses: ["max_force", "hypertrophy"] }, []).scFocus, "max_force")
 
@@ -874,7 +874,7 @@ console.log("planWorkout tests: focus change + builder swaps OK")
   // ── the coach changing one workout ──
   const rot = workoutSpec(fixedPlan, 1, [], monday)
   const toPower = R.specWithType(rot, "power", fixedPlan, [])
-  assert.deepEqual(toPower, { mainType: "power", mainBlock: R.POWER_BOULDERS, scFocus: "explosiveness", constraints: "power" })
+  assert.deepEqual(toPower, { mainType: "power", mainBlock: R.POWER_BOULDERS, structure: null, scFocus: "explosiveness", constraints: "power" })
   assert.deepEqual(order(buildPlanWorkout(fixedPlan, { ...rot, ...toPower }, lib, exercises, [], "green")),
     ["C", "C", "C", "Power boulders", "S&C", "Coordination boulders", "Project Bouldering"])
   assert.equal(R.specWithType(rot, "power", make({ constraints: "technique" }), []).constraints, "technique") // one list stays

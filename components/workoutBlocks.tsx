@@ -109,6 +109,10 @@ interface BaseBlock {
   // break a name match) — see utils/blockHistory.ts. Never saved into a
   // library row's own data (see withoutLibraryRef).
   libraryBlockId?: string
+  // The session type of the plan workout this block was built for, on the
+  // blocks of a session the coach structured (utils/sessionStructure.ts,
+  // planSessionOf). Never saved into a library row, like libraryBlockId.
+  planSession?: string
   // LEGACY: the "Coached" mode was removed (2026-11-26). Old saved workouts
   // and sessions still carry the flag; it is only read by history code
   // (utils/blockHistory.ts etc.) and never set or acted on in a live workout.
@@ -321,11 +325,12 @@ export function blockFromLibraryRow(row: BlockRow): Block {
   return { ...data, id: generateId(), blockName: row.name, libraryBlockId: row.$id }
 }
 
-// A block's data as it should be stored on a library row: no local id, and no
+// A block's data as it should be stored on a library row: no local id, no
+// plan session, and no
 // libraryBlockId (a template doesn't point at itself, and a block saved as a
 // new template mustn't keep pointing at the template it was cloned from).
 function withoutLibraryRef(block: Block) {
-  const { id, libraryBlockId, ...data } = block
+  const { id, libraryBlockId, planSession, ...data } = block
   return data
 }
 
