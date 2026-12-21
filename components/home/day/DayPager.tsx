@@ -38,8 +38,10 @@ const DOTS_H = 11
 export const FOOTER_BOTTOM = DOTS_BOTTOM + DOTS_H + 16
 const MELT_UNDER_STATUS = 40 // scrolled past this, the melt has left the status bar
 
-export function DayPager({ pages, refreshing, onRefresh, goTo }: {
+export function DayPager({ pages, start = 0, refreshing, onRefresh, goTo }: {
   pages: DayPage[]
+  // The page it opens on (Today; an "Online focused" Home has Videos left of it).
+  start?: number
   refreshing: boolean
   onRefresh: () => void
   // Filled with a function that turns to a page (the Rest page's "See what's coming up").
@@ -48,7 +50,7 @@ export function DayPager({ pages, refreshing, onRefresh, goTo }: {
   const t = usePaper()
   const { width } = useWindowDimensions()
   const [scroller, setScroller] = useState<ScrollView | null>(null)
-  const [page, setPage] = useState(0)
+  const [page, setPage] = useState(start)
   const [scrolledPast, setScrolledPast] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
@@ -88,6 +90,8 @@ export function DayPager({ pages, refreshing, onRefresh, goTo }: {
         onScroll={onScroll}
         scrollEventThrottle={16}
         directionalLockEnabled
+        contentOffset={{ x: start * width, y: 0 }}
+        onLayout={() => { if (start > 0 && page === start) scroller?.scrollTo({ x: start * width, animated: false }) }}
         style={{ flex: 1 }}
       >
         {pages.map((p) => (

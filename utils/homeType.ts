@@ -5,15 +5,15 @@
 //
 //   "normal"  Today · Upcoming workouts, and Coach feedback third only while
 //             there is feedback to watch (utils/feedbackHome.ts)
-//   "online"  Today · Upcoming workouts · Videos, always: the Videos screen
-//             (their clips and the coach's feedback) as the third page
+//   "online"  Videos · Today · Upcoming workouts (opens on Today): the Videos screen
+//             (their clips and the coach's feedback), always, on the far left
 // Unset or unknown → "normal".
 
 export type HomeType = "normal" | "online"
 
 export const HOME_TYPES: { key: HomeType; label: string; sub: string }[] = [
   { key: "normal", label: "Normal", sub: "TODAY · UPCOMING" },
-  { key: "online", label: "Online focused", sub: "+ VIDEOS PAGE" },
+  { key: "online", label: "Online focused", sub: "VIDEOS PAGE FIRST" },
 ]
 
 export function parseHomeType(v: unknown): HomeType {

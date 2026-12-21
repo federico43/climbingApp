@@ -47,10 +47,10 @@ import { cardioShortChoices, useCardioDay, type CardioData } from "./useCardioDa
 import { useUpcoming } from "./useUpcoming"
 
 // The athlete Home (canvas "Athlete Plan Screen", Federico 2026-12-10;
-// docs/day-plan.md): two pages, Today · Upcoming workouts, and a third:
+// docs/day-plan.md): two pages, Today · Upcoming workouts, and one more:
 // for a "Normal" Home, Coach feedback while there is feedback to watch
 // (FeedbackPage.tsx); for an "Online focused" one (the coach picks, users.homeType),
-// the Videos screen, always. (The third, Stats, moved
+// the Videos screen, always, on the far left. (Stats, once a page, moved
 // to the coach's athlete page, Stats tab, Federico 2026-12-12:
 // components/coach/ClimbingStatsCard.tsx.) What Today
 // shows depends on the day: the workout planned for today's class, or for
@@ -64,7 +64,7 @@ interface HomeData {
   sessions: SessionRow[]
   templates: ProtocolRow[]
   homeWorkoutId: string | null
-  // "online": the Videos screen is the third page, always (utils/homeType.ts).
+  // "online": the Videos screen is a page, always, left of Today (utils/homeType.ts).
   homeType: HomeType
   defaultClasses: string[]
   // Jump rope (on the same users row) and its sessions, read only when it's on.
@@ -298,6 +298,8 @@ export function DayHome() {
 
   const also = todayAlso({ view, info, entries: dayEntries, today, history, ropeRow, extra: cardio.extra })
 
+  // Videos sits left of Today on an "Online focused" Home.
+  const todayIndex = data?.homeType === "online" ? 1 : 0
   const todayPage = useTodayPage({
     model,
     parts,
@@ -317,17 +319,19 @@ export function DayHome() {
       return row.key === "cardio" && ropeRow ? () => upcoming.openCardio(today) : null
     },
     onResume: workoutCtx.expand,
-    onComingUp: () => goTo.current?.(1),
+    onComingUp: () => goTo.current?.(todayIndex + 1),
     onLibrary: noWorkouts ? () => router.push("/(tabs)/(buttonTabs)/workout-library" as any) : undefined,
   })
 
   const comingUp = upcoming.page
   const feedback = useFeedbackPage({ items: coachFeedback.items, onWatched: coachFeedback.markViewed })
-  // "Online focused": the Videos screen is always the third page. "Normal":
-  // Coach feedback is, while there is feedback to watch.
+  // "Online focused": the Videos screen is always there, on the far left
+  // (Federico 2026-12-21); Home still opens on Today. "Normal": Coach
+  // feedback is the third page, while there is feedback to watch.
   const online = data?.homeType === "online"
-  const third: DayPage | null = online ? VIDEOS_PAGE : feedback.page
-  const pages = third ? [todayPage, comingUp, third] : [todayPage, comingUp]
+  const pages: DayPage[] = online
+    ? [VIDEOS_PAGE, todayPage, comingUp]
+    : feedback.page ? [todayPage, comingUp, feedback.page] : [todayPage, comingUp]
 
   // A tapped "Coach feedback" push: reload the feedback, then turn to its page.
   const [wantFeedback, setWantFeedback] = useState(false)
@@ -336,7 +340,7 @@ export function DayHome() {
     setWantFeedback(true)
     loadFeedback()
   }), [loadFeedback])
-  const feedbackIndex = third ? 2 : -1
+  const feedbackIndex = online ? 0 : feedback.page ? 2 : -1
   useEffect(() => {
     if (!wantFeedback || !data || feedbackIndex < 0) return
     // The pager fills goTo once its scroll view is laid out.
@@ -353,7 +357,7 @@ export function DayHome() {
   return (
     <PaperBackground>
       {data ? (
-        <DayPager pages={pages} refreshing={refreshing} onRefresh={refresh} goTo={goTo} />
+        <DayPager key={online ? "online" : "normal"} pages={pages} start={todayIndex} refreshing={refreshing} onRefresh={refresh} goTo={goTo} />
       ) : (
         <ActivityIndicator style={{ marginTop: insets.top + 120 }} color={t.mintDeep} />
       )}
