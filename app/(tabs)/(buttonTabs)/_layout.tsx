@@ -134,6 +134,7 @@ function TabsWithPlan() {
         <Tabs.Screen name="my-workouts" options={{ href: null }} />
         <Tabs.Screen name="my-sequences" options={{ href: null }} />
         <Tabs.Screen name="my-gym" options={{ href: null }} />
+        <Tabs.Screen name="gyms" options={{ href: null }} />
         <Tabs.Screen name="past-workouts" options={{ href: null }} />
         <Tabs.Screen name="exerciseProgress" options={{ href: null }} />
         <Tabs.Screen name="exercises" options={{ href: null }} />

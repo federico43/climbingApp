@@ -154,6 +154,8 @@ export default function SettingsScreen() {
           <>
             <SectionLabel style={styles.group}>Coach</SectionLabel>
             <PaperRow first name="Notifications sent" onPress={() => router.push("/(tabs)/(buttonTabs)/push-log" as any)} />
+            {/* Every gym athletes built: edit or delete (docs/own-gym.md). */}
+            <PaperRow name="Gyms" onPress={() => router.push("/(tabs)/(buttonTabs)/gyms" as any)} />
           </>
         ) : null}
 

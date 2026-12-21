@@ -10,11 +10,11 @@ import { MAX_SCALE_STEPS, MIN_SCALE_STEPS, SCALE_KEYS } from "@/utils/boulderCol
 import {
   flashOnScale, GYM_NAME_MAX, GYM_SWATCHES, gymProblem, nextSwatch, SOUL_COLOURS, SOUL_GYM_ID, SOUL_GYM_NAME, type GymColour,
 } from "@/utils/gymScale"
-import { setMyGym } from "@/utils/gymStore"
+import { getGymState, setMyGym } from "@/utils/gymStore"
 import { Ionicons } from "@expo/vector-icons"
 import * as ImagePicker from "expo-image-picker"
 import { useEffect, useState } from "react"
-import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from "react-native"
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native"
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context"
 
 // "Set up your gym" (docs/own-gym.md, canvas https://claude.ai/artifact/1RHqC47CGptntBtQSDnEjK,
@@ -35,6 +35,9 @@ export interface GymSetupProps {
   flash: string | null
   // Edit this gym's name and colours (its owner, from Settings › My gym).
   edit?: Gym | null
+  // With edit: the coach editing any gym (Settings › Gyms). Saves only the
+  // gym, not the coach's own gym or flash level.
+  admin?: boolean
   // Only the wall step (Settings › My gym › Add a wall).
   wallOnly?: Gym | null
   onClose: () => void
@@ -56,9 +59,17 @@ export function GymSetup(props: GymSetupProps) {
   )
 }
 
-function SetupPages({ userId, flash, edit, wallOnly, onClose, onSaved }: GymSetupProps) {
+function SetupPages({ userId, flash, edit, admin, wallOnly, onClose, onSaved }: GymSetupProps) {
   const t = usePaper()
   const insets = useSafeAreaInsets()
+  // The wall's picture: as wide as the page, centred when it's capped by height.
+  const { width: winW } = useWindowDimensions()
+  const pageW = Math.min(winW, 640) - 32
+  const fit = (ratio: number, maxH: number) => {
+    const h = Math.min(pageW / ratio, maxH)
+    return { width: Math.round(h * ratio), height: Math.round(h) }
+  }
+  const adminEdit = !!(admin && edit)
   const [step, setStep] = useState<Step>(wallOnly ? "wall" : edit ? "build" : "pick")
   const [gyms, setGyms] = useState<Gym[] | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
@@ -95,6 +106,12 @@ function SetupPages({ userId, flash, edit, wallOnly, onClose, onSaved }: GymSetu
       if (step === "build") {
         if (problem) return
         const saved = edit ? await updateGym(edit.id, name, colours) : await createGym(name, colours, userId)
+        if (adminEdit) {
+          // The coach's phone climbs there too (testing): show the new colours.
+          if (getGymState().gymId === saved.id) setMyGym(saved)
+          onSaved?.()
+          return onClose()
+        }
         await saveMyGym(userId, saved.id, flashOnScale(myFlash, saved.colours.length))
         setMyGym(saved)
         setGym(saved)
@@ -158,7 +175,7 @@ function SetupPages({ userId, flash, edit, wallOnly, onClose, onSaved }: GymSetu
     setStep("wall")
   }
 
-  const title = edit ? "Your gym" : wallOnly ? "Add a wall" : "Set up your gym"
+  const title = adminEdit ? "Edit gym" : edit ? "Your gym" : wallOnly ? "Add a wall" : "Set up your gym"
   const showSegments = !edit && !wallOnly
 
   // ─── Pages ────────────────────────────────────────────────────────────────
@@ -196,6 +213,7 @@ function SetupPages({ userId, flash, edit, wallOnly, onClose, onSaved }: GymSetu
       <TextField label="Gym name" value={name} onChangeText={setName} placeholder="The gym you go to" maxLength={GYM_NAME_MAX} style={{ marginTop: 6 }} />
       <SettingName style={{ marginTop: 22 }}>Colours, easiest to hardest</SettingName>
       <SettingHelp>{`${MIN_SCALE_STEPS} to ${MAX_SCALE_STEPS}. The order is the difficulty: use the arrows to move one. Tap a dot to change its colour.`}</SettingHelp>
+      {!!edit && <SettingHelp style={{ marginTop: 6 }}>{"Levels go by place: whoever is on the 3rd colour stays on the 3rd, whatever it's called."}</SettingHelp>}
       <View style={{ marginTop: 12 }}>
         {colours.map((c, i) => (
           <View key={i} style={{ borderTopWidth: i ? 1 : 0, borderTopColor: t.hairline, paddingVertical: 8 }}>
@@ -242,7 +260,7 @@ function SetupPages({ userId, flash, edit, wallOnly, onClose, onSaved }: GymSetu
           <Text style={{ fontFamily: font.mono, fontSize: 11, letterSpacing: 1.3, textTransform: "uppercase", textDecorationLine: "underline", color: t.ink }}>Add a colour</Text>
         </Pressable>
       )}
-      <FlashPick scale={colours} value={myFlash} onChange={setMyFlash} gymName={name.trim() || "your gym"} />
+      {!adminEdit && <FlashPick scale={colours} value={myFlash} onChange={setMyFlash} gymName={name.trim() || "your gym"} />}
     </>
   )
 
@@ -250,7 +268,7 @@ function SetupPages({ userId, flash, edit, wallOnly, onClose, onSaved }: GymSetu
     <>
       <Hero text={wallOnly ? "Another\nwall" : "Your\nspray wall"} />
       <SettingHelp>{wallOnly ? "Stand back, face the wall straight on, and get all of it in the picture." : "Optional. Stand back, face the wall straight on, and get all of it in the picture."}</SettingHelp>
-      <View style={{ marginTop: 16, borderRadius: 14, overflow: "hidden", backgroundColor: t.mode === "dark" ? "#1F1B26" : "#2B2733", aspectRatio: photo?.w && photo?.h ? photo.w / photo.h : 3 / 4, maxHeight: 420, alignItems: "center", justifyContent: "center" }}>
+      <View style={{ marginTop: 16, borderRadius: 14, overflow: "hidden", backgroundColor: t.mode === "dark" ? "#1F1B26" : "#2B2733", alignSelf: "center", alignItems: "center", justifyContent: "center", ...(photo?.w && photo?.h ? fit(photo.w / photo.h, 420) : { width: pageW, height: Math.min(Math.round(pageW * 4 / 3), 420) }) }}>
         {photo ? (
           <Image source={{ uri: photo.uri }} style={{ width: "100%", height: "100%" }} resizeMode="contain" accessibilityLabel="Your wall's picture" />
         ) : (
@@ -272,7 +290,7 @@ function SetupPages({ userId, flash, edit, wallOnly, onClose, onSaved }: GymSetu
       <Hero text={"Your gym\nis ready"} />
       <SettingHelp>{`${gym?.name ?? "Your gym"} · ${gym?.colours.length ?? 0} colours · ${wall ? `wall “${wall.name}”` : "no wall yet"}. Your workouts use these colours from now on.`}</SettingHelp>
       {wall?.imageUri && (
-        <Image source={{ uri: wall.previewUri || wall.imageUri }} style={{ width: "100%", aspectRatio: wall.width && wall.height ? wall.width / wall.height : 3 / 4, maxHeight: 360, borderRadius: 14, marginTop: 16 }} resizeMode="cover" accessibilityLabel={`${wall.name}'s picture`} />
+        <Image source={{ uri: wall.previewUri || wall.imageUri }} style={{ ...fit(wall.width && wall.height ? wall.width / wall.height : 3 / 4, 360), alignSelf: "center", borderRadius: 14, marginTop: 16 }} resizeMode="cover" accessibilityLabel={`${wall.name}'s picture`} />
       )}
       <SettingHelp style={{ marginTop: 14 }}>{"A sequence is a boulder you draw on the wall's picture: start, moves, finish. Make one now, or later from Settings › New sequence."}</SettingHelp>
     </>
@@ -284,7 +302,7 @@ function SetupPages({ userId, flash, edit, wallOnly, onClose, onSaved }: GymSetu
   if (step === "pick") {
     footer = <StartBar label={picked === SOUL_GYM_ID ? "Use Soul's colours" : "Next · Spray wall"} sub={picked ? (myFlash ? "Colours and flash level" : "Pick your flash level") : "Pick a gym first"} disabled={!picked || !myFlash || saving} onPress={saveColours} />
   } else if (step === "build") {
-    footer = <StartBar label={edit ? "Save" : "Next · Spray wall"} sub={problem ?? (myFlash ? `${colours.length} colours` : "Pick your flash level")} disabled={!!problem || !myFlash || saving} onPress={saveColours} />
+    footer = <StartBar label={edit ? "Save" : "Next · Spray wall"} sub={problem ?? (myFlash || adminEdit ? `${colours.length} colours` : "Pick your flash level")} disabled={!!problem || (!myFlash && !adminEdit) || saving} onPress={saveColours} />
   } else if (step === "wall") {
     footer = (
       <View style={{ gap: 10 }}>

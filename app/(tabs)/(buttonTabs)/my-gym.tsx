@@ -78,7 +78,8 @@ export default function MyGymScreen() {
                 <SettingHelp>{"Soul Climbing's colours: Orange to Black."}</SettingHelp>
               )}
               <PaperRow first name="Your flash level" value={flash ? colourLabel(flash) : "Not set"} style={{ marginTop: 10 }} />
-              {mine && <PaperRow name="Edit colours" line="Names, colours and their order." onPress={() => setOpen({ mode: "edit" })} />}
+              {/* Only the athlete who built it (Federico 2026-12-21); the coach edits any gym from Settings › Gyms. */}
+              {mine && <PaperRow name="Edit your gym" line="Its name, colours and their order. You built it, so only you and your coach can." onPress={() => setOpen({ mode: "edit" })} />}
 
               {gym.gym && (
                 <>

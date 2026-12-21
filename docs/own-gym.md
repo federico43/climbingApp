@@ -10,7 +10,8 @@ An athlete who climbs somewhere else gets a gym of their own: a name, its colour
    1. Colours: pick a shared gym (or Soul Climbing), or "My gym isn't here" → name, 2–8 colours easiest first (12 swatches), and the flash level on it.
    2. Spray wall (optional): camera or photo library, the wall's name. Upload + preview like the coach's wall screen (`services/wallPhotos.ts`).
    3. First sequence (optional): the athlete sequence builder on that wall.
-4. **Settings › My gym** (`app/(tabs)/(buttonTabs)/my-gym.tsx`): colours, flash level, edit colours (the gym's owner), add a wall, change gym.
+4. **Settings › My gym** (`app/(tabs)/(buttonTabs)/my-gym.tsx`): colours, flash level, "Edit your gym" (only the athlete who built it), add a wall, change gym.
+5. **Coach, Settings › Gyms** (`app/(tabs)/(buttonTabs)/gyms.tsx`, Federico 2026-12-21): every gym athletes built, who climbs there, who built it, its walls. **Edit** opens the colours page (`GymSetup` with `admin`: saves only the gym, no flash level). **Delete** clears `users.gymId` for its climbers (they get "Set up your gym" again; the switch stays on) and deletes the row; its walls and sequences stay in the tables, hidden.
 
 ## Data (`scripts/gym/create-tables.mjs`)
 
@@ -22,7 +23,7 @@ An athlete who climbs somewhere else gets a gym of their own: a name, its colour
 | `spray_walls.gymId`, `.ownerId` | the gym a wall belongs to (empty = Soul) and who photographed it |
 | `spray_routes.gymId` | set on sequences built on a gym's wall |
 
-The script also adds `create`/`update` for signed-in users on `spray_walls` (athletes add their gym's wall).
+The script also adds `create`/`update` for signed-in users on `spray_walls` (athletes add their gym's wall) and `delete` on `gyms` (the coach's Delete; the app shows it to coaches only). It is safe to run again: it only adds what's missing.
 
 ## Colours by position
 

@@ -46,6 +46,12 @@ export async function listSharedGyms(): Promise<Gym[]> {
   return rows.map(toGym).filter((g) => g.colours.length > 0)
 }
 
+// Every gym, shared or not (the coach's Settings › Gyms).
+export async function listAllGyms(): Promise<Gym[]> {
+  const rows = await listAllRows<GymRow>(GYMS_TABLE, [Query.orderAsc("name")])
+  return rows.map(toGym)
+}
+
 export async function createGym(name: string, colours: GymColour[], ownerId: string): Promise<Gym> {
   const row = await tablesDB.createRow({
     databaseId: DATABASE_ID, tableId: GYMS_TABLE, rowId: ID.unique(),
@@ -60,6 +66,19 @@ export async function updateGym(id: string, name: string, colours: GymColour[]):
     data: { name: name.trim(), colours: serializeGymColours(colours) },
   })
   return toGym(row as unknown as GymRow)
+}
+
+/**
+ * The coach deletes a gym (Settings › Gyms). Whoever climbs there gets the
+ * "Set up your gym" task again (gymId cleared, the switch stays on). Its
+ * walls and sequences stay in the tables, hidden: they belong to no gym the
+ * app shows any more.
+ */
+export async function deleteGym(id: string, climberIds: string[]): Promise<void> {
+  for (const userId of climberIds) {
+    await tablesDB.updateRow({ databaseId: DATABASE_ID, tableId: USERS_TABLE, rowId: userId, data: { gymId: "" } })
+  }
+  await tablesDB.deleteRow({ databaseId: DATABASE_ID, tableId: GYMS_TABLE, rowId: id })
 }
 
 // The coach's switch. Throws when the column doesn't exist yet.

@@ -6,7 +6,10 @@
 //   spray_walls.ownerId  string — the athlete who photographed it
 //   spray_routes.gymId   string — so Soul's lists don't read other gyms' rows
 //   + table permissions so athletes can add a wall (spray_walls: create/update
-//     for signed-in users). Existing permissions are kept; only missing ones are added.
+//     for signed-in users) and the coach can delete a gym (gyms: delete,
+//     Settings › Gyms; the app shows Delete to coaches only, like the other
+//     tables). Existing permissions are kept; only missing ones are added.
+// Safe to run again (2026-12-21: run it again for the gyms delete permission).
 // users columns are TEXT: the users table's string-column row budget is full.
 // Skips what already exists.
 //
@@ -86,16 +89,32 @@ async function waitColumns(table) {
   }
 }
 
-console.log(GYMS)
-if (!(await exists(`${db}/${GYMS}`))) {
-  // Anyone signed in reads the gyms (to pick one) and adds one; editing a
-  // gym is limited to its owner in the app.
-  const permissions = ['read("users")', 'create("users")', 'update("users")']
-  if (!APPLY) console.log(`  would create table ${GYMS} (${permissions.join(", ")})`)
+// Adds the permissions a table is missing, keeping the ones it has.
+async function addPermissions(table, wanted) {
+  const info = await api("GET", `${db}/${table}`)
+  const have = info.$permissions ?? []
+  const missing = wanted.filter((p) => !have.includes(p))
+  console.log(`  ${table} permissions now: ${have.length ? have.join(", ") : "(none)"}`)
+  if (!missing.length) console.log("  nothing to add")
+  else if (!APPLY) console.log(`  would add: ${missing.join(", ")}`)
   else {
-    await api("POST", db, { tableId: GYMS, name: "Gyms", permissions, rowSecurity: false })
+    await api("PUT", `${db}/${table}`, { name: info.name, permissions: [...have, ...missing], rowSecurity: info.rowSecurity ?? false })
+    console.log(`  added: ${missing.join(", ")}`)
+  }
+}
+
+console.log(GYMS)
+// Anyone signed in reads the gyms (to pick one) and adds one; editing a gym
+// is limited in the app to its owner and the coach, deleting to the coach.
+const GYM_PERMISSIONS = ['read("users")', 'create("users")', 'update("users")', 'delete("users")']
+if (!(await exists(`${db}/${GYMS}`))) {
+  if (!APPLY) console.log(`  would create table ${GYMS} (${GYM_PERMISSIONS.join(", ")})`)
+  else {
+    await api("POST", db, { tableId: GYMS, name: "Gyms", permissions: GYM_PERMISSIONS, rowSecurity: false })
     console.log(`  created table ${GYMS}`)
   }
+} else {
+  await addPermissions(GYMS, GYM_PERMISSIONS)
 }
 await columns(GYMS, GYM_COLUMNS)
 
@@ -105,16 +124,7 @@ for (const [table, cols] of PLAN) {
 }
 
 console.log("spray_walls permissions")
-const walls = await api("GET", `${db}/spray_walls`)
-const have = walls.$permissions ?? []
-const missing = WALL_PERMISSIONS.filter((p) => !have.includes(p))
-console.log(`  now: ${have.length ? have.join(", ") : "(none)"}`)
-if (!missing.length) console.log("  nothing to add")
-else if (!APPLY) console.log(`  would add: ${missing.join(", ")}`)
-else {
-  await api("PUT", `${db}/spray_walls`, { name: walls.name, permissions: [...have, ...missing], rowSecurity: walls.rowSecurity ?? false })
-  console.log(`  added: ${missing.join(", ")}`)
-}
+await addPermissions("spray_walls", WALL_PERMISSIONS)
 
 if (APPLY) {
   for (const [table, ix] of INDEXES) {
