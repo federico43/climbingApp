@@ -53,11 +53,37 @@ made before v2 (no focus at all) get the defaults and now rotate too.
 `scripts/diagnose/plan-traits.mjs` (read-only) prints how each active plan
 reads and what changes for it.
 
+### 1.2 Session structure (2026-12-21)
+
+Federico: "customize how a training plan structures a specific type of
+training (what blocks it chooses, how many, etc)". The plan form's
+**Session structure** (Fixed order climbing plans) lists the cycle's session
+types, each **Default** (the app's own, `FIXED_SESSIONS`) or **Custom**. The
+editor (`components/coach/SessionStructureEditor.tsx`) changes a type's
+blocks: any library block but route exploration (its own switch), in any
+order (hold to drag), 1 to 3 times each, up to 5 rows, with the block's own
+minutes or a time for this session, and where S&C goes among them. Rules in
+`utils/sessionStructure.ts`.
+
+- **Per plan** (`training_plans.structures`): a new plan starts from Default.
+  A structure equal to the app's own is not stored.
+- A picked block is found by its library row, so it can be renamed. One no
+  longer in the library is left out with the usual warning.
+- Its blocks carry `planSession` (the session type) in the built workout,
+  because their names no longer say it: that's how the rotation, the builder's
+  swaps and the athlete's card read them (`planSessionOf`).
+- The exploration day takes the first Project bouldering (one of its times,
+  if it runs more than once); with none, the session stays whole.
+- **S&C at the start** still goes first. **Alternate** and conditioning plans
+  don't use structures; they're kept in case the plan goes back to Fixed.
+- The minutes come from the blocks' settings, climbing only.
+
 ## 2. Files
 
 | File | Role |
 | --- | --- |
 | `utils/planTraits.ts` | Pure. The plan's cycle and switches (`PlanTraits`), presets, labels, `planTraits` / `traitsFromLegacy` (old plans), `parseTraits` / `serializeTraits`, `traitsSummary` |
+| `utils/sessionStructure.ts` | Pure. The coach's own structure per session type (§1.2): parse, edit, minutes |
 | `utils/planRotation.ts` | Pure. Plan constants, session blocks (`FIXED_SESSIONS`, `MAIN_BLOCKS`), dates, `workoutSpec` (what workout *n* is), `sessionSteps` / `workoutParts` (the workout's order), warm-up rule, `specWithType` / `specWithWarmup` (the coach's per-workout changes), `nextPlanIndex`, `planIsOver` |
 | `utils/planDrills.ts` | Pure. The Technique drills and Fall practice: texts, `planBlock` keys, Dynos day A / B (`drillKeyFor`) |
 | `utils/scRepsOnly.ts` | Pure. Joints and balance by reps: next target, top (15), "Well done" |
@@ -67,6 +93,7 @@ reads and what changes for it.
 | `utils/progression/constraintWarmup.ts`, `profiles.ts` | Constraint warm-up rotation + the list → constraint table |
 | `services/BoulderGraphService.tsx` | `training_plans` (create/update/delete/get/list), `listPlanWorkouts`, plan fields on protocols, `ExerciseRow.focuses` |
 | `components/TrainingPlanModal.tsx` | Coach: new / edit plan (sessions, switches, S&C) |
+| `components/coach/SessionStructureEditor.tsx` | Coach: one session type's blocks, over the plan form (§1.2) |
 | `components/coach/PlanCard.tsx` | Coach: Training plan card — header, progress, next workout, Edit details / Create (was `AthleteAnalytics.tsx`; see docs/coach-dashboard.md) |
 | `components/AthleteWorkoutBuilder.tsx` | Saves plan workouts (+ homework) |
 | `utils/planProgress.ts` | Pure. Athlete progress: workouts done (linked sessions, else block-id match), days, pace |
@@ -94,6 +121,7 @@ reads and what changes for it.
 | `status` | `"active"` \| `"archived"` | |
 | `focus` | string, optional | Old plans only: `strength` \| `power_endurance` \| `power` \| `technique` \| `fear_management`, read through `traitsFromLegacy` (§1.1). Plans saved since 2026-12-10 write null. Null on pre-v2 plans |
 | `traits` | string (JSON, 500), optional | `{ cycle, mainBlocks, scPosition, constraints, technique, exploration, mental }` (`utils/planTraits.ts`, §1.1). Missing = an old plan. Created by `scripts/plan-traits/create-column.mjs` |
+| `structures` | text (JSON), optional | `{ strength?: { steps: [{ name, type, blockId?, copies, timeLimit? }], scAfter }, … }` (§1.2). Missing = the app's own sessions. Written only once a plan has one. Created by `scripts/session-structures/create-column.mjs` |
 | `hasSc`, `hasMobility` | boolean | |
 | `scPatterns` | string (JSON) | `[{ movementType, exerciseIds: [id1, id2?] }]` × 1–4 (none = mobility only), in pick order. Fingers has `[]`. One pattern → both picks every workout, by sets (coach 2026-11-04) |
 | `mobilityIds` | string (JSON, optional) | Mobility exercises the coach chose for the athlete. Only these fill the mobility slots (least recently used first; fewer than 4 → fewer slots). Empty / missing = the app picks from the whole library (coach 2026-11-09) |
@@ -186,6 +214,7 @@ different workouts.
 | --- | --- |
 | Session type | The plan's **cycle**, repeating: workout *n* = cycle[(*n* − 1) mod its length] (`mainTypeFor`). Old plans: Strength → Power endurance → Power from their first-workout type (`startType`) |
 | Blocks — **Fixed order** (default) | Each block once, in this order (`FIXED_SESSIONS`): **Strength** Project Bouldering → Max bouldering (15 min) → Project Bouldering. **Power endurance** Project Bouldering → Power endurance - 4x4 → Base 1. **Power** Power boulders (15 min) → Coordination boulders (15 min) → Project Bouldering |
+| Blocks — **the coach's own** (Fixed order) | A session type with a structure (§1.2) runs its blocks instead |
 | Blocks — **Alternate** (as before) | One main block a day, **twice**, back to back: Strength Project Bouldering ↔ Max bouldering (Max bouldering is 3 × 15 min), Power endurance Power endurance - 4x4 ↔ Base 1 (the `sequence` one), Power = 2 Power boulders + 2 Coordination boulders (coach 2026-11-09). Picked from what earlier workouts of the type **actually used** (below) |
 | Warm-up | The week's **route exploration** day (when on) → the exploration; else the plan's **Technique drill** (when on); else **3 constraints** and **1 on 1 off** take turns (§6) |
 | Route exploration (on by default, every plan) | Once a week, never on a Monday — the day new routes are set (coach 2026-11-05): the next workout gets it when allowed today (`explorationAllowed`); slots further ahead take it every other workout (preview only). That day it is the whole warm-up and goes first; with Fixed order it also takes the session's first **Project Bouldering**'s place (Federico 2026-12-10, option A), so a Strength day is exploration → Max bouldering → Project Bouldering. No drill, no Fall practice and no session tasks that day (they run on the week's other workout, so the drill runs about 6 times in a plan) |
