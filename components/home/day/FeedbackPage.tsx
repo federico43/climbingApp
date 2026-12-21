@@ -68,7 +68,14 @@ export function useCoachFeedback(userId: string | null) {
   return { items, load, markViewed }
 }
 
-export function useFeedbackPage({ items, onWatched }: { items: Item[]; onWatched: (id: string) => void }): {
+export function useFeedbackPage({ items, onWatched, title = TITLE, always = false }: {
+  items: Item[]
+  onWatched: (id: string) => void
+  // The coach's preview of an "Online focused" Home draws its Videos page with
+  // this look: title "Videos", there even with no feedback.
+  title?: string
+  always?: boolean
+}): {
   page: DayPage | null
   overlay: React.ReactNode
 } {
@@ -77,7 +84,7 @@ export function useFeedbackPage({ items, onWatched }: { items: Item[]; onWatched
   const insets = useSafeAreaInsets()
   const [open, setOpen] = useState<Item | null>(null)
 
-  const fit = fitHero(TITLE, { maxWidth: Math.min(345, width - SIDE * 2), max: 66 })
+  const fit = fitHero(title, { maxWidth: Math.min(345, width - SIDE * 2), max: 66 })
   const heroTop = TITLE_TOP - HERO_PAD
   const capTop = insets.top + heroTop + heroCapOffset(fit)
   const { box, touch } = sideMeltBox(fit, SIDE, capTop)
@@ -96,7 +103,7 @@ export function useFeedbackPage({ items, onWatched }: { items: Item[]; onWatched
     </Modal>
   ) : null
 
-  if (items.length === 0) return { page: null, overlay }
+  if (items.length === 0 && !always) return { page: null, overlay }
 
   const [lead, ...rest] = items
   const melt = (
@@ -105,9 +112,9 @@ export function useFeedbackPage({ items, onWatched }: { items: Item[]; onWatched
   const content = (
     <View>
       <HeroName fit={fit} style={{ marginTop: heroTop, marginLeft: SIDE - HERO_PAD, marginRight: SIDE - HERO_PAD }} />
-      <Level2 style={{ marginTop: 7 - HERO_PAD, marginLeft: SIDE, marginRight: CARD_SIDE }}>{feedbackLine(items)}</Level2>
+      <Level2 style={{ marginTop: 7 - HERO_PAD, marginLeft: SIDE, marginRight: CARD_SIDE }}>{lead ? feedbackLine(items) : "No feedback yet"}</Level2>
       <View style={{ marginTop: 25, paddingHorizontal: CARD_SIDE, gap: 10 }}>
-        <LeadCard item={lead} width={width - CARD_SIDE * 2} onOpen={() => setOpen(lead)} />
+        {lead && <LeadCard item={lead} width={width - CARD_SIDE * 2} onOpen={() => setOpen(lead)} />}
         {rest.length > 0 && <MonoText style={{ marginLeft: SIDE - CARD_SIDE, marginTop: 12 }}>Earlier</MonoText>}
         {rest.map((it) => <Row key={it.feedback.$id} item={it} onOpen={() => setOpen(it)} />)}
       </View>
@@ -116,7 +123,7 @@ export function useFeedbackPage({ items, onWatched }: { items: Item[]; onWatched
       </Text>
     </View>
   )
-  return { page: { key: "feedback", name: "Coach feedback", melt, content }, overlay }
+  return { page: { key: "feedback", name: title, melt, content }, overlay }
 }
 
 function useThumb(video: VideoRow): string | null {
