@@ -2,7 +2,7 @@
 //   node --import ./scripts/progression-tests/alias-hook.mjs scripts/progression-tests/videoPush.test.ts
 
 import assert from "node:assert/strict"
-import { videoPushMessage } from "@/functions/aiProtocol/src/videoPush.js"
+import { feedbackPushMessage, videoPushMessage } from "@/functions/aiProtocol/src/videoPush.js"
 
 // Route name + grade win over the block label
 {
@@ -18,5 +18,16 @@ assert.equal(videoPushMessage({ blockType: "free_session", grade: "V3" }, "Ana")
 
 // Nothing known (imported clip, no name)
 assert.equal(videoPushMessage({ blockType: "weird" }, "").body, "An athlete sent a video.")
+
+// Coach feedback → the athlete's push, with the clip's route or block
+{
+  const m = feedbackPushMessage({ $id: "f1", videoId: "v1" }, { projectName: "La roja", grade: "V5", blockType: "sequence" })
+  assert.equal(m.title, "Coach feedback")
+  assert.equal(m.body, 'Your coach sent feedback on your video: "La roja" V5. Tap to watch.')
+  assert.deepEqual(m.data, { type: "video_feedback", feedbackId: "f1", videoId: "v1" })
+}
+assert.equal(feedbackPushMessage({ $id: "f2", videoId: "v2" }, { blockType: "free_session" }).body, "Your coach sent feedback on your video: Free session. Tap to watch.")
+// The clip was deleted: still a push
+assert.equal(feedbackPushMessage({ $id: "f3", videoId: "v3" }, null).body, "Your coach sent feedback on your video. Tap to watch.")
 
 console.log("videoPush tests passed")

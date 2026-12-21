@@ -152,3 +152,18 @@ export async function sendVideoUploadedNotification(videoId: string): Promise<vo
     method: ExecutionMethod.POST,
   })
 }
+
+/**
+ * Tells the backend the coach just sent feedback on an athlete's clip (its
+ * `video_feedback` row exists) so it can push the athlete — `feedbackSent`
+ * action in functions/aiProtocol/src/main.js. Queued on Appwrite
+ * (`async: true`). Best effort: a lost push never blocks the feedback.
+ */
+export async function sendFeedbackNotification(feedbackId: string): Promise<void> {
+  await functions.createExecution({
+    functionId: AI_PROTOCOL_FUNCTION_ID,
+    body: JSON.stringify({ action: "feedbackSent", feedbackId }),
+    async: true,
+    method: ExecutionMethod.POST,
+  })
+}
