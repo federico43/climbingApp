@@ -415,7 +415,7 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
               )}
               {!conditioning && setting(
                 "Main blocks",
-                traits.mainBlocks === "fixed" ? "Each session's own blocks, always in the same order." : "One main block a day, done twice, as before.",
+                traits.mainBlocks === "fixed" ? "Each session's own blocks, always in the same order." : "One main block a day, done twice, as before. To choose each session's blocks yourself, pick Fixed order.",
                 (
                   <Options
                     label="Main blocks"
