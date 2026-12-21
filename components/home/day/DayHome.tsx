@@ -26,6 +26,7 @@ import { columnParts, todayModel, todayWithCardio, type WorkoutInfo } from "@/ut
 import { classesOfWeek, dayItems, followsDays, todayView, type DayItem, type PlanWorkout } from "@/utils/dayPlan"
 import { trainingDays } from "@/utils/extraSession"
 import { addDays, localDateStr } from "@/utils/planRotation"
+import { subscribeHomePageIntent, takeHomePageIntent } from "@/utils/homePageIntent"
 import { freshReads } from "@/utils/readCache"
 import { CARDIO_NAME, CARDIO_PLACE, CARDIO_REF, cardioMinutes, cardioParts, planLine } from "@/utils/upcoming"
 import { buildDurationHistory, summarizeBlocks, summarizeColumn } from "@/utils/workoutSummary"
@@ -35,6 +36,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { DayPager } from "./DayPager"
+import { useCoachFeedback, useFeedbackPage } from "./FeedbackPage"
 import { InitialButton } from "./parts"
 import { planPause, PlanSection, shortDate } from "./PlanSection"
 import { useTodayPage } from "./TodayPage"
@@ -43,7 +45,8 @@ import { cardioShortChoices, useCardioDay, type CardioData } from "./useCardioDa
 import { useUpcoming } from "./useUpcoming"
 
 // The athlete Home (canvas "Athlete Plan Screen", Federico 2026-12-10;
-// docs/day-plan.md): two pages, Today · Upcoming workouts. (The third, Stats, moved
+// docs/day-plan.md): two pages, Today · Upcoming workouts, and a third,
+// Coach feedback, while there is feedback to watch (FeedbackPage.tsx). (The third, Stats, moved
 // to the coach's athlete page, Stats tab, Federico 2026-12-12:
 // components/coach/ClimbingStatsCard.tsx.) What Today
 // shows depends on the day: the workout planned for today's class, or for
@@ -88,8 +91,12 @@ export function DayHome() {
   }, [activePlan])
 
   const userId = User?.$id ?? null
+  // The coach's video feedback: Home's third page while there is some.
+  const coachFeedback = useCoachFeedback(role === "coach" ? null : userId)
+  const loadFeedback = coachFeedback.load
   const load = useCallback(async () => {
     if (!userId) return
+    loadFeedback()
     const [plan, sessions, templates, userRow] = await Promise.all([
       getActiveTrainingPlan(userId).catch(() => null),
       getSessions().catch(() => NO_SESSIONS),
@@ -121,7 +128,7 @@ export function DayHome() {
       defaultClasses: row?.defaultClasses ?? [],
       cardio: cardio ?? prev?.cardio ?? null,
     }))
-  }, [userId, takeServerTasks])
+  }, [userId, takeServerTasks, loadFeedback])
 
   useFocusEffect(
     useCallback(() => {
@@ -305,18 +312,40 @@ export function DayHome() {
   })
 
   const comingUp = upcoming.page
+  const feedback = useFeedbackPage({ items: coachFeedback.items, onWatched: coachFeedback.markViewed })
+  const pages = feedback.page ? [todayPage, comingUp, feedback.page] : [todayPage, comingUp]
+
+  // A tapped "Coach feedback" push: reload the feedback, then turn to its page.
+  const [wantFeedback, setWantFeedback] = useState(false)
+  useEffect(() => subscribeHomePageIntent((p) => {
+    if (p !== "feedback") return
+    setWantFeedback(true)
+    loadFeedback()
+  }), [loadFeedback])
+  const feedbackIndex = feedback.page ? 2 : -1
+  useEffect(() => {
+    if (!wantFeedback || !data || feedbackIndex < 0) return
+    // The pager fills goTo once its scroll view is laid out.
+    const timer = setTimeout(() => {
+      goTo.current?.(feedbackIndex)
+      takeHomePageIntent()
+      setWantFeedback(false)
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [wantFeedback, data, feedbackIndex])
 
   const initial = (userName || User?.email || "?").trim().charAt(0).toUpperCase() || "?"
 
   return (
     <PaperBackground>
       {data ? (
-        <DayPager pages={[todayPage, comingUp]} refreshing={refreshing} onRefresh={refresh} goTo={goTo} />
+        <DayPager pages={pages} refreshing={refreshing} onRefresh={refresh} goTo={goTo} />
       ) : (
         <ActivityIndicator style={{ marginTop: insets.top + 120 }} color={t.mintDeep} />
       )}
       <InitialButton initial={initial} style={{ position: "absolute", right: 22, top: insets.top + 8 }} />
       {upcoming.overlays}
+      {feedback.overlay}
       {cardio.host}
       {plan?.hasSc && <ConditioningBasics gymDays={gymDays} ready={!homeworkPrompt} />}
       <LaunchExtras />

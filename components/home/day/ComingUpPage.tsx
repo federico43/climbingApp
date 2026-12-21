@@ -120,7 +120,7 @@ export function useComingUpPage({
       </View>
     </View>
   )
-  return { key: "coming-up", melt, content }
+  return { key: "coming-up", name: "Upcoming workouts", melt, content }
 }
 
 // "17" over "THU": violet on the next one, muted on the rest.

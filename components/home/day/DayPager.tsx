@@ -11,7 +11,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 // The day Home's pages (Today · Upcoming workouts), swiped sideways, with the page
 // dots at the bottom (canvas Home1–Home6; Stats moved to the coach's athlete
-// page, 2026-12-12). Each page scrolls on its own and pulls to refresh. A
+// page, 2026-12-12), and Coach feedback third while there is some
+// (2026-12-21). Each page scrolls on its own and pulls to refresh. A
 // page's melt is drawn behind its scroll and moves with it, so it can run up
 // under the status bar (where the scroll can't draw) and the letters stay in
 // it. A page's footer (the Start bar) stays put above the dots.
@@ -20,6 +21,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 export interface DayPage {
   key: string
+  name?: string           // for the page dots (screen readers)
   // A function gets the height the page shows without scrolling (above the footer).
   content: ReactNode | ((viewport: number) => ReactNode)
   melt?: ReactNode        // drawn in screen coordinates, behind the page
@@ -89,7 +91,7 @@ export function DayPager({ pages, refreshing, onRefresh, goTo }: {
           <Page key={p.key} page={p} width={width} refreshing={refreshing} onRefresh={onRefresh} onPast={onPast} />
         ))}
       </ScrollView>
-      <Dots page={page} count={pages.length} onGo={(i) => scroller?.scrollTo({ x: i * width, animated: true })} />
+      <Dots page={page} names={pages.map((p) => p.name ?? p.key)} onGo={(i) => scroller?.scrollTo({ x: i * width, animated: true })} />
     </View>
   )
 }
@@ -141,9 +143,9 @@ function Page({ page, width, refreshing, onRefresh, onPast }: {
   )
 }
 
-function Dots({ page, count, onGo }: { page: number; count: number; onGo: (i: number) => void }) {
+function Dots({ page, names, onGo }: { page: number; names: string[]; onGo: (i: number) => void }) {
   const t = usePaper()
-  const names = ["Today", "Upcoming workouts"]
+  const count = names.length
   return (
     <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: DOTS_BOTTOM, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 10 }}>
       {Array.from({ length: count }, (_, i) => (
