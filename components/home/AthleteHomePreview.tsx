@@ -87,7 +87,7 @@ export function AthleteHomePreview({
   const loadFeedback = feedback.load
   useEffect(() => { loadFeedback() }, [loadFeedback])
   const online = homeType === "online"
-  const phones = online || feedback.items.length > 0 ? 3 : 2
+  const phones = feedback.items.length > 0 ? 3 : 2
 
   const name = athlete.username || "the athlete"
   // Two phones side by side across the pane: the board's 0.42 on a phone, bigger on a wide screen.
@@ -116,11 +116,13 @@ export function AthleteHomePreview({
         </SafeAreaInsetsContext.Provider>
       )}
       <Text style={{ marginTop: 16, fontFamily: font.body, fontSize: 13, lineHeight: 18, color: t.muted }}>
-        {online
-          ? "Online focused: Videos first (left of Today, where Home opens), with their clips and your feedback."
-          : phones === 3
+        {online && phones === 3
+          ? "Online focused: Videos first (left of Today, where Home opens) while there's feedback from the last 14 days or not watched yet."
+          : online
+            ? "Online focused: a Videos page shows up left of Today once you send them feedback."
+            : phones === 3
             ? "The pages they swipe between. Coach feedback stays while there's feedback from the last 14 days or not watched yet."
-            : "The same two pages they swipe between, with their real next workout and days."}
+              : "The same two pages they swipe between, with their real next workout and days."}
       </Text>
     </View>
   )
@@ -219,7 +221,7 @@ function Pages({ athlete, plan, sessions, templates, ropeDates, weeks, scale, on
   const third = useFeedbackPage({
     items: feedbackItems,
     onWatched: NOOP,
-    ...(online ? { title: "Videos", always: true } : {}),
+    ...(online ? { title: "Videos" } : {}),
   }).page
 
   const initial = (athlete.username || "?").trim().charAt(0).toUpperCase() || "?"

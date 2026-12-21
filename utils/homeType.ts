@@ -6,7 +6,8 @@
 //   "normal"  Today · Upcoming workouts, and Coach feedback third only while
 //             there is feedback to watch (utils/feedbackHome.ts)
 //   "online"  Videos · Today · Upcoming workouts (opens on Today): the Videos screen
-//             (their clips and the coach's feedback), always, on the far left
+//             (their clips and the coach's feedback) on the far left, only
+//             while there is feedback to watch, like Normal's Coach feedback
 // Unset or unknown → "normal".
 
 export type HomeType = "normal" | "online"
