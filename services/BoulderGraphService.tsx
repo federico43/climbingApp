@@ -177,6 +177,8 @@ export interface AppUser {
   // The workout the coach picked for the athlete's Home (a protocol id).
   // Unset → the newest coach workout. See pickLatestWorkout.
   homeWorkoutId?: string | null
+  // Which Home the athlete sees: "normal" (unset) or "online" (utils/homeType.ts).
+  homeType?: string | null
   // false → the coach deactivated the account; unset = active.
   active?: boolean | null
   [key: string]: any
@@ -763,6 +765,12 @@ export async function setFlashLevel(userId: string, flashLevel: string | null) {
 // (scripts/class-tables/create-tables.mjs adds it).
 export async function setHomeWorkout(userId: string, protocolId: string | null) {
   return tablesDB.updateRow({ databaseId: DATABASE_ID, tableId: USERS_TABLE, rowId: userId, data: { homeWorkoutId: protocolId } })
+}
+
+// Which Home the athlete sees (utils/homeType.ts). Throws when the
+// `homeType` column doesn't exist on `users` yet (scripts/home-type/create-column.mjs).
+export async function setHomeType(userId: string, homeType: string) {
+  return tablesDB.updateRow({ databaseId: DATABASE_ID, tableId: USERS_TABLE, rowId: userId, data: { homeType } })
 }
 
 // A new coach workout goes on Home, as before there was a pick — best

@@ -7,6 +7,7 @@ import { BoulderLevelOptions } from "@/utils/boulderColours"
 import { AthleteWorkoutBuilder } from "@/components/AthleteWorkoutBuilder"
 import { AthleteVideos } from "@/components/AthleteVideos"
 import { AthleteHomePreview } from "@/components/home/AthleteHomePreview"
+import { HomeTypeCard } from "@/components/coach/HomeTypeCard"
 import { PlanTimelineCard } from "@/components/PlanTimelineCard"
 import { SessionDetailModal } from "@/components/SessionDetailModal"
 import { AthleteCard, useFlashLevel } from "@/components/coach/AthleteCard"
@@ -372,7 +373,12 @@ export function AthleteDetail({
             {pane("stats", <View style={styles.stack}>{climbingCard}{statsCard}</View>)}
             {pane("templates", templatesCard)}
             {pane("videos", videos)}
-            {pane("home", <AthleteHomePreview key={athlete.$id} athlete={athlete} plan={plan} sessions={sessions} />)}
+            {pane("home", (
+              <View>
+                <HomeTypeCard athlete={athlete} onChanged={onChanged} />
+                <AthleteHomePreview key={athlete.$id} athlete={athlete} plan={plan} sessions={sessions} />
+              </View>
+            ))}
           </View>
           <View style={{ height: 40 }} />
         </Animated.ScrollView>

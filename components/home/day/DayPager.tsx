@@ -22,6 +22,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 export interface DayPage {
   key: string
   name?: string           // for the page dots (screen readers)
+  // A whole screen with its own scroll and safe area (the Videos page of an
+  // "Online focused" Home): drawn as is, no scroll or melt around it.
+  raw?: boolean
   // A function gets the height the page shows without scrolling (above the footer).
   content: ReactNode | ((viewport: number) => ReactNode)
   melt?: ReactNode        // drawn in screen coordinates, behind the page
@@ -54,7 +57,7 @@ export function DayPager({ pages, refreshing, onRefresh, goTo }: {
   }, [goTo, scroller, width])
 
   const current = pages[page]
-  const light = t.mode === "dark" || (!!current?.melt && !scrolledPast[current.key])
+  const light = t.mode === "dark" || ((!!current?.melt || !!current?.raw) && !scrolledPast[current.key])
   // Under the workout overlay the overlay sets the status bar; set it again
   // when the overlay closes.
   const overlay = useWorkoutModalVisible()
@@ -118,6 +121,9 @@ function Page({ page, width, refreshing, onRefresh, onPast }: {
       }
     },
   })
+  if (page.raw) {
+    return <View style={{ width, flex: 1 }}>{typeof page.content === "function" ? page.content(0) : page.content}</View>
+  }
   return (
     <View style={{ width, flex: 1 }}>
       {page.melt && (

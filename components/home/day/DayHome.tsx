@@ -1,3 +1,4 @@
+import { VideosScreen } from "@/components/VideosScreen"
 import { ConsumeAuth } from "@/components/auth-context"
 import { ConditioningBasics } from "@/components/ConditioningBasics"
 import { LaunchExtras } from "@/components/LaunchExtras"
@@ -26,6 +27,7 @@ import { columnParts, todayModel, todayWithCardio, type WorkoutInfo } from "@/ut
 import { classesOfWeek, dayItems, followsDays, todayView, type DayItem, type PlanWorkout } from "@/utils/dayPlan"
 import { trainingDays } from "@/utils/extraSession"
 import { addDays, localDateStr } from "@/utils/planRotation"
+import { parseHomeType, type HomeType } from "@/utils/homeType"
 import { subscribeHomePageIntent, takeHomePageIntent } from "@/utils/homePageIntent"
 import { freshReads } from "@/utils/readCache"
 import { CARDIO_NAME, CARDIO_PLACE, CARDIO_REF, cardioMinutes, cardioParts, planLine } from "@/utils/upcoming"
@@ -35,7 +37,7 @@ import { useRouter } from "expo-router"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { DayPager } from "./DayPager"
+import { DayPager, FOOTER_BOTTOM, type DayPage } from "./DayPager"
 import { useCoachFeedback, useFeedbackPage } from "./FeedbackPage"
 import { InitialButton } from "./parts"
 import { planPause, PlanSection, shortDate } from "./PlanSection"
@@ -45,8 +47,10 @@ import { cardioShortChoices, useCardioDay, type CardioData } from "./useCardioDa
 import { useUpcoming } from "./useUpcoming"
 
 // The athlete Home (canvas "Athlete Plan Screen", Federico 2026-12-10;
-// docs/day-plan.md): two pages, Today · Upcoming workouts, and a third,
-// Coach feedback, while there is feedback to watch (FeedbackPage.tsx). (The third, Stats, moved
+// docs/day-plan.md): two pages, Today · Upcoming workouts, and a third:
+// for a "Normal" Home, Coach feedback while there is feedback to watch
+// (FeedbackPage.tsx); for an "Online focused" one (the coach picks, users.homeType),
+// the Videos screen, always. (The third, Stats, moved
 // to the coach's athlete page, Stats tab, Federico 2026-12-12:
 // components/coach/ClimbingStatsCard.tsx.) What Today
 // shows depends on the day: the workout planned for today's class, or for
@@ -60,6 +64,8 @@ interface HomeData {
   sessions: SessionRow[]
   templates: ProtocolRow[]
   homeWorkoutId: string | null
+  // "online": the Videos screen is the third page, always (utils/homeType.ts).
+  homeType: HomeType
   defaultClasses: string[]
   // Jump rope (on the same users row) and its sessions, read only when it's on.
   // Null until both have been read once.
@@ -67,6 +73,8 @@ interface HomeData {
 }
 
 const NO_SESSIONS: SessionRow[] = []
+// Room for the page dots under the Videos screen's list.
+const VIDEOS_PAGE: DayPage = { key: "videos", name: "Videos", raw: true, content: <VideosScreen embedded bottomPad={FOOTER_BOTTOM} /> }
 const JUMP_ROPE = { $id: CARDIO_REF, name: CARDIO_NAME }
 
 export function DayHome() {
@@ -125,6 +133,8 @@ export function DayHome() {
       sessions,
       templates,
       homeWorkoutId: row?.homeWorkoutId ?? null,
+      // An unread row (offline) keeps the Home it had.
+      homeType: row ? parseHomeType(row.homeType) : prev?.homeType ?? "normal",
       defaultClasses: row?.defaultClasses ?? [],
       cardio: cardio ?? prev?.cardio ?? null,
     }))
@@ -313,7 +323,11 @@ export function DayHome() {
 
   const comingUp = upcoming.page
   const feedback = useFeedbackPage({ items: coachFeedback.items, onWatched: coachFeedback.markViewed })
-  const pages = feedback.page ? [todayPage, comingUp, feedback.page] : [todayPage, comingUp]
+  // "Online focused": the Videos screen is always the third page. "Normal":
+  // Coach feedback is, while there is feedback to watch.
+  const online = data?.homeType === "online"
+  const third: DayPage | null = online ? VIDEOS_PAGE : feedback.page
+  const pages = third ? [todayPage, comingUp, third] : [todayPage, comingUp]
 
   // A tapped "Coach feedback" push: reload the feedback, then turn to its page.
   const [wantFeedback, setWantFeedback] = useState(false)
@@ -322,7 +336,7 @@ export function DayHome() {
     setWantFeedback(true)
     loadFeedback()
   }), [loadFeedback])
-  const feedbackIndex = feedback.page ? 2 : -1
+  const feedbackIndex = third ? 2 : -1
   useEffect(() => {
     if (!wantFeedback || !data || feedbackIndex < 0) return
     // The pager fills goTo once its scroll view is laid out.
