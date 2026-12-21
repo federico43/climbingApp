@@ -6,6 +6,7 @@ import { useFeedbackReplay } from "@/hooks/useFeedbackReplay"
 import { canHoldRecordingAudio, describeRecordingAudio, holdRecordingAudio } from "@/services/recordingAudio"
 import { COACH_BUBBLE_BITRATE, RECORDING_CODEC } from "@/services/recordingQuality"
 import { getCachedVideoAspect, loadVideoAspect, VideoAspectSize } from "@/services/videoAspect"
+import { sendFeedbackNotification } from "@/services/notifications"
 import { createVideoFeedback, Stroke, TimelineEvent, uploadBubbleVideo, VideoRow } from "@/services/videoStorage"
 import { elapsedLabel, formatBytes, recorderContextLine } from "@/utils/recordingAttempt"
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from "expo-camera"
@@ -622,13 +623,18 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
         ? Math.round(bubblePlayer.duration * 1000)
         : recordedDurationMsRef.current
       dbg("send: creating feedback row, timeline events:", timelineRef.current.length)
-      await createVideoFeedback({
+      const feedback = await createVideoFeedback({
         video,
         bubbleVideoUrl: bubble.url,
         bubbleVideoKey: bubble.key,
         bubbleDurationMs,
         timeline: timelineRef.current,
       })
+      // The athlete's "Coach feedback" push. Best effort: the feedback is
+      // already saved, and they see it on their Home either way.
+      sendFeedbackNotification(feedback.$id).catch((e: any) =>
+        console.warn("[feedback] push to the athlete failed:", e?.message ?? e)
+      )
       dbg("send: done after", Date.now() - startedAt, "ms total")
       setRecPhase("sent")
       onSent()

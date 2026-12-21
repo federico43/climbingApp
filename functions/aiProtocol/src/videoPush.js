@@ -30,3 +30,22 @@ export function videoPushMessage(row, athleteName) {
     data: { type: "video_uploaded", athleteId: row?.userId ?? null, videoId: row?.$id ?? null },
   }
 }
+
+// The athlete's push for "your coach sent feedback on your clip" (action
+// `feedbackSent` in main.js). Tapping it opens the Feedback page of their
+// Home (components/FeedbackNotificationRouter.tsx).
+// video: the `videos` row the feedback is on (may be null if it was deleted).
+export function feedbackPushMessage(feedback, video) {
+  const coach = "Your coach"
+  const route = clean(video?.projectName, 80)
+  const grade = clean(video?.grade, 20)
+  const block = BLOCK_LABELS[video?.blockType] ?? ""
+  const what = [route ? `"${route}"` : "", grade].filter(Boolean).join(" ")
+  const context = what || block
+  return {
+    sound: "default",
+    title: "Coach feedback",
+    body: context ? `${coach} sent feedback on your video: ${context}. Tap to watch.` : `${coach} sent feedback on your video. Tap to watch.`,
+    data: { type: "video_feedback", feedbackId: feedback?.$id ?? null, videoId: feedback?.videoId ?? null },
+  }
+}

@@ -7,6 +7,8 @@ import { BoulderLevelOptions } from "@/utils/boulderColours"
 import { AthleteWorkoutBuilder } from "@/components/AthleteWorkoutBuilder"
 import { AthleteVideos } from "@/components/AthleteVideos"
 import { AthleteHomePreview } from "@/components/home/AthleteHomePreview"
+import { HomeTypeCard } from "@/components/coach/HomeTypeCard"
+import { parseHomeType, type HomeType } from "@/utils/homeType"
 import { PlanTimelineCard } from "@/components/PlanTimelineCard"
 import { SessionDetailModal } from "@/components/SessionDetailModal"
 import { AthleteCard, useFlashLevel } from "@/components/coach/AthleteCard"
@@ -372,7 +374,9 @@ export function AthleteDetail({
             {pane("stats", <View style={styles.stack}>{climbingCard}{statsCard}</View>)}
             {pane("templates", templatesCard)}
             {pane("videos", videos)}
-            {pane("home", <AthleteHomePreview key={athlete.$id} athlete={athlete} plan={plan} sessions={sessions} />)}
+            {pane("home", (
+              <TheirHome key={athlete.$id} athlete={athlete} plan={plan} sessions={sessions} onChanged={onChanged} />
+            ))}
           </View>
           <View style={{ height: 40 }} />
         </Animated.ScrollView>
@@ -493,3 +497,19 @@ const stylesSheet = paperSheet((C, P) => StyleSheet.create({
   mainCol: { flex: 1, gap: P ? 44 : 14, minWidth: 0 },
   sideCol: { width: 360, gap: P ? 40 : 14 },
 }))
+
+// "Their home" tab: the Home type switch, and the preview drawn with the type picked.
+function TheirHome({ athlete, plan, sessions, onChanged }: {
+  athlete: AppUser
+  plan: TrainingPlanRow | null
+  sessions: SessionRow[]
+  onChanged: () => void
+}) {
+  const [type, setType] = useState<HomeType>(() => parseHomeType(athlete.homeType))
+  return (
+    <View>
+      <HomeTypeCard athlete={athlete} onChanged={(next) => { setType(next); onChanged() }} />
+      <AthleteHomePreview athlete={athlete} plan={plan} sessions={sessions} homeType={type} />
+    </View>
+  )
+}

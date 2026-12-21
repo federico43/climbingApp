@@ -17,6 +17,8 @@ import { ActivityIndicator, Text, View } from "react-native"
 import { SafeAreaInsetsContext } from "react-native-safe-area-context"
 import { font } from "@/theme/paper/tokens"
 import { useComingUpPage } from "./day/ComingUpPage"
+import { useCoachFeedback, useFeedbackPage } from "./day/FeedbackPage"
+import type { HomeType } from "@/utils/homeType"
 import { FOOTER_BOTTOM, type DayPage } from "./day/DayPager"
 import { PageFrameContext } from "./day/pageSize"
 import { InitialButton } from "./day/parts"
@@ -25,7 +27,8 @@ import { useTodayPage } from "./day/TodayPage"
 import { cardStatus, TodayActions, todayAlso } from "./day/todayShared"
 
 // The coach's "Their home" tab (restyle board 3a, CoachTheirHome; Federico
-// 2026-12-12): the athlete's two Home pages, Today and Upcoming workouts,
+// 2026-12-12): the athlete's Home pages, Today and Upcoming workouts (plus
+// Videos first on an "Online focused" Home, or Coach feedback third),
 // side by side at phone size, built from their own rows the way their Home
 // builds them (components/home/day/DayHome.tsx). Read-only: nothing on them
 // can be pressed. What lives only on their phone (a workout running now, the
@@ -43,10 +46,13 @@ export function AthleteHomePreview({
   athlete,
   plan,
   sessions,
+  homeType = "normal",
 }: {
   athlete: AppUser
   plan: TrainingPlanRow | null
   sessions: SessionRow[]
+  // "online": a Videos page first, left of Today (utils/homeType.ts).
+  homeType?: HomeType
 }) {
   const t = usePaper()
   const [templates, setTemplates] = useState<ProtocolRow[] | null>(null)
@@ -75,9 +81,17 @@ export function AthleteHomePreview({
     return () => { cancelled = true }
   }, [athlete.$id, cardioOn])
 
+  // Their clips' feedback: the Videos page (Online focused) or the Coach
+  // feedback page (Normal, while there is some).
+  const feedback = useCoachFeedback(athlete.$id)
+  const loadFeedback = feedback.load
+  useEffect(() => { loadFeedback() }, [loadFeedback])
+  const online = homeType === "online"
+  const phones = online || feedback.items.length > 0 ? 3 : 2
+
   const name = athlete.username || "the athlete"
   // Two phones side by side across the pane: the board's 0.42 on a phone, bigger on a wide screen.
-  const scale = width > 0 ? Math.min(0.7, Math.max(0.36, (width - GAP) / 2 / PHONE.width)) : 0
+  const scale = width > 0 ? Math.min(0.7, Math.max(phones === 3 ? 0.26 : 0.36, (width - GAP * (phones - 1)) / phones / PHONE.width)) : 0
 
   return (
     <View onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}>
@@ -95,19 +109,25 @@ export function AthleteHomePreview({
               ropeDates={ropeDates}
               weeks={athleteWeeksOf(schedule, athlete.$id)}
               scale={scale}
+              online={online}
+              feedbackItems={feedback.items}
             />
           </PageFrameContext.Provider>
         </SafeAreaInsetsContext.Provider>
       )}
       <Text style={{ marginTop: 16, fontFamily: font.body, fontSize: 13, lineHeight: 18, color: t.muted }}>
-        The same two pages they swipe between, with their real next workout and days.
+        {online
+          ? "Online focused: Videos first (left of Today, where Home opens), with their clips and your feedback."
+          : phones === 3
+            ? "The pages they swipe between. Coach feedback stays while there's feedback from the last 14 days or not watched yet."
+            : "The same two pages they swipe between, with their real next workout and days."}
       </Text>
     </View>
   )
 }
 
 // Inside the phone frame, so the pages lay out at phone size.
-function Pages({ athlete, plan, sessions, templates, ropeDates, weeks, scale }: {
+function Pages({ athlete, plan, sessions, templates, ropeDates, weeks, scale, online, feedbackItems }: {
   athlete: AppUser
   plan: TrainingPlanRow | null
   sessions: SessionRow[]
@@ -115,6 +135,8 @@ function Pages({ athlete, plan, sessions, templates, ropeDates, weeks, scale }: 
   ropeDates: string[]
   weeks: ReturnType<typeof athleteWeeksOf>
   scale: number
+  online: boolean
+  feedbackItems: Parameters<typeof useFeedbackPage>[0]["items"]
 }) {
   const today = localDateStr(new Date())
   const history = useMemo(() => buildDurationHistory(sessions), [sessions])
@@ -194,18 +216,33 @@ function Pages({ athlete, plan, sessions, templates, ropeDates, weeks, scale }: 
     onHideInvite: NOOP,
   })
 
+  const third = useFeedbackPage({
+    items: feedbackItems,
+    onWatched: NOOP,
+    ...(online ? { title: "Videos", always: true } : {}),
+  }).page
+
   const initial = (athlete.username || "?").trim().charAt(0).toUpperCase() || "?"
+  const pages: { page: DayPage; label: string }[] = [
+    { page: todayPage, label: "Today" },
+    { page: upcomingPage, label: "Upcoming workouts" },
+  ]
+  if (third) {
+    if (online) pages.unshift({ page: third, label: "Videos" })
+    else pages.push({ page: third, label: "Coach feedback" })
+  }
   return (
     <View style={{ flexDirection: "row", gap: GAP, marginTop: 14 }}>
-      <Peek page={todayPage} index={0} label="Today" initial={initial} scale={scale} />
-      <Peek page={upcomingPage} index={1} label="Upcoming workouts" initial={initial} scale={scale} />
+      {pages.map((p, i) => (
+        <Peek key={p.page.key} page={p.page} index={i} count={pages.length} label={p.label} initial={initial} scale={scale} />
+      ))}
     </View>
   )
 }
 
 // One page in a phone frame, scaled down, laid out as the pager lays it out
 // (components/home/day/DayPager.tsx) without the scrolling. Nothing takes touches.
-function Peek({ page, index, label, initial, scale }: { page: DayPage; index: number; label: string; initial: string; scale: number }) {
+function Peek({ page, index, count, label, initial, scale }: { page: DayPage; index: number; count: number; label: string; initial: string; scale: number }) {
   const t = usePaper()
   const bottom = page.footer ? FOOTER_BOTTOM + (page.footerHeight ?? 64) + 24 : FOOTER_BOTTOM + 24
   const viewport = PHONE.height - INSETS.top - HOME_BAR
@@ -227,7 +264,7 @@ function Peek({ page, index, label, initial, scale }: { page: DayPage; index: nu
             <View style={{ position: "absolute", left: 16, right: 16, bottom: HOME_BAR + FOOTER_BOTTOM }}>{page.footer}</View>
           )}
           <View style={{ position: "absolute", left: 0, right: 0, bottom: HOME_BAR + 18, flexDirection: "row", justifyContent: "center", gap: 10 }}>
-            {[0, 1].map((i) => (
+            {Array.from({ length: count }, (_, i) => (
               <View key={i} style={{ height: 11, width: i === index ? 38 : 11, borderRadius: 6, backgroundColor: t.ink, opacity: i === index ? 1 : 0.28 }} />
             ))}
           </View>

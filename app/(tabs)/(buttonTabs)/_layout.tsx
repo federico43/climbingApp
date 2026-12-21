@@ -1,4 +1,5 @@
 import { useAuth } from "@/components/auth-context"
+import { FeedbackNotificationRouter } from "@/components/FeedbackNotificationRouter"
 import { HomeworkNotificationRouter } from "@/components/HomeworkNotificationRouter"
 import { ClassNotificationRouter } from "@/components/schedule/ClassNotificationRouter"
 import { PackageLock } from "@/components/schedule/PackageLock"
@@ -152,6 +153,8 @@ function TabsWithPlan() {
       <FeatureIntroHost />
       {/* Tapped homework notifications → the homework card on home */}
       <HomeworkNotificationRouter hasPlan={hasPlan} />
+      {/* Tapped "Coach feedback" pushes → the Coach feedback page on home */}
+      <FeedbackNotificationRouter hasPlan={hasPlan} />
       {/* Class pushes: reload the calendar, and open it when tapped */}
       <ClassNotificationRouter role={role} />
       <PackageLock />

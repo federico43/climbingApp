@@ -6,7 +6,7 @@ import { handleClassAction, runClassCron } from "./classes.js"
 import { runMissedWorkouts } from "./missedWorkouts.js"
 import { gymNow } from "./classRules.js"
 import { PUSH_LOG_KEEP_DAYS, PUSH_LOG_TABLE, pushLogRows, toPushLogEntry } from "./pushLog.js"
-import { videoPushMessage } from "./videoPush.js"
+import { feedbackPushMessage, videoPushMessage } from "./videoPush.js"
 import { applyDayStatus, dayStatusPush, parseEntries } from "./dayStatus.js"
 
 // Model. Haiku is cheap and plenty for turning a sentence into a structured
@@ -22,6 +22,7 @@ const PROTOCOLS_TABLE = process.env.PROTOCOLS_TABLE || "protocol"
 const TRAINING_PLANS_TABLE = process.env.TRAINING_PLANS_TABLE || "training_plans"
 const EXERCISES_TABLE = process.env.EXERCISES_TABLE || "exercises"
 const VIDEOS_TABLE = process.env.VIDEOS_TABLE || "videos"
+const FEEDBACK_TABLE = process.env.FEEDBACK_TABLE || "video_feedback"
 // The gym's time zone: class times are its wall clock.
 const GYM_TZ = process.env.GYM_TZ || "UTC"
 
@@ -492,6 +493,26 @@ export default async ({ req, res, log, error }) => {
     const coaches = (await listCoachRows(log)).filter((c) => c.$id !== userId)
     // Called with async: true, so there's time to check delivery receipts.
     const notified = await pushToUsers(coaches, () => videoPushMessage(video, caller.username),
+      log, error, { receiptWaitMs: RECEIPT_WAIT_MS, source: body.action })
+    return res.json({ ok: true, notified }, 200)
+  }
+
+  // ── Action: the coach sent feedback on a clip → push the athlete ──────────
+  // body: { feedbackId }. Sent by the coach's app right after the
+  // `video_feedback` row is created. The row is read with the server key and
+  // must be the caller's own (coachId), and the caller must be a coach, so
+  // nobody can buzz an athlete with someone else's feedback.
+  if (body.action === "feedbackSent") {
+    const fb = typeof body.feedbackId === "string" && body.feedbackId ? await getRow(FEEDBACK_TABLE, body.feedbackId, log) : null
+    if (!fb) return res.json({ error: "No such feedback." }, 404)
+    if (fb.coachId !== userId) return res.json({ error: "Not your feedback." }, 403)
+    const caller = await getUserRow(userId, log)
+    if (!caller || caller.role !== "coach") return res.json({ error: "Coaches only." }, 403)
+    if (!fb.athleteId || fb.athleteId === userId) return res.json({ ok: true, notified: 0 }, 200)
+    const athlete = await getUserRow(fb.athleteId, log)
+    if (!athlete) return res.json({ ok: true, notified: 0 }, 200)
+    const video = fb.videoId ? await getRow(VIDEOS_TABLE, fb.videoId, log) : null
+    const notified = await pushToUsers([athlete], () => feedbackPushMessage(fb, video),
       log, error, { receiptWaitMs: RECEIPT_WAIT_MS, source: body.action })
     return res.json({ ok: true, notified }, 200)
   }

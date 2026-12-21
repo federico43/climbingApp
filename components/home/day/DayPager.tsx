@@ -11,7 +11,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 // The day Home's pages (Today · Upcoming workouts), swiped sideways, with the page
 // dots at the bottom (canvas Home1–Home6; Stats moved to the coach's athlete
-// page, 2026-12-12). Each page scrolls on its own and pulls to refresh. A
+// page, 2026-12-12), and Coach feedback third while there is some
+// (2026-12-21). Each page scrolls on its own and pulls to refresh. A
 // page's melt is drawn behind its scroll and moves with it, so it can run up
 // under the status bar (where the scroll can't draw) and the letters stay in
 // it. A page's footer (the Start bar) stays put above the dots.
@@ -20,6 +21,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 export interface DayPage {
   key: string
+  name?: string           // for the page dots (screen readers)
+  // A whole screen with its own scroll and safe area (the Videos page of an
+  // "Online focused" Home): drawn as is, no scroll or melt around it.
+  raw?: boolean
   // A function gets the height the page shows without scrolling (above the footer).
   content: ReactNode | ((viewport: number) => ReactNode)
   melt?: ReactNode        // drawn in screen coordinates, behind the page
@@ -33,8 +38,10 @@ const DOTS_H = 11
 export const FOOTER_BOTTOM = DOTS_BOTTOM + DOTS_H + 16
 const MELT_UNDER_STATUS = 40 // scrolled past this, the melt has left the status bar
 
-export function DayPager({ pages, refreshing, onRefresh, goTo }: {
+export function DayPager({ pages, start = 0, refreshing, onRefresh, goTo }: {
   pages: DayPage[]
+  // The page it opens on (Today; an "Online focused" Home has Videos left of it).
+  start?: number
   refreshing: boolean
   onRefresh: () => void
   // Filled with a function that turns to a page (the Rest page's "See what's coming up").
@@ -43,7 +50,7 @@ export function DayPager({ pages, refreshing, onRefresh, goTo }: {
   const t = usePaper()
   const { width } = useWindowDimensions()
   const [scroller, setScroller] = useState<ScrollView | null>(null)
-  const [page, setPage] = useState(0)
+  const [page, setPage] = useState(start)
   const [scrolledPast, setScrolledPast] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
@@ -52,7 +59,7 @@ export function DayPager({ pages, refreshing, onRefresh, goTo }: {
   }, [goTo, scroller, width])
 
   const current = pages[page]
-  const light = t.mode === "dark" || (!!current?.melt && !scrolledPast[current.key])
+  const light = t.mode === "dark" || ((!!current?.melt || !!current?.raw) && !scrolledPast[current.key])
   // Under the workout overlay the overlay sets the status bar; set it again
   // when the overlay closes.
   const overlay = useWorkoutModalVisible()
@@ -83,13 +90,15 @@ export function DayPager({ pages, refreshing, onRefresh, goTo }: {
         onScroll={onScroll}
         scrollEventThrottle={16}
         directionalLockEnabled
+        contentOffset={{ x: start * width, y: 0 }}
+        onLayout={() => { if (start > 0 && page === start) scroller?.scrollTo({ x: start * width, animated: false }) }}
         style={{ flex: 1 }}
       >
         {pages.map((p) => (
           <Page key={p.key} page={p} width={width} refreshing={refreshing} onRefresh={onRefresh} onPast={onPast} />
         ))}
       </ScrollView>
-      <Dots page={page} count={pages.length} onGo={(i) => scroller?.scrollTo({ x: i * width, animated: true })} />
+      <Dots page={page} names={pages.map((p) => p.name ?? p.key)} onGo={(i) => scroller?.scrollTo({ x: i * width, animated: true })} />
     </View>
   )
 }
@@ -116,6 +125,9 @@ function Page({ page, width, refreshing, onRefresh, onPast }: {
       }
     },
   })
+  if (page.raw) {
+    return <View style={{ width, flex: 1 }}>{typeof page.content === "function" ? page.content(0) : page.content}</View>
+  }
   return (
     <View style={{ width, flex: 1 }}>
       {page.melt && (
@@ -141,9 +153,9 @@ function Page({ page, width, refreshing, onRefresh, onPast }: {
   )
 }
 
-function Dots({ page, count, onGo }: { page: number; count: number; onGo: (i: number) => void }) {
+function Dots({ page, names, onGo }: { page: number; names: string[]; onGo: (i: number) => void }) {
   const t = usePaper()
-  const names = ["Today", "Upcoming workouts"]
+  const count = names.length
   return (
     <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: DOTS_BOTTOM, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 10 }}>
       {Array.from({ length: count }, (_, i) => (

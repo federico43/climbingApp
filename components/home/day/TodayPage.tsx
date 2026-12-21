@@ -143,7 +143,7 @@ export function useTodayPage({
     </View>
   )
 
-  return { key: "today", melt, footer, footerHeight: footer ? START_H : 0, content }
+  return { key: "today", name: "Today", melt, footer, footerHeight: footer ? START_H : 0, content }
 }
 
 // The column takes the room left between level 2 and Start.
