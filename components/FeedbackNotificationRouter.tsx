@@ -10,6 +10,9 @@ import { Platform } from "react-native"
 // its Coach feedback page. useLastNotificationResponse also covers a cold
 // start from the notification.
 const isFeedback = (data: unknown) => (data as { type?: unknown } | undefined)?.type === "video_feedback"
+// "You can set up your new gym" (aiProtocol action gymEnabled, docs/own-gym.md)
+// → Home, where Today shows the setup. Read fresh so the switch is seen.
+const isGymSetup = (data: unknown) => (data as { type?: unknown } | undefined)?.type === "gym_setup"
 
 export function FeedbackNotificationRouter({ hasPlan }: { hasPlan: boolean }) {
   if (Platform.OS === "web") return null
@@ -22,13 +25,14 @@ function Router({ hasPlan }: { hasPlan: boolean }) {
   const handled = useRef<string | null>(null)
 
   useEffect(() => {
-    if (!response || !isFeedback(response.notification.request.content.data)) return
+    const data = response?.notification.request.content.data
+    if (!response || !(isFeedback(data) || isGymSetup(data))) return
     const key = `${response.notification.request.identifier}|${response.notification.date}`
     if (handled.current === key) return
     handled.current = key
-    // The feedback is brand new: past the read cache, so Home finds it.
+    // The feedback (or the switch) is brand new: past the read cache, so Home finds it.
     freshReads()
-    setHomePageIntent("feedback")
+    if (isFeedback(data)) setHomePageIntent("feedback")
     router.navigate((hasPlan ? "/(tabs)/(buttonTabs)/plan" : "/(tabs)/(buttonTabs)") as any)
   }, [response, hasPlan, router])
 

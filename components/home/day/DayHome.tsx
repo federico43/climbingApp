@@ -30,6 +30,7 @@ import { addDays, localDateStr } from "@/utils/planRotation"
 import { parseHomeType, type HomeType } from "@/utils/homeType"
 import { subscribeHomePageIntent, takeHomePageIntent } from "@/utils/homePageIntent"
 import { freshReads } from "@/utils/readCache"
+import { applyGymFromRow, useGym } from "@/utils/gymStore"
 import { CARDIO_NAME, CARDIO_PLACE, CARDIO_REF, cardioMinutes, cardioParts, planLine } from "@/utils/upcoming"
 import { buildDurationHistory, summarizeBlocks, summarizeColumn } from "@/utils/workoutSummary"
 import { useFocusEffect } from "@react-navigation/native"
@@ -122,6 +123,8 @@ export function DayHome() {
     ])
     // A users row that couldn't be read (offline) changes nothing it holds.
     if (row) setDayEntries(parseDayStatus(row.dayStatus))
+    // The coach may have switched "Own gym" on (or the athlete set it up on another phone).
+    if (row) applyGymFromRow(row)
     takeServerTasks(row?.nextTasks)
     if (row) takeServerProjects(userId, row.project)
     // Jump rope only from a fresh read: otherwise the last one stays, so a

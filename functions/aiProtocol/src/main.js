@@ -6,7 +6,7 @@ import { handleClassAction, runClassCron } from "./classes.js"
 import { runMissedWorkouts } from "./missedWorkouts.js"
 import { gymNow } from "./classRules.js"
 import { PUSH_LOG_KEEP_DAYS, PUSH_LOG_TABLE, pushLogRows, toPushLogEntry } from "./pushLog.js"
-import { feedbackPushMessage, videoPushMessage } from "./videoPush.js"
+import { feedbackPushMessage, gymSetupPushMessage, videoPushMessage } from "./videoPush.js"
 import { applyDayStatus, dayStatusPush, parseEntries } from "./dayStatus.js"
 
 // Model. Haiku is cheap and plenty for turning a sentence into a structured
@@ -513,6 +513,22 @@ export default async ({ req, res, log, error }) => {
     if (!athlete) return res.json({ ok: true, notified: 0 }, 200)
     const video = fb.videoId ? await getRow(VIDEOS_TABLE, fb.videoId, log) : null
     const notified = await pushToUsers([athlete], () => feedbackPushMessage(fb, video),
+      log, error, { receiptWaitMs: RECEIPT_WAIT_MS, source: body.action })
+    return res.json({ ok: true, notified }, 200)
+  }
+
+  // ── Action: the coach switched "Own gym" on → push the athlete ──────────────
+  // body: { athleteId }. Sent by the coach's app right after it saved
+  // users.gymAccess = "on" (docs/own-gym.md). Coaches only; the athlete's row
+  // must have the switch on, so nobody can buzz someone with it off. Also the
+  // coach's "Send the push again".
+  if (body.action === "gymEnabled") {
+    const caller = await getUserRow(userId, log)
+    if (!caller || caller.role !== "coach") return res.json({ error: "Coaches only." }, 403)
+    const athleteId = typeof body.athleteId === "string" ? body.athleteId : ""
+    const athlete = athleteId && athleteId !== userId ? await getUserRow(athleteId, log) : null
+    if (!athlete || athlete.gymAccess !== "on") return res.json({ ok: true, notified: 0 }, 200)
+    const notified = await pushToUsers([athlete], () => gymSetupPushMessage(athlete),
       log, error, { receiptWaitMs: RECEIPT_WAIT_MS, source: body.action })
     return res.json({ ok: true, notified }, 200)
   }

@@ -29,7 +29,7 @@
 export const READ_TTL_MS = 3 * 60_000
 // The libraries: only the coach edits them, and those edits mark the table.
 export const LIBRARY_TTL_MS = 30 * 60_000
-const LIBRARY_TABLES = new Set(["blocks", "exercises", "spray_walls", "niveles_boulder"])
+const LIBRARY_TABLES = new Set(["blocks", "exercises", "spray_walls", "niveles_boulder", "gyms"])
 // A list nobody asked for in this long is dropped (a session history is big),
 // and at most this many are kept.
 export const IDLE_MS = 30 * 60_000

@@ -49,3 +49,15 @@ export function feedbackPushMessage(feedback, video) {
     data: { type: "video_feedback", feedbackId: feedback?.$id ?? null, videoId: feedback?.videoId ?? null },
   }
 }
+
+// The coach switched "Own gym" on (docs/own-gym.md). Federico's words: "you
+// can set up your new gym you are going to". Tap → Home, where the setup waits.
+export function gymSetupPushMessage(athlete) {
+  const set = athlete?.gymId ? "You can change the gym you climb at" : "You can set up your new gym"
+  return {
+    sound: "default",
+    title: "Your gym",
+    body: `${set}: colours first, then your spray wall. Tap to start.`,
+    data: { type: "gym_setup" },
+  }
+}

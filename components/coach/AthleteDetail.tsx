@@ -8,6 +8,7 @@ import { AthleteWorkoutBuilder } from "@/components/AthleteWorkoutBuilder"
 import { AthleteVideos } from "@/components/AthleteVideos"
 import { AthleteHomePreview } from "@/components/home/AthleteHomePreview"
 import { HomeTypeCard } from "@/components/coach/HomeTypeCard"
+import { OwnGymCard } from "@/components/coach/OwnGymCard"
 import { parseHomeType, type HomeType } from "@/utils/homeType"
 import { PlanTimelineCard } from "@/components/PlanTimelineCard"
 import { SessionDetailModal } from "@/components/SessionDetailModal"
@@ -509,6 +510,7 @@ function TheirHome({ athlete, plan, sessions, onChanged }: {
   return (
     <View>
       <HomeTypeCard athlete={athlete} onChanged={(next) => { setType(next); onChanged() }} />
+      <OwnGymCard athlete={athlete} onChanged={onChanged} />
       <AthleteHomePreview athlete={athlete} plan={plan} sessions={sessions} homeType={type} />
     </View>
   )
