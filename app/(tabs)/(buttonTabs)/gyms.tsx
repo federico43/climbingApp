@@ -104,7 +104,7 @@ export default function GymsScreen() {
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
         >
-          <SettingHelp>{"Soul Climbing isn't listed: its colours are the app's own. Editing a gym changes it for everyone who climbs there."}</SettingHelp>
+          <SettingHelp>{"Trepa isn't listed: its colours are the app's own. Editing a gym changes it for everyone who climbs there."}</SettingHelp>
           {list === null ? (
             <ActivityIndicator style={{ marginTop: 30 }} color={t.mintDeep} />
           ) : list.length === 0 ? (

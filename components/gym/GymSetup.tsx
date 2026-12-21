@@ -300,7 +300,7 @@ function SetupPages({ userId, flash, edit, admin, wallOnly, onClose, onSaved }: 
 
   let footer: React.ReactNode = null
   if (step === "pick") {
-    footer = <StartBar label={picked === SOUL_GYM_ID ? "Use Soul's colours" : "Next · Spray wall"} sub={picked ? (myFlash ? "Colours and flash level" : "Pick your flash level") : "Pick a gym first"} disabled={!picked || !myFlash || saving} onPress={saveColours} />
+    footer = <StartBar label={picked === SOUL_GYM_ID ? "Use Trepa's colours" : "Next · Spray wall"} sub={picked ? (myFlash ? "Colours and flash level" : "Pick your flash level") : "Pick a gym first"} disabled={!picked || !myFlash || saving} onPress={saveColours} />
   } else if (step === "build") {
     footer = <StartBar label={edit ? "Save" : "Next · Spray wall"} sub={problem ?? (myFlash || adminEdit ? `${colours.length} colours` : "Pick your flash level")} disabled={!!problem || (!myFlash && !adminEdit) || saving} onPress={saveColours} />
   } else if (step === "wall") {

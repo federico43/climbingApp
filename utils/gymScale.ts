@@ -14,7 +14,7 @@
 import { MAX_SCALE_STEPS, MIN_SCALE_STEPS, SCALE_KEYS, SOUL_SCALE, type BoulderLevelOption } from "@/utils/boulderColours"
 
 export const SOUL_GYM_ID = "soul"
-export const SOUL_GYM_NAME = "Soul Climbing"
+export const SOUL_GYM_NAME = "Trepa" // where Soul Climbing trains (Federico 2026-12-21)
 export const GYM_NAME_MAX = 80
 
 export interface GymColour {
@@ -39,7 +39,7 @@ export const GYM_SWATCHES: { name: string; swatch: string }[] = [
   { name: "Black", swatch: SOUL_SCALE[5].color },
 ]
 
-// Soul's colours as a gym's (what "Soul Climbing" shows in the picker).
+// Soul's colours as a gym's (what "Trepa" shows in the picker).
 export const SOUL_COLOURS: GymColour[] = SOUL_SCALE.map((o) => ({ name: o.label, swatch: o.color }))
 
 const HEX = /^#[0-9a-fA-F]{6}$/

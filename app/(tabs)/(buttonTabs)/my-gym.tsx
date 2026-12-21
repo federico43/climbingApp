@@ -57,7 +57,7 @@ export default function MyGymScreen() {
   return (
     <ScreenGradient>
       <SafeAreaView style={styles.safe} edges={["top"]}>
-        <SubScreenHeader title="My gym" name="My gym" hero={name} l2={gym.gym ? `${gym.gym.colours.length} colours · ${walls.length} ${walls.length === 1 ? "wall" : "walls"}` : gym.pending ? "Set it up in 3 steps" : "Soul's colours and walls"} />
+        <SubScreenHeader title="My gym" name="My gym" hero={name} l2={gym.gym ? `${gym.gym.colours.length} colours · ${walls.length} ${walls.length === 1 ? "wall" : "walls"}` : gym.pending ? "Set it up in 3 steps" : "Trepa's colours and walls"} />
         <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 40 }]} showsVerticalScrollIndicator={false}>
           {gym.pending ? (
             <PaperRow first name="Set up your gym" line="Colours first, then your spray wall." onPress={() => setOpen({ mode: "setup" })} />
@@ -75,7 +75,7 @@ export default function MyGymScreen() {
                   ))}
                 </View>
               ) : (
-                <SettingHelp>{"Soul Climbing's colours: Orange to Black."}</SettingHelp>
+                <SettingHelp>{"Trepa's colours: Orange to Black."}</SettingHelp>
               )}
               <PaperRow first name="Your flash level" value={flash ? colourLabel(flash) : "Not set"} style={{ marginTop: 10 }} />
               {/* Only the athlete who built it (Federico 2026-12-21); the coach edits any gym from Settings › Gyms. */}

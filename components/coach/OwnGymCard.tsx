@@ -61,7 +61,7 @@ export function OwnGymCard({ athlete, onChanged }: { athlete: AppUser; onChanged
 
   const summary = !on ? null
     : !picked ? `Not set up yet.${sent ? " Push sent." : ""}`
-    : picked === SOUL_GYM_ID ? `${SOUL_GYM_NAME}: Soul's colours and walls.`
+    : picked === SOUL_GYM_ID ? `${SOUL_GYM_NAME}: its colours and walls.`
     : status?.gym ? `${status.gym.name} · ${status.gym.colours.length} colours · ${status.walls} ${status.walls === 1 ? "wall" : "walls"}`
     : "Loading their gym…"
 
@@ -77,7 +77,7 @@ export function OwnGymCard({ athlete, onChanged }: { athlete: AppUser; onChanged
           <SettingHelp>
             {on
               ? "On: they set up their gym's colours and spray wall from Today. Their workouts use those colours."
-              : "Off: they use Soul's colours and walls. On sends them a push to set up their gym."}
+              : "Off: they use Trepa's colours and walls. On sends them a push to set up their gym."}
           </SettingHelp>
         </View>
         <PaperSwitch value={on} onValueChange={toggle} label="Own gym" disabled={saving} />
