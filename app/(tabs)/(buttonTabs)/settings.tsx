@@ -67,7 +67,7 @@ export default function SettingsScreen() {
   // "Own gym" (docs/own-gym.md): My gym shows once the coach switched it on;
   // classes are Soul's, so My week hides for an athlete at another gym.
   const gym = useGym()
-  const atOwnGym = role !== "coach" && !!gym.gymId
+  const atOwnGym = !!gym.gymId
 
   const [todayCheckin, setTodayCheckin] = useState<CheckinRow | null>(null)
   const [checkinVisible, setCheckinVisible] = useState(false)
@@ -100,7 +100,7 @@ export default function SettingsScreen() {
             onPress={() => router.push(r.route as any)}
           />
         ))}
-        {role !== "coach" && gym.access && (
+        {gym.access && (
           <PaperRow
             name="My gym"
             value={gym.pending ? "Set it up" : gym.gym?.name ?? SOUL_GYM_NAME}

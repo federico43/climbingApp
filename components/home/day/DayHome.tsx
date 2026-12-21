@@ -254,7 +254,7 @@ export function DayHome() {
   // Today's main thing, like a workout; today's workout moves under "Also today".
   const gym = useGym()
   const [gymSetupOpen, setGymSetupOpen] = useState(false)
-  const gymSetup = role === "athlete" && gym.pending
+  const gymSetup = gym.pending
   const model: TodayModel = gymSetup ? GYM_SETUP_MODEL : dayModel
   const ropeToday = !gymSetup && model.kind === "cardio"
   const plannedMain = view.state === "planned" ? (view.main?.workout as ProtocolRow | null) ?? null : null

@@ -1,7 +1,6 @@
 // Which gym's walls and sequences this phone shows (docs/own-gym.md): null
 // = Soul's. Set by utils/gymStore.ts from the signed-in user's row; read by
-// the spray wall / sequence queries (services/BoulderGraphService.tsx). A
-// coach's phone stays on Soul. No imports: both sides read it without a cycle.
+// the spray wall / sequence queries (services/BoulderGraphService.tsx). No imports: both sides read it without a cycle.
 
 let current: string | null = null
 

@@ -1,7 +1,8 @@
 // The signed-in athlete's own gym on this phone (docs/own-gym.md): whether
 // the coach switched it on, the gym they picked, and its colours. Applying
 // it swaps the app's colour scale (utils/boulderColours.ts) and the walls /
-// sequences shown (utils/gymScope.ts). A coach's phone always stays on Soul.
+// sequences shown (utils/gymScope.ts). A coach's phone stays on Soul unless
+// their own row has the switch on.
 // The last gym is kept on the phone, so colours are right before (or
 // without) a connection.
 
@@ -49,14 +50,11 @@ function remember(gym: Gym | null) {
   ;(gym ? AsyncStorage.setItem(CACHE_KEY, JSON.stringify(gym)) : AsyncStorage.removeItem(CACHE_KEY)).catch(() => {})
 }
 
-// From a freshly read users row (sign-in, Home load). Coaches stay on Soul.
-export async function applyGymFromRow(row: (GymFields & { role?: string | null }) | null | undefined): Promise<void> {
+// From a freshly read users row (sign-in, Home load). Any account whose own
+// row has the switch on, a coach's too (Federico tests on his coach account,
+// 2026-12-21); a coach with it off stays on Soul, like every other account.
+export async function applyGymFromRow(row: GymFields | null | undefined): Promise<void> {
   if (!row) return
-  if (row.role === "coach") {
-    if (state.gymId || state.access) set({ access: false, pending: false, gymId: null, gym: null })
-    remember(null)
-    return
-  }
   const access = gymAccessOn(row)
   const pending = gymSetupPending(row)
   const gymId = effectiveGymId(row)

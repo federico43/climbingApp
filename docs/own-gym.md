@@ -26,7 +26,7 @@ The script also adds `create`/`update` for signed-in users on `spray_walls` (ath
 
 ## Colours by position
 
-A gym's colours are saved by position (`SCALE_KEYS` in `utils/boulderColours.ts`): its 1st colour is stored as `orange`, its 2nd as `blue`… So every rule (±steps, flash level, 4×4, warm-ups, sequence levels: level N = Nth colour) works unchanged, and changing gym keeps the flash level's place. On the athlete's phone `utils/gymStore.ts` swaps the gym's names and swatches into `BoulderLevelOptions` (`setActiveScale`), and `utils/gymScope.ts` makes spray wall and sequence lists show only that gym's (Soul's for everyone else, and always on a coach's phone).
+A gym's colours are saved by position (`SCALE_KEYS` in `utils/boulderColours.ts`): its 1st colour is stored as `orange`, its 2nd as `blue`… So every rule (±steps, flash level, 4×4, warm-ups, sequence levels: level N = Nth colour) works unchanged, and changing gym keeps the flash level's place. On the athlete's phone `utils/gymStore.ts` swaps the gym's names and swatches into `BoulderLevelOptions` (`setActiveScale`), and `utils/gymScope.ts` makes spray wall and sequence lists show only that gym's (Soul's for everyone else; a coach account too, unless its own row has the switch on, which is how Federico tests it).
 
 On the coach's phone grades stay in Soul's names: for a gym athlete, Orange means their 1st colour, Blue their 2nd… The Own gym card says so with their colours.
 

@@ -526,7 +526,8 @@ export default async ({ req, res, log, error }) => {
     const caller = await getUserRow(userId, log)
     if (!caller || caller.role !== "coach") return res.json({ error: "Coaches only." }, 403)
     const athleteId = typeof body.athleteId === "string" ? body.athleteId : ""
-    const athlete = athleteId && athleteId !== userId ? await getUserRow(athleteId, log) : null
+    // A coach's own account too (testing on their own phone).
+    const athlete = athleteId ? await getUserRow(athleteId, log) : null
     if (!athlete || athlete.gymAccess !== "on") return res.json({ ok: true, notified: 0 }, 200)
     const notified = await pushToUsers([athlete], () => gymSetupPushMessage(athlete),
       log, error, { receiptWaitMs: RECEIPT_WAIT_MS, source: body.action })
