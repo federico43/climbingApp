@@ -1,4 +1,6 @@
+import { ScreenTop } from "@/components/paper/ScreenTop"
 import { K as C, KF } from "@/components/schedule/calTheme"
+import { Hatch } from "@/components/schedule/WeekGrid"
 import { Ionicons } from "@expo/vector-icons"
 import React from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
@@ -18,6 +20,15 @@ export function monthTitle(dates: Date[]): string {
   return `${MONTHS[a.getMonth()]} – ${MONTHS[b.getMonth()]} ${b.getFullYear()}`
 }
 
+// "7 – 13 Dec", or "28 Dec – 3 Jan" across two months.
+export function weekRange(dates: Date[]): string {
+  const a = dates[0]
+  const b = dates[dates.length - 1]
+  return a.getMonth() === b.getMonth()
+    ? `${a.getDate()} – ${b.getDate()} ${MONTHS[b.getMonth()]}`
+    : `${a.getDate()} ${MONTHS[a.getMonth()]} – ${b.getDate()} ${MONTHS[b.getMonth()]}`
+}
+
 // "NOVEMBER" (or "NOV – DEC") for the poster title.
 export function monthName(dates: Date[]): string {
   const a = dates[0]
@@ -25,12 +36,16 @@ export function monthName(dates: Date[]): string {
   return (a.getMonth() === b.getMonth() ? MONTHS_LONG[a.getMonth()] : `${MONTHS[a.getMonth()]} – ${MONTHS[b.getMonth()]}`).toUpperCase()
 }
 
-// Google-Calendar-style header: back, poster month, Today, ‹ › weeks, extras.
+// The calendar's top on the paper (restyle 4a): Back (or nothing in a tab),
+// the mono screen name, level 1 = what the week is (the athlete: their
+// classes; the coach: This week / Next week), level 2 under it. Then the
+// athlete's This week / Next week toggle (`toggle`), or the coach's ‹ ›
+// with Today and the week's summary in mono.
 // Only this week and next week exist (the coach plans one week ahead).
 // With `onPast` (the coach), ‹ goes on back from this week to weeks gone
 // by, up to `maxBack` weeks; `back` is how many weeks back is shown.
 export function CalendarHeader({
-  title, week, canNext, onWeek, onBack, right, summary, back = 0, maxBack = 0, onPast,
+  title, week, canNext, onWeek, onBack, right, summary, back = 0, maxBack = 0, onPast, name, hero, l2, toggle,
 }: {
   title: string
   week: "this" | "next" | "past"
@@ -42,6 +57,14 @@ export function CalendarHeader({
   back?: number
   maxBack?: number
   onPast?: (back: number) => void
+  // The mono name next to Back (default: the month).
+  name?: string
+  // Level 1 (default: This week / Next week / Last week).
+  hero?: string
+  // Level 2 (default: the summary, with the toggle).
+  l2?: string
+  // This week / Next week as a toggle instead of ‹ ›.
+  toggle?: boolean
 }) {
   const past = week === "past"
   const canPrev = week === "next" || (!!onPast && (past ? back < maxBack : maxBack > 0))
@@ -50,37 +73,48 @@ export function CalendarHeader({
   const canGoNext = past || (week === "this" && canNext)
   const word = past ? (back === 1 ? "Last week" : `${back} weeks ago`) : week === "this" ? "This week" : "Next week"
   return (
-    <View style={s.head}>
-      <View style={s.headRow}>
-        {onBack && (
-          <Pressable onPress={onBack} hitSlop={10} accessibilityLabel="Back">
-            <Ionicons name="chevron-back" size={22} color={C.textSecondary} />
-          </Pressable>
-        )}
-        <View style={{ flex: 1 }}>
-          {/* Chromatic offset copies behind the poster title (design system). */}
-          <View>
-            <Text style={[s.poster, s.posterA]} numberOfLines={1}>{title}</Text>
-            <Text style={[s.poster, s.posterB]} numberOfLines={1}>{title}</Text>
-            <Text style={s.poster} numberOfLines={1}>{title}</Text>
+    <View>
+      <ScreenTop
+        back={onBack ? "back" : "none"}
+        onBack={onBack}
+        name={name ?? title}
+        hero={hero ?? word}
+        l2={l2 ?? (toggle ? summary : undefined)}
+        heroLines={1}
+        right={right ? <View style={s.right}>{right}</View> : undefined}
+      />
+      <View style={s.nav}>
+        {toggle ? (
+          <WeekSwitch value={week === "next" ? "next" : "this"} onChange={onWeek} nextNote={canNext ? null : "Not out yet"} />
+        ) : (
+          <View style={s.navRow}>
+            <NavCircle icon="chevron-back" label="Week before" disabled={!canPrev} onPress={prev} />
+            <NavCircle icon="chevron-forward" label="Week after" disabled={!canGoNext} onPress={next} />
+            {week !== "this" && (
+              <Pressable style={({ pressed }) => [s.todayBtn, pressed && { opacity: 0.7 }]} onPress={() => onWeek("this")} accessibilityRole="button">
+                <Text style={s.todayText}>Today</Text>
+              </Pressable>
+            )}
+            {summary ? <Text style={s.summary} numberOfLines={2}>{summary}{!canNext && week === "this" ? " · next not out yet" : ""}</Text> : null}
           </View>
-        </View>
-        {right}
+        )}
       </View>
-      <View style={s.headRow}>
-        <Pressable style={[s.todayBtn, week === "this" && { opacity: 0.5 }]} disabled={week === "this"} onPress={() => onWeek("this")}>
-          <Text style={s.todayText}>Today</Text>
-        </Pressable>
-        <Pressable hitSlop={8} disabled={!canPrev} onPress={prev} accessibilityLabel="Week before">
-          <Ionicons name="chevron-back" size={20} color={canPrev ? C.textPrimary : C.textMuted} />
-        </Pressable>
-        <Pressable hitSlop={8} disabled={!canGoNext} onPress={next} accessibilityLabel="Week after">
-          <Ionicons name="chevron-forward" size={20} color={canGoNext ? C.textPrimary : C.textMuted} />
-        </Pressable>
-        <Text style={s.weekWord}>{word}{!canNext && week === "this" ? " · next not out yet" : ""}</Text>
-      </View>
-      {summary ? <Text style={s.summary}>{summary}</Text> : null}
     </View>
+  )
+}
+
+function NavCircle({ icon, label, disabled, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; disabled: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [s.circle, disabled && { opacity: 0.35 }, pressed && { backgroundColor: C.surfaceHigh }]}
+    >
+      <Ionicons name={icon} size={18} color={C.ink} />
+    </Pressable>
   )
 }
 
@@ -108,6 +142,7 @@ export function WeekSwitch({
             disabled={off}
             onPress={() => onChange(w)}
             style={[s.switchBtn, on && s.switchOn, off && { opacity: 0.4 }]}
+            accessibilityRole="tab"
             accessibilityState={{ selected: on, disabled: off }}
           >
             <Text style={[s.switchText, on && s.switchTextOn]}>{w === "this" ? "This week" : "Next week"}</Text>
@@ -119,13 +154,13 @@ export function WeekSwitch({
 }
 
 export type LegendKey = "mine" | "open" | "full" | "pending" | "request" | "blocked"
-const LEGEND: Record<LegendKey, { label: string; swatch: object }> = {
-  mine: { label: "Yours", swatch: { backgroundColor: C.green } },
-  open: { label: "Open", swatch: { backgroundColor: C.openBg, borderWidth: 1, borderColor: "rgba(255,255,255,0.14)" } },
-  full: { label: "Full", swatch: { backgroundColor: "#1B1821", borderWidth: 1, borderColor: C.border } },
-  pending: { label: "Pending", swatch: { borderWidth: 1.5, borderColor: C.green, borderStyle: "dashed" } },
-  request: { label: "Has a request", swatch: { backgroundColor: C.green, width: 10, height: 10, borderRadius: 3 } },
-  blocked: { label: "Coach away", swatch: { backgroundColor: "#141118", borderWidth: 1, borderColor: C.border } },
+const LEGEND: Record<LegendKey, { label: string; swatch: object; hatch?: "full" | "off" }> = {
+  mine: { label: "Yours", swatch: { backgroundColor: C.green, borderWidth: 1, borderColor: "rgba(29,20,48,0.18)" } },
+  open: { label: "Open", swatch: { backgroundColor: C.openBg, borderWidth: 1.5, borderColor: C.ink } },
+  full: { label: "Full", swatch: { backgroundColor: C.surfaceHigh, borderWidth: 1, borderColor: C.outline }, hatch: "full" },
+  pending: { label: "Pending", swatch: { borderWidth: 1.5, borderColor: C.greenDeep, borderStyle: "dashed" } },
+  request: { label: "Has a request", swatch: { backgroundColor: C.green, borderWidth: 1, borderColor: C.ink, width: 12, height: 10 } },
+  blocked: { label: "Coach away", swatch: { borderWidth: 1, borderColor: C.border }, hatch: "off" },
 }
 
 // What the colors mean, always on screen (new athletes don't read pop-ups).
@@ -134,7 +169,7 @@ export function Legend({ keys }: { keys: LegendKey[] }) {
     <View style={s.legend}>
       {keys.map((k) => (
         <View key={k} style={s.legendItem}>
-          <View style={[s.swatch, LEGEND[k].swatch]} />
+          <View style={[s.swatch, LEGEND[k].swatch]}>{LEGEND[k].hatch && <Hatch strong={LEGEND[k].hatch === "full"} />}</View>
           <Text style={s.legendText}>{LEGEND[k].label}</Text>
         </View>
       ))}
@@ -161,7 +196,7 @@ export function PersonRow({
 }: { name: string; you?: boolean; sub?: string; subLow?: boolean; tag?: string; right?: React.ReactNode }) {
   return (
     <View style={s.person}>
-      <View style={[s.avatar, you && { backgroundColor: C.green }]}>
+      <View style={[s.avatar, you && { backgroundColor: C.green, borderColor: C.ink }]}>
         <Text style={[s.avatarText, you && { color: C.onMint }]}>{name[0]?.toUpperCase()}</Text>
       </View>
       <View style={{ flex: 1 }}>
@@ -169,7 +204,7 @@ export function PersonRow({
           <Text style={[s.personName, { flex: 0, flexShrink: 1 }]} numberOfLines={1}>{you ? `${name} (you)` : name}</Text>
           {tag ? <Text style={s.personTag}>{tag}</Text> : null}
         </View>
-        {sub ? <Text style={[s.rowSub, subLow && { color: C.red }]}>{sub}</Text> : null}
+        {sub ? <Text style={[s.rowSub, subLow && { color: C.ink, fontFamily: KF.bold }]}>{sub}</Text> : null}
       </View>
       {right}
     </View>
@@ -180,10 +215,10 @@ export function PersonRow({
 export function OpenSpot({ label = "Free spot", onPress }: { label?: string; onPress?: () => void }) {
   return (
     <Pressable style={s.person} disabled={!onPress} onPress={onPress}>
-      <View style={[s.avatar, s.avatarOpen]}>
-        <Ionicons name={onPress ? "add" : "person-outline"} size={16} color={onPress ? C.green : C.textMuted} />
+      <View style={[s.avatar, s.avatarOpen, onPress && { borderColor: C.ink }]}>
+        {onPress ? <Ionicons name="add" size={15} color={C.ink} /> : null}
       </View>
-      <Text style={[s.personName, { color: onPress ? C.green : C.textMuted }]}>{label}</Text>
+      <Text style={[s.personName, { color: onPress ? C.ink : C.textMuted }, onPress && s.openLink]}>{label}</Text>
     </Pressable>
   )
 }
@@ -202,7 +237,7 @@ export function RepeatChoice({
 }) {
   const opt = (on: boolean, label: string, value: boolean, off?: string | null) => (
     <Pressable style={[s.radio, off ? { opacity: 0.45 } : null]} disabled={!!off} onPress={() => onChange(value)}>
-      <Ionicons name={on ? "radio-button-on" : "radio-button-off"} size={20} color={on ? C.green : C.textSecondary} />
+      <Ionicons name={on ? "radio-button-on" : "radio-button-off"} size={20} color={on ? C.ink : C.textMuted} />
       <View style={{ flex: 1 }}>
         <Text style={s.rowText}>{label}</Text>
         {off ? <Text style={s.rowSub}>{off}</Text> : null}
@@ -218,33 +253,32 @@ export function RepeatChoice({
 }
 
 const s = StyleSheet.create({
-  head: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 6, gap: 8 },
-  headRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  poster: { fontFamily: KF.poster, fontSize: 44, lineHeight: 44, color: C.textPrimary, letterSpacing: -0.8 },
-  posterA: { position: "absolute", left: -2, top: 1, color: "rgba(138,214,162,0.8)" },
-  posterB: { position: "absolute", left: 2, top: -1, color: "rgba(80,96,255,0.85)" },
-  todayBtn: { borderWidth: 1, borderColor: C.border, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 6 },
-  todayText: { fontFamily: KF.bold, fontSize: 13, color: C.textPrimary },
-  weekWord: { flex: 1, fontFamily: KF.bold, fontSize: 14, color: C.textPrimary },
-  summary: { fontFamily: KF.mono, fontSize: 11, color: C.label },
-  switch: { flexDirection: "row", backgroundColor: C.surface, borderRadius: 12, padding: 3, gap: 3 },
-  switchBtn: { flex: 1, paddingVertical: 8, borderRadius: 9, alignItems: "center" },
-  switchOn: { backgroundColor: C.surfaceHigh },
-  switchText: { fontSize: 13, fontWeight: "700", color: C.textSecondary },
-  switchTextOn: { color: C.textPrimary },
-  legend: { flexDirection: "row", flexWrap: "wrap", columnGap: 14, rowGap: 6, paddingHorizontal: 16, paddingVertical: 10, borderTopWidth: 1, borderTopColor: C.border },
+  right: { flexDirection: "row", alignItems: "center", gap: 8 },
+  nav: { paddingHorizontal: 24, paddingTop: 14, paddingBottom: 10 },
+  navRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  circle: { width: 36, height: 36, borderRadius: 18, borderWidth: 1.5, borderColor: C.outline, alignItems: "center", justifyContent: "center" },
+  todayBtn: { height: 36, borderRadius: 18, borderWidth: 1.5, borderColor: C.outline, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+  todayText: { fontFamily: KF.bold, fontSize: 13, color: C.ink },
+  summary: { flex: 1, textAlign: "right", fontFamily: KF.mono, fontSize: 9.5, lineHeight: 14, letterSpacing: 0.8, color: C.textMuted, textTransform: "uppercase" },
+  switch: { flexDirection: "row", borderWidth: 1.5, borderColor: "rgba(29,20,48,0.14)", borderRadius: 26, padding: 4, gap: 4 },
+  switchBtn: { flex: 1, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  switchOn: { backgroundColor: C.ink },
+  switchText: { fontFamily: KF.bold, fontSize: 13, color: C.ink },
+  switchTextOn: { color: C.onInk },
+  legend: { flexDirection: "row", flexWrap: "wrap", columnGap: 14, rowGap: 8, paddingHorizontal: 24, paddingVertical: 12, borderTopWidth: 1, borderTopColor: C.border },
   legendItem: { flexDirection: "row", alignItems: "center", gap: 6 },
-  swatch: { width: 16, height: 12, borderRadius: 3 },
-  legendText: { fontFamily: KF.mono, fontSize: 11, color: C.label },
+  swatch: { width: 16, height: 12, borderRadius: 3, overflow: "hidden" },
+  legendText: { fontFamily: KF.mono, fontSize: 9.5, letterSpacing: 1, color: C.textMuted, textTransform: "uppercase" },
   row: { flexDirection: "row", alignItems: "flex-start", gap: 14 },
-  rowText: { fontSize: 15, color: C.textPrimary, fontWeight: "600" },
-  rowSub: { fontSize: 12.5, color: C.textSecondary, marginTop: 2 },
-  person: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 6 },
-  avatar: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.surfaceHigh, alignItems: "center", justifyContent: "center" },
-  avatarOpen: { backgroundColor: "transparent", borderWidth: 1, borderColor: C.border, borderStyle: "dashed" },
-  avatarText: { fontSize: 13, fontWeight: "800", color: C.textSecondary },
-  personTag: { fontFamily: KF.mono, fontSize: 9.5, color: C.label, borderWidth: 1, borderColor: C.border, borderRadius: 6, paddingHorizontal: 4, paddingVertical: 1 },
-  personName: { flex: 1, fontSize: 15, fontWeight: "600", color: C.textPrimary },
-  radioBox: { backgroundColor: C.surfaceHigh, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 4 },
+  rowText: { fontFamily: KF.bold, fontSize: 15, color: C.textPrimary },
+  rowSub: { fontFamily: KF.body, fontSize: 12.5, color: C.textMuted, marginTop: 2 },
+  person: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 9, borderTopWidth: 1, borderTopColor: C.border },
+  avatar: { width: 32, height: 32, borderRadius: 16, borderWidth: 1.5, borderColor: C.outline, alignItems: "center", justifyContent: "center" },
+  avatarOpen: { borderStyle: "dashed" },
+  avatarText: { fontFamily: KF.black, fontSize: 13, color: C.ink },
+  personTag: { fontFamily: KF.mono, fontSize: 8, letterSpacing: 0.8, textTransform: "uppercase", color: C.ink, borderWidth: 1.5, borderColor: C.outline, borderRadius: 9, paddingHorizontal: 6, paddingVertical: 2, overflow: "hidden" },
+  personName: { flex: 1, fontFamily: KF.bold, fontSize: 15, color: C.textPrimary },
+  openLink: { textDecorationLine: "underline" },
+  radioBox: { borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.border, paddingVertical: 2 },
   radio: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
 })

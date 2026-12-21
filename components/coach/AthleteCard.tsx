@@ -1,4 +1,7 @@
-import { paperSheet, useSheet } from "@/theme/paper/legacy"
+import { onInk, paperSheet, usePaperScope, useSheet } from "@/theme/paper/legacy"
+import { font } from "@/theme/paper/tokens"
+import { Options } from "@/components/paper/Options"
+import { SettingHelp, SettingName } from "@/components/paper/PaperRows"
 import { BoulderLevelOptions } from "@/components/ProjectPickerModal"
 import { cardSheet } from "@/components/coach/styles"
 import { EdgeLiftMaxSection } from "@/components/coach/EdgeLiftMaxSection"
@@ -20,6 +23,7 @@ export function AthleteCard({ athlete, flashLevel, onPickFlashLevel, onHomeworkC
 }) {
   const card = useSheet(cardSheet)
   const styles = useSheet(stylesSheet)
+  const P = usePaperScope()
   const [todayCheckin, setTodayCheckin] = useState<CheckinRow | null>(null)
 
   useEffect(() => {
@@ -31,7 +35,7 @@ export function AthleteCard({ athlete, flashLevel, onPickFlashLevel, onHomeworkC
 
   return (
     <View style={card.card}>
-      <Text style={card.title}>Athlete</Text>
+      <View style={card.headerRow}><Text style={card.title}>Athlete</Text></View>
       {todayCheckin && (
         <View style={styles.checkinRow}>
           <Text style={styles.checkinLabel}>Today</Text>
@@ -39,6 +43,22 @@ export function AthleteCard({ athlete, flashLevel, onPickFlashLevel, onHomeworkC
           <Text style={styles.checkinStat}>Ate: {todayCheckin.ate ? "Yes" : "Not yet"}</Text>
         </View>
       )}
+      {P ? (
+        // Paper (§5): the setting's name, one line of help, the colours as
+        // equal boxes with a dot (tap the picked one again to clear).
+        <View>
+          <SettingName style={{ marginTop: 8 }}>Flash level</SettingName>
+          <SettingHelp>Hardest colour they reliably flash. Tap again to clear.</SettingHelp>
+          <Options
+            label="Flash level"
+            columns={3}
+            options={BoulderLevelOptions.map((g) => ({ key: g.value, label: g.label, dot: g.color }))}
+            value={flashLevel}
+            onChange={onPickFlashLevel}
+            style={{ marginTop: 12 }}
+          />
+        </View>
+      ) : (
       <View style={{ gap: 6 }}>
         <Text style={styles.label}>Flash level</Text>
         <Text style={card.sub}>Hardest colour they reliably flash. Tap again to clear.</Text>
@@ -57,6 +77,9 @@ export function AthleteCard({ athlete, flashLevel, onPickFlashLevel, onHomeworkC
             )
           })}
         </View>
+      </View>
+      )}
+      <View>
         <DensityFlashSuggestion athleteId={athlete.$id} flashLevel={flashLevel} onApply={onPickFlashLevel} />
       </View>
       <EdgeLiftMaxSection athlete={athlete} onHomeworkChanged={onHomeworkChanged} />
@@ -137,10 +160,12 @@ export function useFlashLevel(athlete: AppUser): [string | null, (value: string)
   return [level, pick]
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
+const stylesSheet = paperSheet((C, P) => StyleSheet.create({
   checkinRow: { flexDirection: "row", alignItems: "center", gap: 14 },
-  checkinLabel: { fontSize: 12, fontWeight: "700", color: C.green },
-  checkinStat: { fontSize: 13.5, fontWeight: "600", color: C.textSecondary },
+  checkinLabel: P
+    ? { fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase", color: P.muted }
+    : { fontSize: 12, fontWeight: "700", color: C.green },
+  checkinStat: P ? { fontFamily: font.bold, fontSize: 15, color: P.ink } : { fontSize: 13.5, fontWeight: "600", color: C.textSecondary },
   label: { fontSize: 14, fontWeight: "700", color: C.textPrimary },
   chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 },
   gradeChip: {
@@ -149,11 +174,12 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   },
   gradeDot: { width: 9, height: 9, borderRadius: 5 },
   gradeText: { fontSize: 12.5, color: C.textSecondary },
-  densityBox: {
-    flexDirection: "row", alignItems: "center", gap: 10, marginTop: 6,
-    borderWidth: 1, borderColor: C.border, borderRadius: 10, padding: 10,
-  },
-  densityTitle: { fontSize: 13, fontWeight: "700", color: C.textPrimary },
-  applyBtn: { backgroundColor: C.green, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6 },
-  applyText: { fontSize: 13, fontWeight: "700", color: C.bg },
+  densityBox: P
+    ? { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: P.hairline }
+    : { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 6, borderWidth: 1, borderColor: C.border, borderRadius: 10, padding: 10 },
+  densityTitle: P ? { fontFamily: font.bold, fontSize: 15, color: P.ink } : { fontSize: 13, fontWeight: "700", color: C.textPrimary },
+  applyBtn: P
+    ? { backgroundColor: P.ink, borderRadius: 999, paddingHorizontal: 16, minHeight: 36, justifyContent: "center" }
+    : { backgroundColor: C.green, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6 },
+  applyText: { fontSize: 13, fontWeight: "700", color: P ? onInk(P) : C.bg },
 }))

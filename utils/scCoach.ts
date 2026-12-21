@@ -23,7 +23,7 @@ export interface CoachExerciseView {
   swaps: ScSwap[]
 }
 
-type LibraryRow = ChainMember & { loadStep?: number | null; type?: string; settingHarder?: string; settingEasier?: string }
+type LibraryRow = ChainMember & { loadStep?: number | null; type?: string; settingHarder?: string; settingEasier?: string; movementType?: string }
 
 const HISTORY_LIMIT = 5
 // Enough older sessions behind the shown ones to judge them: deload / stall
@@ -64,9 +64,10 @@ function effortText(rounds: LoggedRound[]): string {
   return EFFORTS.filter((k) => counts.has(k)).map((k) => `${counts.get(k)} ${EFFORT_LABEL[k]}`).join(" · ")
 }
 
-function loadText(weight: number | undefined, levelName: string | undefined, unit: WeightUnit): string | undefined {
-  if (levelName) return levelName
-  return weight ? `${weight} ${unit}` : undefined
+// Joints and balance (reps only) add the reps to try: "5 kg · 9 reps".
+function loadText(weight: number | undefined, levelName: string | undefined, unit: WeightUnit, reps?: number): string | undefined {
+  const load = levelName || (weight ? `${weight} ${unit}` : undefined)
+  return reps != null ? [load, `${reps} reps`].filter(Boolean).join(" · ") : load
 }
 
 export function coachExerciseView(
@@ -87,7 +88,7 @@ export function coachExerciseView(
   // Session i judged on the sessions up to it — the history the athlete's
   // own prefill would have seen (planNextForFocus picks the focus).
   const planAt = (i: number, when: "last time" | "that day", ex = entries[i]) =>
-    planNextForFocus({ focus: ex.focus, reps: ex.prescribed, unit: ex.unit, setting }, chain, loadStep, unit, entries.slice(i), when)
+    planNextForFocus({ focus: ex.focus, reps: ex.prescribed, unit: ex.unit, movementType: row?.movementType, setting }, chain, loadStep, unit, entries.slice(i), when)
 
   const rows: CoachSessionRow[] = entries.slice(0, HISTORY_LIMIT).map((e, i) => {
     const result = planAt(i, "that day")
@@ -98,7 +99,7 @@ export function coachExerciseView(
       date: e.date,
       focusLabel: e.focus ? FOCUS_LABEL[e.focus as Focus] : undefined,
       exerciseName: e.exerciseName,
-      suggested: before ? loadText(before.weight, before.level?.name, unit) : undefined,
+      suggested: before ? loadText(before.weight, before.level?.name, unit, before.reps) : undefined,
       did: did(e, unit),
       result: result.note || "Not enough logged to judge",
     }

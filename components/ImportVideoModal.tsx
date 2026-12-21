@@ -1,4 +1,7 @@
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
+import { Options, PaperSwitch, StartBar } from "@/components/paper"
+import { PaperSheet } from "@/components/paper/PaperSheet"
+import { SettingHelp, SettingName } from "@/components/paper/PaperRows"
 import { BLOCK_ICONS, BLOCK_LABELS, BlockType } from "@/components/workoutBlocks"
 import { Ionicons } from "@expo/vector-icons"
 import * as VideoThumbnails from "expo-video-thumbnails"
@@ -38,6 +41,7 @@ interface Props {
 
 export function ImportVideoModal({ visible, videoUri, onClose, onImport }: Props) {
   const C = useC()
+  const P = usePaperScope()
   const styles = useSheet(stylesSheet)
   const [thumbnail, setThumbnail] = useState<string | null>(null)
   const [selectedType, setSelectedType] = useState<BlockType | null>(null)
@@ -66,6 +70,47 @@ export function ImportVideoModal({ visible, videoUri, onClose, onImport }: Props
     } finally {
       setSaving(false)
     }
+  }
+
+  // Paper (restyle batch 5): a paper sheet over Videos, the kind as
+  // Options, Send to coach as a switch, the ink bar.
+  if (P) {
+    return (
+      <PaperSheet
+        visible={visible}
+        onClose={saving ? () => {} : onClose}
+        title="Add video"
+        sub="To your videos"
+        footer={
+          <StartBar
+            label={saving ? "Adding…" : "Add to library"}
+            sub={selectedType ? BLOCK_LABELS[selectedType] : "Pick what kind it is"}
+            icon="checkmark"
+            onPress={handleConfirm}
+            disabled={!selectedType || saving}
+          />
+        }
+      >
+        <View style={[styles.preview, { height: 180, backgroundColor: P.inputFill }]}>
+          {thumbnail ? <Image source={{ uri: thumbnail }} style={styles.previewImage} /> : <ActivityIndicator color={P.ink} />}
+        </View>
+        <SettingName style={{ marginTop: 20 }}>What kind of video is this?</SettingName>
+        <Options
+          label="Kind of video"
+          options={TYPE_OPTIONS.map((type) => ({ key: type, label: BLOCK_LABELS[type] }))}
+          value={selectedType}
+          onChange={(k) => setSelectedType(k)}
+          style={{ marginTop: 10 }}
+        />
+        <View style={[styles.switchRow, { marginTop: 18, paddingTop: 14, borderTopWidth: 1, borderTopColor: P.hairline }]}>
+          <View style={{ flex: 1 }}>
+            <SettingName>Send to coach</SettingName>
+            <SettingHelp>Submit this clip for feedback, like a recorded attempt.</SettingHelp>
+          </View>
+          <PaperSwitch label="Send to coach" value={notifyCoach} onValueChange={setNotifyCoach} />
+        </View>
+      </PaperSheet>
+    )
   }
 
   return (

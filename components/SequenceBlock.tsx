@@ -1,7 +1,14 @@
-import { BlockNotes } from "@/components/BlockNotes"
+import { MonoLink, MonoText } from "@/components/home/day/parts"
+import { StartBar, usePaper } from "@/components/paper"
+import { Facts, HoldDot, RichLine, SectionLabel, SettingHelp, SettingName } from "@/components/paper/PaperRows"
+import { AttemptBoxes } from "@/components/workout/AttemptBoxes"
+import { StepDeck } from "@/components/workout/Steps"
+import { useHeaderRest } from "@/components/workout/useHeaderRest"
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
-import { ringFill, timerColor, TimerRing } from "@/components/IntervalVisuals"
-import CustomButton from "@/components/customButton"
+import { font } from "@/theme/paper/tokens"
+import { BoulderLevelOptions } from "@/utils/boulderColours"
+import { noteSteps } from "@/utils/blockNotes"
+import { sequenceLevelColour } from "@/utils/sprayBlocks"
 import { PlacedHold, SprayWallBuilder } from "@/components/SprayWallBuilder"
 import { SprayWallViewer } from "@/components/SprayWallViewer"
 import VideoRecorder from "@/components/VideoRecorder"
@@ -17,7 +24,6 @@ import { Ionicons } from "@expo/vector-icons"
 import React, { useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Alert, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
-import { LinearGradient } from "expo-linear-gradient"
 import { shared_stylesSheet, TopBar } from "@/utils/BlockStyles"
 import { saveVideoLocally } from "@/utils/saveVideo"
 import {
@@ -34,7 +40,7 @@ import {
   isEarlyFall, pickRoute, routesVisibleTo, suggestNextSequence,
   type RouteInfo, type SequenceSuggestion,
 } from "@/utils/progression/sequence"
-import { useNextBlockLabel } from "@/utils/blockNav"
+import { useNextBlockLabel, useNextBlockSub } from "@/utils/blockNav"
 
 const SEQUENCE_HERO = require("@/assets/images/sequenceBlockPicture.jpeg")
 
@@ -66,6 +72,8 @@ export function SequenceBlock({
   const shared_styles = useSheet(shared_stylesSheet)
   const styles = useSheet(sheet)
   const nextLabel = useNextBlockLabel("Continue")
+  const nextSub = useNextBlockSub()
+  const t = usePaper()
   const targetAttempts: number = block.targetAttempts ?? 5
   const restTime: number       = block.restTime ?? 120
   const blockTitle: string     = block.blockName || "Sequence"
@@ -110,6 +118,8 @@ export function SequenceBlock({
   const [highPoint, setHighPoint]       = useState<number>(1)
   const [rpe, setRpe]                   = useState<string>("")
   const [rest1Step, setRest1Step]       = useState<"outcome" | "rpe">("outcome")
+  // While the questions are up, the rest's clock is the header's pill.
+  useHeaderRest({ active: phase === "rest1", total: restTime, remaining: restTimeRemaining, rest })
 
   // Route variations + which one we're on. The block was authored with a
   // snapshot of routeHolds (the original) at design time, but the route may
@@ -415,88 +425,72 @@ export function SequenceBlock({
   }
 
   // ── 1. Intro ──────────────────────────────────────────────────────────────────
+  // Restyle canvas (board "Sequence starts"): the photo on top, the paper
+  // over it with the block's name big, last time and next in light type
+  // (key words heavy), today's sequence as a row with its colour, then
+  // moves · attempts · rest as facts.
 
   if (phase === "intro") {
+    const level = suggestion?.route?.level ?? allRoutes.get(effectiveRouteId)?.level ?? null
+    const colour = BoulderLevelOptions.find((o) => o.value === sequenceLevelColour(level))
+    const name = suggestion?.route?.name ?? routeName
+    const steps = noteSteps(block.description)
     return (
       <View style={shared_styles.screen}>
-        <TopBar title={blockTitle} onBack={goToPreviousBlock} hideBorder />
-
-        <ScrollView contentContainerStyle={styles.introContent}>
-          {/* Full-bleed hero image, fading into the background at the bottom */}
-          <View style={styles.hero}>
-            <Image source={SEQUENCE_HERO} style={styles.heroImg} resizeMode="cover" />
-            <LinearGradient
-              colors={["transparent", C.bg]}
-              style={styles.heroFade}
-              pointerEvents="none"
-            />
-          </View>
-
-          <BlockNotes text={block.description} />
-
-          {/* Progression suggestion — stays until the athlete chooses the
-              authored route instead (same persistent pattern as S&C). */}
-          {!!suggestion && (
-            <View style={styles.suggestionBanner}>
-              <Text style={styles.suggestionBannerLast}>{suggestion.lastTime}</Text>
-              <Text style={styles.suggestionBannerText}>{suggestion.note}</Text>
-              {!!suggestion.route && (
-                <>
-                  <Text style={styles.suggestionRoute}>
-                    {suggestion.route.name}
-                    {suggestion.route.level != null ? ` · level ${suggestion.route.level}` : ""}
-                    {suggestion.startVariation !== "original" ? ` · start ${VARIATION_LABEL[suggestion.startVariation]}` : ""}
-                  </Text>
-                  <Pressable onPress={declineSuggestion} hitSlop={8}>
-                    <Text style={styles.suggestionDecline}>Choose my own sequence</Text>
-                  </Pressable>
-                </>
-              )}
-            </View>
-          )}
-
-          {/* Stats card */}
-          <View style={styles.statsCard}>
-            {moveSlots > 0 && (
+        <TopBar onBack={goToPreviousBlock} />
+        <ScrollView contentContainerStyle={{ paddingBottom: 16 }} showsVerticalScrollIndicator={false}>
+          <Image source={SEQUENCE_HERO} style={{ width: "100%", height: 240 }} resizeMode="cover" />
+          <View style={{ marginTop: -30, borderTopLeftRadius: 30, borderTopRightRadius: 30, backgroundColor: t.paper, paddingHorizontal: 24, paddingTop: 26 }}>
+            <Text numberOfLines={2} adjustsFontSizeToFit style={{ fontFamily: font.black, fontSize: 56, lineHeight: 54, textTransform: "uppercase", color: t.heroInk }}>
+              {blockTitle}
+            </Text>
+            {!!suggestion && (
               <>
-                <View style={styles.statItem}>
-                  {/* Count matches as two moves — same rule as the fall tracker. */}
-                  <Text style={styles.statNum}>{moveSlots}</Text>
-                  <Text style={styles.statLabel}>moves</Text>
-                </View>
-                <View style={styles.statDivider} />
+                <RichLine text={suggestion.lastTime} style={{ marginTop: 22 }} />
+                <RichLine text={suggestion.note} style={{ marginTop: 14 }} />
               </>
             )}
-            <View style={styles.statItem}>
-              <Text style={styles.statNum}>{targetAttempts}</Text>
-              <Text style={styles.statLabel}>attempts</Text>
-            </View>
-            <View style={styles.statDivider} />
-            <View style={styles.statItem}>
-              <Text style={styles.statNum}>{restTime >= 60 ? `${Math.round(restTime / 60)}m` : `${restTime}s`}</Text>
-              <Text style={styles.statLabel}>rest</Text>
-            </View>
+            {!!name && (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 26, paddingTop: 16, borderTopWidth: 1, borderTopColor: t.hairline }}>
+                {colour && <HoldDot color={colour.color} size={12} />}
+                <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: font.bold, fontSize: 17, color: t.ink }}>{name}</Text>
+                {level != null && <MonoText size={10}>{`Level ${level}`}</MonoText>}
+                {!!suggestion && suggestion.startVariation !== "original" && <MonoText size={10}>{`Start ${VARIATION_LABEL[suggestion.startVariation]}`}</MonoText>}
+              </View>
+            )}
+            {/* Progression suggestion — stays until the athlete chooses the
+                authored route instead (same persistent pattern as S&C). */}
+            {!!suggestion?.route && <MonoLink label="Choose my own sequence" onPress={declineSuggestion} style={{ marginTop: 18 }} />}
+            <Facts
+              style={{ marginTop: 28 }}
+              items={[
+                // Count matches as two moves — same rule as the fall tracker.
+                ...(moveSlots > 0 ? [{ value: String(moveSlots), label: "Moves" }] : []),
+                { value: String(targetAttempts), label: "Attempts" },
+                { value: restTime >= 60 ? `${Math.round(restTime / 60)}m` : `${restTime}s`, label: "Rest" },
+              ]}
+            />
           </View>
+          {steps.length > 0 && <StepDeck steps={steps} style={{ marginTop: 26 }} />}
         </ScrollView>
-
-        {/* Fixed start button */}
-        <View style={styles.introFooter}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
           {/* Wait for the suggestion so the route can't change after Start. */}
-          <Pressable
-            style={[styles.startBtn, !suggestionReady && { opacity: 0.5 }]}
+          <StartBar
+            label={suggestionReady ? "Start" : "Loading…"}
+            sub={`Sequence · ${targetAttempts} attempts`}
             disabled={!suggestionReady}
             onPress={() => { blockTimer.start(); setPhase("active") }}
-          >
-            {suggestionReady
-              ? <Text style={styles.startBtnText}>Start</Text>
-              : <ActivityIndicator color={C.onAccent} />}
-          </Pressable>
+          />
         </View>
       </View>
     )
   }
 
   // ── 2. Active ─────────────────────────────────────────────────────────────────
+  // On the wall (board "attempt 3, go climb", Federico 2026-12-12): the
+  // attempt as the name, the attempts as boxes, a strip over the wall (the
+  // rest while it runs, then a mint "Go climb"), the wall the full width,
+  // the camera circle beside Register attempt.
 
   if (phase === "active") {
     // The first attempt never rests (ignores any leftover timer from a prior block).
@@ -520,102 +514,85 @@ export function SequenceBlock({
       }
       action()
     }
+    const results = Array.from({ length: attemptsDone }, (_, i) => !!routeAttempts[i]?.success)
     return (
       <View style={shared_styles.screen}>
-        <TopBar onBack={() => setPhase("intro")} hideBorder />
-        {/* Attempt dots: green = sent, red = fell, ringed = current, hollow = pending */}
-        <View style={styles.dotsRow}>
-          {Array.from({ length: targetAttempts }).map((_, i) => {
-            const done = i < attemptsDone
-            const isCurrent = i === attemptsDone
-            const sent = done && routeAttempts[i]?.success
-            const fell = done && !routeAttempts[i]?.success
-            return (
-              <View
-                key={i}
-                style={[
-                  styles.dot,
-                  sent && styles.dotSent,
-                  fell && styles.dotFell,
-                  isCurrent && styles.dotCurrent,
-                  !done && !isCurrent && styles.dotPending,
-                ]}
-              />
-            )
-          })}
-        </View>
-        {/* While resting: a progress bar that fills to the right. When done: a
-            simple "Go climb" prompt instead of a bar. */}
-        <View style={styles.restPillWrap}>
-          {resting ? (
-            // The standard timer ring (the 1 on 1 off look), small.
-            <View style={styles.restRingRow}>
-              <TimerRing
-                size={56}
-                fill={ringFill(restTime, restTimeRemaining ?? 0)}
-                color={timerColor(C, "rest")}
-                seconds={restTimeRemaining ?? 0}
-                text={restDisplay ?? undefined}
-                paused={rest.paused}
-                onTogglePause={rest.toggle}
-              />
-              <Text style={[styles.restBarText, { color: C.textPrimary }]}>Rest</Text>
-            </View>
-          ) : (
-            <Text style={styles.goClimbText}>Go climb</Text>
-          )}
-        </View>
+        <TopBar
+          title={`Attempt ${Math.min(attemptsDone + 1, targetAttempts)}`}
+          l2={[`of ${targetAttempts}`, routeName].filter(Boolean).join(" · ")}
+          heroMax={48}
+          onBack={() => setPhase("intro")}
+        />
+        <AttemptBoxes results={results} total={targetAttempts} height={48} style={{ marginHorizontal: 24, marginTop: 14 }} />
+        {resting ? (
+          <Pressable
+            onPress={rest.toggle}
+            accessibilityRole="button"
+            accessibilityLabel={rest.paused ? "Resume rest" : "Pause rest"}
+            style={{ marginTop: 12, height: 44, backgroundColor: t.inputFill, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 }}
+          >
+            <Ionicons name={rest.paused ? "play" : "pause"} size={16} color={t.ink} />
+            <Text style={{ fontFamily: font.black, fontSize: 20, letterSpacing: 1, textTransform: "uppercase", color: t.ink }}>
+              {rest.paused ? `Paused · ${restDisplay}` : `Rest · ${restDisplay}`}
+            </Text>
+          </Pressable>
+        ) : (
+          <View style={{ marginTop: 12, height: 44, backgroundColor: t.mint, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 }}>
+            <Ionicons name="arrow-up" size={18} color="#1D1430" />
+            <Text style={{ fontFamily: font.black, fontSize: 20, letterSpacing: 1, textTransform: "uppercase", color: "#1D1430" }}>Go climb</Text>
+          </View>
+        )}
         <View style={{ flex: 1 }}>
           <SprayWallViewer imageSource={wallImageSource} holds={holds} style={{ flex: 1 }} freeGesture naturalSize={wallSize} />
           {!!effectiveRouteId && (
-            <Pressable style={styles.reloadBtn} onPress={refreshRoute} hitSlop={8}>
-              <Ionicons
-                name={refreshing ? "sync" : "refresh"}
-                size={20}
-                color="#fff"
-              />
+            <Pressable style={styles.reloadBtn} onPress={refreshRoute} hitSlop={8} accessibilityLabel="Reload the sequence">
+              <Ionicons name={refreshing ? "sync" : "refresh"} size={20} color="#fff" />
             </Pressable>
           )}
+          {/* Variation — only once the first attempt (and its early-fall
+              check) is done. */}
+          {attemptsDone > 0 && availableVars.length > 1 && (
+            <View style={{ position: "absolute", left: 14, bottom: 12 }}>
+              {varMenuOpen && (
+                <View style={{ marginBottom: 8, borderRadius: 16, backgroundColor: t.paper, borderWidth: 1.5, borderColor: t.outline, overflow: "hidden" }}>
+                  {availableVars.map((k, i) => (
+                    <Pressable
+                      key={k}
+                      onPress={() => requestChangeVariation(k)}
+                      style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.hairline }}
+                    >
+                      <Text style={{ flex: 1, fontFamily: activeVariation === k ? font.bold : font.body, fontSize: 15, color: t.ink }}>{VARIATION_LABEL[k]}</Text>
+                      {activeVariation === k && <Ionicons name="checkmark" size={16} color={t.ink} />}
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+              <Pressable
+                onPress={() => setVarMenuOpen((o) => !o)}
+                accessibilityRole="button"
+                style={{ alignSelf: "flex-start", height: 40, borderRadius: 20, backgroundColor: "rgba(242,241,240,0.92)", flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14 }}
+              >
+                <Text style={{ fontFamily: font.bold, fontSize: 14, color: "#1D1430" }}>Variation: {VARIATION_LABEL[activeVariation]}</Text>
+                <Ionicons name={varMenuOpen ? "chevron-up" : "chevron-down"} size={14} color="#1D1430" />
+              </Pressable>
+            </View>
+          )}
         </View>
-        {/* Variation dropdown — only once the first attempt (and its
-            early-fall check) is done. */}
-        {attemptsDone > 0 && availableVars.length > 1 && (
-          <View style={styles.varDropdownWrap}>
-            <Pressable style={styles.varPill} onPress={() => setVarMenuOpen((o) => !o)}>
-              <Text style={styles.varPillText}>Variation: {VARIATION_LABEL[activeVariation]}</Text>
-              <Text style={styles.varPillCaret}>{varMenuOpen ? "▴" : "▾"}</Text>
-            </Pressable>
-            {varMenuOpen && (
-              <View style={styles.varMenu}>
-                {availableVars.map((k) => (
-                  <Pressable
-                    key={k}
-                    style={[styles.varMenuItem, activeVariation === k && styles.varMenuItemActive]}
-                    onPress={() => requestChangeVariation(k)}
-                  >
-                    <Text style={[styles.varMenuItemText, activeVariation === k && styles.varMenuItemTextActive]}>
-                      {VARIATION_LABEL[k]}
-                    </Text>
-                    {activeVariation === k && <Text style={styles.varMenuCheck}>✓</Text>}
-                  </Pressable>
-                ))}
-              </View>
-            )}
-          </View>
-        )}
-        <View style={styles.activeControls}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16, opacity: resting ? 0.6 : 1 }}>
           <Pressable
-            style={[styles.recordBtn, resting && styles.controlDisabled]}
             onPress={() => onControlPress(() => setPhase("recording"))}
+            accessibilityRole="button"
+            accessibilityLabel="Record"
+            style={({ pressed }) => ({
+              width: 64, height: 64, borderRadius: 32, borderWidth: 1.5, borderColor: t.outline,
+              backgroundColor: pressed ? t.inputFill : t.paper, alignItems: "center", justifyContent: "center",
+            })}
           >
-            <Text style={styles.recordBtnText}>Record</Text>
+            <Ionicons name="camera-outline" size={24} color={t.ink} />
           </Pressable>
-          <Pressable
-            style={[styles.registerBtn, resting && styles.controlDisabled]}
-            onPress={() => onControlPress(enterRest)}
-          >
-            <Text style={styles.registerBtnText}>Register attempt</Text>
-          </Pressable>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <StartBar label="Register attempt" sub="Then: how did it go?" icon="add" onPress={() => onControlPress(enterRest)} />
+          </View>
         </View>
       </View>
     )
@@ -637,130 +614,66 @@ export function SequenceBlock({
   }
 
   // ── 4. Rest phase 1 — data entry ──────────────────────────────────────────────
+  // While the rest runs (its clock is the header's pill): how did it go
+  // (Sent / Fell as boxes, the high point as a stepper), then how hard.
 
   if (phase === "rest1") {
-    const timerDisplay = restTimeRemaining != null && restTimeRemaining > 0
-      ? `${Math.floor(restTimeRemaining / 60)}:${String(restTimeRemaining % 60).padStart(2, "0")}`
-      : "go!"
-    // The standard small timer ring, pausable (tap).
-    const restLeft = restTimeRemaining ?? 0
-    const restRing = (
-      <TimerRing
-        size={56}
-        fill={ringFill(restTime, restLeft)}
-        color={timerColor(C, restLeft > 0 ? "rest" : "over")}
-        seconds={restLeft}
-        text={timerDisplay}
-        paused={rest.paused}
-        onTogglePause={restLeft > 0 ? rest.toggle : undefined}
-      />
+    const n = attemptsDone + 1
+    const footer = (label: string, sub: string | undefined, icon: "arrow-forward" | "checkmark", onPress: () => void, disabled: boolean) => (
+      <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
+        <StartBar label={label} sub={sub} icon={icon} onPress={onPress} disabled={disabled} />
+      </View>
     )
 
     // ── Step 1: outcome
     if (rest1Step === "outcome") {
       return (
-        <View style={[shared_styles.screen, { backgroundColor: C.bg }]}>
-          <View style={styles.rest1Header}>
-            <Text style={styles.rest1Question}>How did it go?</Text>
-            {restRing}
-          </View>
-          <ScrollView contentContainerStyle={styles.rest1Content}>
-
-            <View style={styles.outcomeRow}>
-              {(["sent", "fell"] as Outcome[]).map((o) => (
-                <Pressable
-                  key={o}
-                  style={[
-                    styles.outcomeChip,
-                    outcome === o && (o === "sent" ? styles.outcomeChipSent : styles.outcomeChipFell),
-                  ]}
-                  onPress={() => setOutcome(o)}
-                >
-                  <Text style={[styles.outcomeChipText, outcome === o && styles.outcomeChipTextSelected]}>
-                    {o === "sent" ? "Sent" : "Fell"}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
+        <View style={shared_styles.screen}>
+          <TopBar title="How did it go?" l2={`Attempt ${n} of ${targetAttempts} · rest`} />
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 26, paddingBottom: 16 }}>
+            <BigBoxes options={[{ key: "sent", label: "Sent" }, { key: "fell", label: "Fell" }]} value={outcome} onPick={(o) => setOutcome(o as Outcome)} height={56} size={17} label="How did it go?" />
             {outcome === "fell" && (
               <>
-                <Text style={styles.sectionLabel}>High point</Text>
-                <View style={styles.stepperRow}>
-                  <Pressable
-                    style={styles.stepperBtn}
-                    onPress={() => setHighPoint((p) => Math.max(1, p - 1))}
-                  >
-                    <Text style={styles.stepperBtnText}>−</Text>
-                  </Pressable>
-                  <View style={styles.stepperValue}>
-                    {hasFinish && highPoint === maxMove ? (
-                      <Text style={styles.stepperValueText}>Top</Text>
-                    ) : (
-                      <>
-                        <Text style={styles.stepperValueText}>Move {highPoint}</Text>
-                        <Text style={styles.stepperValueSub}>of {maxMove}</Text>
-                      </>
-                    )}
+                <SettingName style={{ marginTop: 30 }}>High point</SettingName>
+                <SettingHelp>The last move you held.</SettingHelp>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 14, marginTop: 12 }}>
+                  <StepCircle sign="−" label="One less" onPress={() => setHighPoint((p) => Math.max(1, p - 1))} />
+                  <View style={{ flex: 1, alignItems: "center" }}>
+                    <Text style={{ fontFamily: font.black, fontSize: 34, lineHeight: 38, color: t.heroInk }}>
+                      {hasFinish && highPoint === maxMove ? "Top" : `Move ${highPoint}`}
+                    </Text>
+                    {!(hasFinish && highPoint === maxMove) && <MonoText size={10}>{`of ${maxMove}`}</MonoText>}
                   </View>
-                  <Pressable
-                    style={styles.stepperBtn}
-                    onPress={() => setHighPoint((p) => Math.min(maxMove, p + 1))}
-                  >
-                    <Text style={styles.stepperBtnText}>+</Text>
-                  </Pressable>
+                  <StepCircle sign="+" label="One more" onPress={() => setHighPoint((p) => Math.min(maxMove, p + 1))} />
                 </View>
               </>
             )}
-
           </ScrollView>
-          <View style={styles.rest1Footer}>
-            <View />
-            <Pressable
-              style={[styles.rest1NextBtn, !outcome && styles.rest1NextBtnDisabled]}
-              onPress={() => { if (!outcome) return; if (askRpe) setRest1Step("rpe"); else handleSaveAttempt() }}
-            >
-              <Text style={[styles.rest1NextBtnText, !outcome && styles.rest1NextBtnTextDisabled]}>{askRpe ? "Next" : "Save"}</Text>
-            </Pressable>
-          </View>
+          {footer(
+            askRpe ? "Next" : "Save",
+            askRpe ? "How hard was it?" : `Attempt ${n} of ${targetAttempts}`,
+            askRpe ? "arrow-forward" : "checkmark",
+            () => { if (!outcome) return; if (askRpe) setRest1Step("rpe"); else handleSaveAttempt() },
+            !outcome,
+          )}
         </View>
       )
     }
 
     // ── Step 2: RPE
     return (
-      <View style={[shared_styles.screen, { backgroundColor: C.bg }]}>
-        <View style={styles.rest1Header}>
-          <Text style={styles.rest1Question}>How hard was it?</Text>
-          {restRing}
-        </View>
-        <ScrollView contentContainerStyle={styles.rest1Content}>
-
-          <Text style={styles.sectionLabel}>RPE</Text>
-          <View style={styles.rpeRow}>
-            {["6", "7", "8", "9", "10"].map((val) => (
-              <Pressable
-                key={val}
-                style={[styles.rpeChip, rpe === val && styles.rpeChipSelected]}
-                onPress={() => setRpe(val)}
-              >
-                <Text style={[styles.rpeChipText, rpe === val && styles.rpeChipTextSelected]}>
-                  {val}
-                </Text>
-              </Pressable>
-            ))}
+      <View style={shared_styles.screen}>
+        <TopBar title="How hard was it?" l2="Rate this set only — not the whole block" />
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 26, paddingBottom: 16 }}>
+          <SectionLabel>RPE</SectionLabel>
+          <BigBoxes options={["6", "7", "8", "9", "10"].map((v) => ({ key: v, label: v }))} value={rpe || null} onPick={setRpe} height={64} size={22} label="RPE" style={{ marginTop: 10 }} />
+          <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 10 }}>
+            <MonoText size={9.5}>Hard</MonoText>
+            <MonoText size={9.5}>Max</MonoText>
           </View>
-          <Text style={styles.rpeNote}>Rate this set only — not the whole block.</Text>
-
+          <MonoLink label="Back to how it went" onPress={() => setRest1Step("outcome")} style={{ marginTop: 26 }} />
         </ScrollView>
-        <View style={styles.rest1Footer}>
-          <Pressable style={[styles.rest1NextBtn, { borderColor: C.border }]} onPress={() => setRest1Step("outcome")}>
-            <Text style={[styles.rest1NextBtnText, { color: C.textSecondary }]}>Back</Text>
-          </Pressable>
-          <Pressable style={[styles.rest1NextBtn, !rpe && styles.rest1NextBtnDisabled]} onPress={handleSaveAttempt}>
-            <Text style={[styles.rest1NextBtnText, !rpe && styles.rest1NextBtnTextDisabled]}>Save</Text>
-          </Pressable>
-        </View>
+        {footer("Save", `Attempt ${n} of ${targetAttempts}`, "checkmark", handleSaveAttempt, !rpe)}
       </View>
     )
   }
@@ -768,60 +681,99 @@ export function SequenceBlock({
   // ── 5. Review ─────────────────────────────────────────────────────────────────
 
   if (phase === "review") {
+    const sent = attempts.filter((a) => a.success).length
     return (
       <View style={shared_styles.screen}>
-        <TopBar title="Review" />
-        <ScrollView contentContainerStyle={styles.reviewContent}>
-          <Text style={shared_styles.title}>
-            {attempts.length} attempt{attempts.length !== 1 ? "s" : ""}
-          </Text>
-
-          {attempts.map((a, i) => (
-            <React.Fragment key={i}>
-            {/* Marks where the athlete was moved to an easier route mid-block. */}
-            {i > 0 && (a.routeId ?? "") !== (attempts[i - 1].routeId ?? "") && (
-              <Text style={styles.reviewRouteChange}>
-                Moved to {allRoutes.get(a.routeId ?? "")?.name ?? "an easier sequence"}
-              </Text>
-            )}
-            <View style={styles.reviewRow}>
-              <View style={styles.reviewRowLeft}>
-                <Text style={styles.reviewAttemptNum}>#{i + 1}</Text>
-                <View>
-                  <Text style={[
-                    styles.reviewOutcome,
-                    a.success ? styles.reviewSent : styles.reviewFell,
-                  ]}>
-                    {a.success ? "Sent" : "Fell"}
-                  </Text>
-                  {!a.success && a.highPoint != null && (
-                    <Text style={styles.reviewFellAt}>
-                      {hasFinish && a.highPoint === maxMove
-                        ? "at the top"
-                        : `at move ${a.highPoint}${maxMove > 1 ? ` / ${maxMove}` : ""}`}
-                    </Text>
-                  )}
+        <TopBar title={`${sent} sent`} l2={`Of ${attempts.length} attempt${attempts.length !== 1 ? "s" : ""}${routeName ? ` · ${routeName}` : ""}`} />
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 26, paddingBottom: 16 }}>
+          <AttemptBoxes results={attempts.map((a) => !!a.success)} total={attempts.length} now={false} height={52} />
+          <View style={{ marginTop: 18 }}>
+            {attempts.map((a, i) => (
+              <React.Fragment key={i}>
+                {/* Marks where the athlete was moved to an easier route mid-block. */}
+                {i > 0 && (a.routeId ?? "") !== (attempts[i - 1].routeId ?? "") && (
+                  <MonoText size={10} style={{ paddingVertical: 10 }}>
+                    {`Moved to ${allRoutes.get(a.routeId ?? "")?.name ?? "an easier sequence"}`}
+                  </MonoText>
+                )}
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 13, borderTopWidth: i ? 1 : 0, borderTopColor: t.hairline }}>
+                  <MonoText size={10.5} color={t.ink}>{String(i + 1).padStart(2, "0")}</MonoText>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontFamily: font.bold, fontSize: 17, color: t.ink }}>{a.success ? "Sent" : "Fell"}</Text>
+                    {!a.success && a.highPoint != null && (
+                      <MonoText size={9.5}>
+                        {hasFinish && a.highPoint === maxMove ? "at the top" : `at move ${a.highPoint}${maxMove > 1 ? ` / ${maxMove}` : ""}`}
+                      </MonoText>
+                    )}
+                  </View>
+                  {a.rpe != null && <MonoText size={10} color={t.ink}>{`RPE ${a.rpe}`}</MonoText>}
+                  {a.video && <Ionicons name="videocam-outline" size={16} color={t.ink} />}
                 </View>
-              </View>
-              <View style={styles.reviewRowRight}>
-                {a.rpe != null && (
-                  <Text style={styles.reviewDetail}>RPE {a.rpe}</Text>
-                )}
-                {a.video && (
-                  <Text style={styles.reviewDetail}>📹</Text>
-                )}
-              </View>
-            </View>
-            </React.Fragment>
-          ))}
-
-          <CustomButton title={nextLabel} onPress={goToNextBlock} />
+              </React.Fragment>
+            ))}
+          </View>
         </ScrollView>
+        <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
+          <StartBar label={nextLabel} sub={nextSub ?? undefined} icon="arrow-forward" onPress={goToNextBlock} />
+        </View>
       </View>
     )
   }
 
   return null
+}
+
+// Equal boxes with big labels (Sent / Fell, RPE 6–10): the picked one ink.
+function BigBoxes({ options, value, onPick, height, size, label, style }: {
+  options: { key: string; label: string }[]
+  value: string | null
+  onPick: (key: string) => void
+  height: number
+  size: number
+  label: string
+  style?: object
+}) {
+  const t = usePaper()
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[{ flexDirection: "row", gap: 8 }, style]}>
+      {options.map((o) => {
+        const sel = o.key === value
+        return (
+          <Pressable
+            key={o.key}
+            onPress={() => onPick(o.key)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: sel }}
+            accessibilityLabel={o.label}
+            style={({ pressed }) => ({
+              flex: 1, minWidth: 0, height, borderRadius: 16, borderWidth: 1.5,
+              borderColor: sel ? t.ink : t.outline, backgroundColor: sel ? t.ink : pressed ? t.inputFill : "transparent",
+              alignItems: "center", justifyContent: "center",
+            })}
+          >
+            <Text style={{ fontFamily: size >= 20 ? font.black : font.bold, fontSize: size, color: sel ? t.paper : t.ink }}>{o.label}</Text>
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}
+
+function StepCircle({ sign, label, onPress }: { sign: string; label: string; onPress: () => void }) {
+  const t = usePaper()
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => ({
+        width: 56, height: 56, borderRadius: 28, borderWidth: 1.5, borderColor: t.outline,
+        backgroundColor: pressed ? t.inputFill : "transparent", alignItems: "center", justifyContent: "center",
+      })}
+    >
+      <Text style={{ fontFamily: font.light, fontSize: 30, lineHeight: 34, color: t.ink }}>{sign}</Text>
+    </Pressable>
+  )
 }
 
 const sheet = paperSheet((C) => StyleSheet.create({

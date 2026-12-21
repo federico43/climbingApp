@@ -19,6 +19,8 @@ export function ScProgressionCard({ view }: { view: CoachExerciseView }) {
   const warnings: { icon: React.ComponentProps<typeof Ionicons>["name"]; color: string; text: string }[] = []
   if (view.flags.deload) warnings.push({ icon: "trending-down", color: C.red, text: "Went down two sessions in a row — consider backing off. The athlete isn't told; the app keeps its normal suggestion." })
   if (view.flags.stalled) warnings.push({ icon: "pause-circle-outline", color: C.yellow, text: "Same load three sessions running — consider changing the exercise or the rep target." })
+  // Joints and balance go by reps only, up to 15 (utils/scRepsOnly.ts).
+  if (view.flags.topReps) warnings.push({ icon: "flag-outline", color: C.green, text: "15 reps on every set — the target stays at 15. Nothing changes by itself: make it harder or change the exercise if you want more." })
   for (const sw of view.swaps.slice(0, 3)) {
     warnings.push(sw.reason === "choice"
       ? { icon: "swap-horizontal", color: C.textSecondary, text: sw.forPlan

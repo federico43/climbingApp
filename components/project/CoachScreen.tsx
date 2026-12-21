@@ -1,10 +1,12 @@
-import { usePaper } from "@/components/paper"
+import { StartBar, usePaper } from "@/components/paper"
+import { RichLine, SectionLabel } from "@/components/paper/PaperRows"
+import { PartHero } from "@/components/workout/WorkoutHero"
 import { font } from "@/theme/paper/tokens"
 import { NOTHING_YET, type Choice, type CoachEvent, type Screen } from "@/utils/projectCoach"
 import { useState } from "react"
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native"
 import { artTint, CardArt } from "./CardArt"
-import { CoachTitle, Eyebrow, HiSentence, MintBar, StrokeIcon } from "./CoachParts"
+import { HiSentence, MintBar, StrokeIcon } from "./CoachParts"
 
 // One screen of the coach (Federico's design 2026-12-08, Player.dc.html):
 // big type, one idea per screen, no subtitles on the options. A circle to
@@ -31,29 +33,28 @@ export function CoachScreen({ screen, onEvent, onFilm }: {
   const compact = useCompact()
   const s = screen
   const top = compact ? 16 : 22
+  // The question is the big name (restyle canvas, Project bouldering
+  // boards, Federico 2026-12-12), left with the side melt; the eyebrow
+  // ("Go 1 · 23:10 left") is level 2.
   return (
+    <View style={{ flex: 1 }}>
+    <PartHero title={s.title} l2={s.eyebrow} max={compact ? 48 : 58} />
     <ScrollView
       style={{ flex: 1 }}
-      contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16, paddingTop: compact ? 12 : 16, paddingBottom: 8 }}
+      contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: compact ? 12 : 18, paddingBottom: 8 }}
       alwaysBounceVertical={false}
     >
-      <Eyebrow text={s.eyebrow} mint={s.kind === "circle" && s.mint} style={{ marginBottom: 10 }} />
-      <CoachTitle size={compact ? 34 : 40}>{s.title}</CoachTitle>
       {s.kind === "circle" && !!s.body && (
-        <Text style={{ marginTop: 12, fontFamily: font.body, fontSize: 17, lineHeight: 25, color: t.textMuted }}>{s.body}</Text>
+        <RichLine text={s.body} />
       )}
 
       {s.kind === "recap" && (
         <>
-          <View style={{ marginTop: top, padding: compact ? 20 : 26, borderRadius: 28, backgroundColor: t.mode === "dark" ? t.card : "#FFFFFF", borderWidth: 1, borderColor: t.mode === "dark" ? t.cardBorder : "rgba(18,16,20,0.06)", gap: 18 }}>
-            <Eyebrow text="Last time" />
-            <HiSentence s={s.line} size={34} lineHeight={41} />
-            {!!s.remember && (
-              <Text style={{ fontFamily: font.body, fontSize: 22, lineHeight: 30, color: t.textMuted }}>
-                Remember <Text style={{ fontFamily: font.bold, color: t.ink }}>{s.remember}</Text>.
-              </Text>
-            )}
+          <SectionLabel style={{ marginTop: 8 }}>Last time</SectionLabel>
+          <View style={{ marginTop: 10 }}>
+            <HiSentence s={s.line} size={30} lineHeight={37} />
           </View>
+          {!!s.remember && <RichLine text={`Remember *${s.remember}*.`} size={20} lineHeight={28} style={{ marginTop: 16 }} />}
           <View style={{ flex: 1, minHeight: 16 }} />
           <MintBar label="Let's go" onPress={() => onEvent(s.go)} />
         </>
@@ -95,6 +96,7 @@ export function CoachScreen({ screen, onEvent, onFilm }: {
 
       {s.kind === "chips" && <Chips key={`${s.title}|${s.eyebrow}`} screen={s} top={top} onEvent={onEvent} />}
     </ScrollView>
+    </View>
   )
 }
 
@@ -135,9 +137,9 @@ function BigCard({ choice, compact, onPress }: { choice: Choice; compact: boolea
       {({ pressed }) => (
         <View
           style={{
-            flex: 1, padding: 12, borderRadius: 26, borderWidth: 2, gap: 10,
-            borderColor: pressed ? t.mintDeep : dark ? t.cardBorder : "rgba(18,16,20,0.10)",
-            backgroundColor: dark ? t.card : "rgba(255,255,255,0.9)",
+            flex: 1, padding: 12, borderRadius: 26, borderWidth: 1.5, gap: 10,
+            borderColor: pressed ? t.ink : t.outline,
+            backgroundColor: "transparent",
             transform: [{ scale: pressed ? 0.99 : 1 }],
           }}
         >
@@ -151,7 +153,7 @@ function BigCard({ choice, compact, onPress }: { choice: Choice; compact: boolea
             {choice.art && artW > 0 && <CardArt kind={choice.art} width={artW} />}
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingHorizontal: 8, paddingBottom: 4 }}>
-            <Text style={{ flex: 1, fontFamily: font.body, fontSize: compact ? 21 : 24, lineHeight: compact ? 25 : 28, color: t.ink }} numberOfLines={2}>{choice.label}</Text>
+            <Text style={{ flex: 1, fontFamily: font.bold, fontSize: compact ? 20 : 22, lineHeight: compact ? 25 : 28, color: t.ink }} numberOfLines={2}>{choice.label}</Text>
             <StrokeIcon name="chevron" size={22} color={t.ink} />
           </View>
         </View>
@@ -170,9 +172,9 @@ function ChoiceRow({ choice, compact, onPress }: { choice: Choice; compact: bool
       {({ pressed }) => (
         <View
           style={{
-            flex: 1, minHeight: min, paddingVertical: compact ? 8 : 12, paddingHorizontal: 16, borderRadius: 20, borderWidth: 2,
-            borderColor: sug ? t.mintDeep : dark ? t.cardBorder : "rgba(18,16,20,0.14)",
-            backgroundColor: sug ? (dark ? "rgba(138,214,162,0.12)" : "rgba(47,158,99,0.10)") : dark ? t.card : "rgba(255,255,255,0.8)",
+            flex: 1, minHeight: min, paddingVertical: compact ? 8 : 12, paddingHorizontal: 16, borderRadius: 20, borderWidth: sug ? 2 : 1.5,
+            borderColor: sug ? t.mintDeep : t.outline,
+            backgroundColor: sug ? (dark ? "rgba(138,214,162,0.12)" : "rgba(138,214,162,0.18)") : "transparent",
             flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, opacity: pressed ? 0.8 : 1,
           }}
         >
@@ -182,15 +184,12 @@ function ChoiceRow({ choice, compact, onPress }: { choice: Choice; compact: bool
                 <StrokeIcon name={choice.icon} size={22} color="#8AD6A2" />
               </View>
             )}
-            <Text style={{ flexShrink: 1, fontFamily: font.body, fontSize: 20, lineHeight: 24, color: t.ink }}>{choice.label}</Text>
-          </View>
-          {sug ? (
-            <View style={{ height: 26, paddingHorizontal: 10, borderRadius: 13, backgroundColor: t.mint, justifyContent: "center" }}>
-              <Text style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 1.2, color: "#121014", textTransform: "uppercase" }}>Suggested</Text>
+            <View style={{ flexShrink: 1, gap: 3 }}>
+              <Text style={{ fontFamily: font.bold, fontSize: 19, lineHeight: 24, color: t.ink }}>{choice.label}</Text>
+              {sug && <Text style={{ fontFamily: font.mono, fontSize: 9.5, letterSpacing: 1.3, color: t.mintText, textTransform: "uppercase" }}>Suggested</Text>}
             </View>
-          ) : (
-            <StrokeIcon name="chevron" size={20} color={t.ink} />
-          )}
+          </View>
+          <StrokeIcon name="chevron" size={20} color={t.ink} />
         </View>
       )}
     </Pressable>
@@ -222,29 +221,23 @@ function Chips({ screen, top, onEvent }: { screen: Extract<Screen, { kind: "chip
               accessibilityState={{ selected: on }}
               accessibilityLabel={c.label}
               style={{
-                height: 44, minWidth: 44, paddingHorizontal: 16, borderRadius: 22, borderWidth: 2, alignItems: "center", justifyContent: "center",
-                borderColor: on ? t.mint : t.mode === "dark" ? "rgba(241,236,228,0.25)" : "rgba(18,16,20,0.22)",
-                backgroundColor: on ? t.mint : "transparent",
+                height: 44, minWidth: 44, paddingHorizontal: 16, borderRadius: 22, borderWidth: 1.5, alignItems: "center", justifyContent: "center",
+                borderColor: on ? t.ink : t.outline,
+                backgroundColor: on ? t.ink : "transparent",
               }}
             >
-              <Text style={{ fontFamily: font.bodyBold, fontSize: 16, color: on ? "#121014" : t.ink }}>{c.label}</Text>
+              <Text style={{ fontFamily: font.bold, fontSize: 15, color: on ? t.paper : t.ink }}>{c.label}</Text>
             </Pressable>
           )
         })}
       </View>
-      <Pressable
-        onPress={() => { if (!disabled) onEvent(screen.event(picked)) }}
+      <StartBar
+        label={label}
+        icon="arrow-forward"
         disabled={disabled}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ disabled }}
-        style={({ pressed }) => ({
-          marginTop: 22, height: 56, borderRadius: 28, backgroundColor: t.ink, alignItems: "center", justifyContent: "center",
-          opacity: disabled ? 0.35 : pressed ? 0.85 : 1,
-        })}
-      >
-        <Text style={{ fontFamily: font.bodyBold, fontSize: 17, color: t.paper }}>{label}</Text>
-      </Pressable>
+        onPress={() => { if (!disabled) onEvent(screen.event(picked)) }}
+        style={{ marginTop: 22 }}
+      />
     </View>
   )
 }
@@ -253,14 +246,13 @@ function Chips({ screen, top, onEvent }: { screen: Extract<Screen, { kind: "chip
 // coaching screen.
 export function LogStrip({ title, last, bottom }: { title: string; last: string; bottom: number }) {
   const t = usePaper()
-  const dark = t.mode === "dark"
   return (
     <View
       accessibilityLabel={`${title}. ${last}`}
       style={{
         position: "absolute", left: 16, right: 16, bottom, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 20,
-        backgroundColor: dark ? "rgba(20,17,26,0.85)" : "rgba(255,255,255,0.72)", borderWidth: 1,
-        borderColor: dark ? t.cardBorder : "rgba(18,16,20,0.08)", flexDirection: "row", alignItems: "center", gap: 12,
+        backgroundColor: t.paper, borderWidth: 1.5,
+        borderColor: t.outline, flexDirection: "row", alignItems: "center", gap: 12,
       }}
     >
       <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "#121014", alignItems: "center", justifyContent: "center" }}>

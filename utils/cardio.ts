@@ -448,16 +448,21 @@ export interface TodaySession {
   slowDown: boolean
 }
 
-/** What today's session is (the plan already normalized for today). */
-export function todaySession(plan: CardioPlan, today: string, climbedHard: boolean): TodaySession {
+/**
+ * What today's session is (the plan already normalized for today). `short`:
+ * the athlete is short on time (Home's "Short on time"), so it runs the
+ * light week's share of the rounds (6 of 10). The starting test never shrinks.
+ */
+export function todaySession(plan: CardioPlan, today: string, climbedHard: boolean, opts: { short?: boolean } = {}): TodaySession {
   const p = normalizePlan(plan, today)
   if (!p.state) return { kind: "test", step: 0, cycle: 1, protocol: CAPACITY_TEST, slowDown: false }
   const deload = isDeloadWeek(today, p.startedAt ?? today, p.lastDeloadWeek, p.forcedDeloadWeek)
+  const protocol = sessionProtocol(p.state.step, p.state.cycle, { deload, climbedHard })
   return {
     kind: deload ? "deload" : "session",
     step: p.state.step,
     cycle: p.state.cycle,
-    protocol: sessionProtocol(p.state.step, p.state.cycle, { deload, climbedHard }),
+    protocol: opts.short ? { ...protocol, series: deloadSeries(protocol.series) } : protocol,
     slowDown: p.state.slowDown,
   }
 }
@@ -469,15 +474,20 @@ export function recordTest(plan: CardioPlan, today: string, attempts: StopCount[
   return { plan: { ...plan, state, startedAt: plan.startedAt ?? today, lastSessionDate: today }, step }
 }
 
-/** Records a regular (or deload) session and moves the plan on. */
-export function recordSession(plan: CardioPlan, today: string, answers: CardioAnswers, climbedHard: boolean): { plan: CardioPlan; result: SessionResult; session: TodaySession } {
+/**
+ * Records a regular (or deload) session and moves the plan on. A short one
+ * (fewer rounds) counts like a deload: it never adds to a green streak.
+ */
+export function recordSession(
+  plan: CardioPlan, today: string, answers: CardioAnswers, climbedHard: boolean, opts: { short?: boolean } = {},
+): { plan: CardioPlan; result: SessionResult; session: TodaySession } {
   const p = normalizePlan(plan, today)
   if (!p.state) throw new Error("recordSession before the starting test")
-  const session = todaySession(p, today, climbedHard)
+  const session = todaySession(p, today, climbedHard, { short: opts.short })
   const deload = session.kind === "deload"
   const lastDeloadWeek = deload ? weekStart(today) : p.lastDeloadWeek
   const result = gradeSession(p.state, answers, {
-    counts: !deload && !climbedHard,
+    counts: !deload && !climbedHard && !opts.short,
     deloadDueSoon: deloadDueBeforePromotion(today, lastDeloadWeek),
   })
   const forcedDeloadWeek = result.needsDeload ? addDaysStr(weekStart(today), 7) : result.next.pendingUp ? p.forcedDeloadWeek : null
@@ -486,6 +496,18 @@ export function recordSession(plan: CardioPlan, today: string, answers: CardioAn
     result,
     session,
   }
+}
+
+/**
+ * Today on the Home, once the athlete has started (committedAt): the session
+ * while it's still to do on one of its days (`todo`), or on another day the
+ * plan allows all the same (`extra`, optional). Neither when done today, right
+ * after yesterday's, or the week is full.
+ */
+export function sessionToday(plan: CardioPlan | null, today: string, sessionDates: string[]): { todo: TodaySession | null; extra: TodaySession | null } {
+  if (!plan?.committedAt || !canTrainToday(today, sessionDates, !!plan.state?.painCap).ok) return { todo: null, extra: null }
+  const session = todaySession(plan, today, false)
+  return plan.days.includes(weekdayOf(today)) ? { todo: session, extra: null } : { todo: null, extra: session }
 }
 
 // ── reminders ────────────────────────────────────────────────────────────
@@ -497,7 +519,9 @@ export function recordSession(plan: CardioPlan, today: string, answers: CardioAn
  * day with a session done never rings. `nowMinutes` = minutes since local
  * midnight.
  */
-export function reminderDates(plan: CardioPlan, today: string, nowMinutes: number, sessionDates: string[], horizon = 14): { date: string; hour: number; minute: number }[] {
+export function reminderDates(
+  plan: CardioPlan, today: string, nowMinutes: number, sessionDates: string[], horizon = 14, skip: string[] = [],
+): { date: string; hour: number; minute: number }[] {
   if (!plan.committedAt || plan.days.length === 0) return []
   const [hour, minute] = plan.reminderTime.split(":").map(Number)
   const out: { date: string; hour: number; minute: number }[] = []
@@ -505,6 +529,8 @@ export function reminderDates(plan: CardioPlan, today: string, nowMinutes: numbe
     const date = addDaysStr(today, i)
     if (!plan.days.includes(weekdayOf(date))) continue
     if (sessionDates.includes(date)) continue
+    // The athlete told their coach "I can't" that day (users.dayStatus).
+    if (skip.includes(date)) continue
     if (i === 0 && hour * 60 + minute <= nowMinutes) continue
     // No ring on a day the plan won't let them train (week full under the
     // pain cap, or a session the day before).

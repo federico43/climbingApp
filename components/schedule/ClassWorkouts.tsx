@@ -1,4 +1,4 @@
-import { K as C } from "@/components/schedule/calTheme"
+import { K as C, KF } from "@/components/schedule/calTheme"
 import {
   createProtocol, listAthleteTemplates, listClassWorkouts, listLibraryWorkouts, setProtocolPlanned, type ProtocolRow,
 } from "@/services/BoulderGraphService"
@@ -123,7 +123,7 @@ export function ClassWorkouts({
       ))}
       {editable && lines.length > 1 && !picking && (
         <Pressable disabled={busy} onPress={() => setPicking({ athleteId: null })} style={s.all} accessibilityRole="button">
-          <Ionicons name="people-outline" size={18} color={C.green} />
+          <Ionicons name="people-outline" size={18} color={C.ink} />
           <Text style={s.allText}>Same workout for everyone</Text>
         </Pressable>
       )}
@@ -167,19 +167,19 @@ export function ClassWorkouts({
 }
 
 const s = StyleSheet.create({
-  title: { fontSize: 12, fontWeight: "800", color: C.label, textTransform: "uppercase", letterSpacing: 0.8 },
+  title: { fontFamily: KF.mono, fontSize: 10.5, color: C.ink, textTransform: "uppercase", letterSpacing: 1.4, paddingBottom: 6, borderBottomWidth: 1.5, borderBottomColor: C.ink },
   row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, borderTopWidth: 1, borderTopColor: C.border },
-  name: { fontSize: 14, fontWeight: "700", color: C.textPrimary },
-  sub: { fontSize: 13, color: C.textSecondary },
-  muted: { fontSize: 13, color: C.textMuted },
+  name: { fontFamily: KF.bold, fontSize: 15, color: C.ink },
+  sub: { fontFamily: KF.body, fontSize: 13, color: C.textMuted },
+  muted: { fontFamily: KF.body, fontSize: 13, color: C.textMuted },
   icon: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  add: { minHeight: 44, paddingHorizontal: 14, borderRadius: 22, borderWidth: 1, borderColor: C.green, alignItems: "center", justifyContent: "center" },
-  addText: { fontSize: 14, fontWeight: "700", color: C.green },
+  add: { height: 34, paddingHorizontal: 13, borderRadius: 17, borderWidth: 1.5, borderColor: C.outline, alignItems: "center", justifyContent: "center" },
+  addText: { fontFamily: KF.bold, fontSize: 13, color: C.ink },
   all: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 },
-  allText: { fontSize: 14, fontWeight: "700", color: C.green },
-  picker: { gap: 6, padding: 12, borderRadius: 14, backgroundColor: C.surfaceHigh, borderWidth: 1, borderColor: C.border },
+  allText: { fontFamily: KF.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase", color: C.ink, textDecorationLine: "underline" },
+  picker: { gap: 6, paddingVertical: 12, borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.border },
   pickerHead: { flexDirection: "row", alignItems: "center" },
-  group: { fontSize: 11, fontWeight: "800", color: C.label, textTransform: "uppercase", letterSpacing: 0.8, marginTop: 4 },
-  opt: { minHeight: 44, justifyContent: "center", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, backgroundColor: C.surface },
-  optText: { fontSize: 14, fontWeight: "600", color: C.textPrimary },
+  group: { fontFamily: KF.mono, fontSize: 10, color: C.textMuted, textTransform: "uppercase", letterSpacing: 1.2, marginTop: 6 },
+  opt: { minHeight: 46, justifyContent: "center", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 14, borderWidth: 1.5, borderColor: C.outline },
+  optText: { fontFamily: KF.bold, fontSize: 15, color: C.ink },
 })

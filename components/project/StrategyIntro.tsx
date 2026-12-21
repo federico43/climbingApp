@@ -1,8 +1,8 @@
-import { Melt, PosterHeadline, usePaper } from "@/components/paper"
+import { StartBar, usePaper } from "@/components/paper"
+import { IntroHero } from "@/components/workout/WorkoutHero"
 import { font } from "@/theme/paper/tokens"
 import { useState } from "react"
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native"
-import { InkBar } from "./CoachParts"
 
 // The strategy, three cards to swipe (Federico's design 2026-12-08,
 // Intro.dc.html), then "Choose your project". Only on the workout's first
@@ -35,39 +35,51 @@ const CARD_MAX = 464
 const GAP = 12
 const SIDE = 24
 
-export function StrategyIntro({ onNext }: { onNext: () => void }) {
+// Restyle canvas (board "Project bouldering starts", Federico 2026-12-12):
+// the block's name centred with the curtain melt, its minutes as level 2,
+// the three cards like the steps' cards (outlined on the paper, light type
+// with the key words heavy), dots and a hint under them, the ink bar.
+export function StrategyIntro({ onNext, minutes }: { onNext: () => void; minutes?: number }) {
+  const t = usePaper()
   const { width } = useWindowDimensions()
-  const [height, setHeight] = useState(0)
   const [area, setArea] = useState(0)
+  const [index, setIndex] = useState(0)
   const cardW = width - SIDE * 2
-  const cardH = Math.min(CARD_MAX, area)
+  const cardH = Math.min(CARD_MAX, Math.max(0, area - 40))
   return (
-    <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
-      {height > 0 && (
-        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: "hidden" }]}>
-          <Melt top={height * 0.42} height={height * 0.62} />
-        </View>
-      )}
-      <View style={{ paddingHorizontal: SIDE }}>
-        <PosterHeadline size={54}>Project bouldering</PosterHeadline>
-      </View>
-      <View style={{ flex: 1, marginTop: 28 }} onLayout={(e) => setArea(e.nativeEvent.layout.height)}>
+    <View style={{ flex: 1 }}>
+      <IntroHero title="Project bouldering" l2={minutes ? `${minutes} min` : null} />
+      <View style={{ flex: 1, marginTop: 26 }} onLayout={(e) => setArea(e.nativeEvent.layout.height)}>
         {cardH > 0 && (
-          <ScrollView
-            horizontal
-            style={{ flexGrow: 0, height: cardH }}
-            contentContainerStyle={{ paddingHorizontal: SIDE, gap: GAP }}
-            snapToInterval={cardW + GAP}
-            decelerationRate="fast"
-            disableIntervalMomentum
-            showsHorizontalScrollIndicator={false}
-            accessibilityLabel="The strategy for this session, swipe for more"
-          >
-            {STRATEGY.map((s, i) => <StrategyCard key={s.label} slide={s} index={i} width={cardW} height={cardH} />)}
-          </ScrollView>
+          <>
+            <ScrollView
+              horizontal
+              style={{ flexGrow: 0, height: cardH }}
+              contentContainerStyle={{ paddingHorizontal: SIDE, gap: GAP }}
+              snapToInterval={cardW + GAP}
+              decelerationRate="fast"
+              disableIntervalMomentum
+              showsHorizontalScrollIndicator={false}
+              accessibilityLabel="The strategy for this session, swipe for more"
+              onScroll={(e) => setIndex(Math.max(0, Math.min(STRATEGY.length - 1, Math.round(e.nativeEvent.contentOffset.x / (cardW + GAP)))))}
+              scrollEventThrottle={32}
+            >
+              {STRATEGY.map((s, i) => <StrategyCard key={s.label} slide={s} index={i} width={cardW} height={cardH} />)}
+            </ScrollView>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12, marginTop: 14 }}>
+              <View style={{ flexDirection: "row", gap: 6 }}>
+                {STRATEGY.map((_, j) => (
+                  <View key={j} style={{ width: j === index ? 18 : 6, height: 6, borderRadius: 3, backgroundColor: j === index ? t.ink : t.outline }} />
+                ))}
+              </View>
+              <Text style={[styles.eyebrow, { color: t.muted, fontSize: 10 }]}>Swipe for the next card</Text>
+            </View>
+          </>
         )}
       </View>
-      <InkBar label="Choose your project" sub="Project bouldering" onPress={onNext} style={{ marginHorizontal: SIDE, marginTop: 16, marginBottom: 16 }} />
+      <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
+        <StartBar label="Choose your project" sub={minutes ? `Project bouldering · ${minutes} min` : "Project bouldering"} icon="arrow-forward" onPress={onNext} />
+      </View>
     </View>
   )
 }
@@ -80,43 +92,34 @@ function StrategyCard({ slide, index, width, height }: { slide: Slide; index: nu
       accessible
       accessibilityLabel={[slide.label, slide.hi + slide.rest, ...slide.body, ...(slide.bullets ?? [])].join(". ")}
       style={{
-        width, height, borderRadius: 28, paddingTop: 30, paddingHorizontal: 26, paddingBottom: 24,
-        backgroundColor: dark ? t.card : "rgba(255,255,255,0.9)", borderWidth: 1, borderColor: dark ? t.cardBorder : "rgba(255,255,255,0.9)",
-        shadowColor: "#121014", shadowOpacity: dark ? 0 : 0.08, shadowRadius: 20, shadowOffset: { width: 0, height: 16 },
+        width, height, borderRadius: 26, padding: 22,
+        backgroundColor: dark ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.55)", borderWidth: 1.5, borderColor: t.outline,
       }}
     >
-      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-        <Text style={[styles.eyebrow, { color: t.label }]}>The strategy</Text>
-        <Text style={[styles.eyebrow, { color: t.ink }]}>{`${index + 1}/${STRATEGY.length}`}</Text>
-      </View>
-      <ScrollView style={{ flex: 1, marginTop: 24 }} showsVerticalScrollIndicator={false}>
-        <Text style={{ fontFamily: font.body, fontSize: 26, lineHeight: 32, color: t.ink }}>
-          <Text style={{ color: t.mintText }}>{slide.hi}</Text>
+      <Text style={[styles.eyebrow, { color: t.muted }]}>{`The strategy · ${index + 1} of ${STRATEGY.length}`}</Text>
+      <ScrollView style={{ flex: 1, marginTop: 14 }} showsVerticalScrollIndicator={false}>
+        <Text style={{ fontFamily: font.light, fontSize: 25, lineHeight: 33, color: t.ink }}>
+          <Text style={{ fontFamily: font.bold }}>{slide.hi}</Text>
           {slide.rest}
         </Text>
         {slide.body.map((b, j) => (
-          <Text key={j} style={{ marginTop: j === 0 && !slide.bullets ? 18 : 14, fontFamily: font.body, fontSize: 18, lineHeight: 28, color: t.textMuted }}>{b}</Text>
+          <Text key={j} style={{ marginTop: j ? 10 : 14, fontFamily: font.light, fontSize: 17, lineHeight: 25, color: t.ink }}>{b}</Text>
         ))}
         {!!slide.bullets && (
-          <View style={{ marginTop: 14, gap: 12 }}>
+          <View style={{ marginTop: 10, gap: 7 }}>
             {slide.bullets.map((b) => (
               <View key={b} style={{ flexDirection: "row", gap: 12 }}>
                 <View style={{ width: 8, height: 8, borderRadius: 4, marginTop: 9, backgroundColor: t.mintDeep }} />
-                <Text style={{ flex: 1, fontFamily: font.body, fontSize: 17, lineHeight: 25, color: t.textMuted }}>{b}</Text>
+                <Text style={{ flex: 1, fontFamily: font.light, fontSize: 17, lineHeight: 25, color: t.ink }}>{b}</Text>
               </View>
             ))}
           </View>
         )}
       </ScrollView>
-      <View style={{ paddingTop: 18, flexDirection: "row", justifyContent: "center", gap: 6 }}>
-        {STRATEGY.map((_, j) => (
-          <View key={j} style={{ width: j === index ? 24 : 8, height: 8, borderRadius: 4, backgroundColor: j === index ? t.mint : t.textMuted }} />
-        ))}
-      </View>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  eyebrow: { fontFamily: font.mono, fontSize: 12, lineHeight: 16, letterSpacing: 1.7, textTransform: "uppercase" },
+  eyebrow: { fontFamily: font.mono, fontSize: 10.5, lineHeight: 15, letterSpacing: 1.4, textTransform: "uppercase" },
 })

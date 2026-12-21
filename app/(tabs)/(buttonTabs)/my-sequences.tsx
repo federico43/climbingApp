@@ -1,31 +1,26 @@
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { paperSheet, useSheet } from "@/theme/paper/legacy"
 import { CreateSequenceModal } from "@/components/AthleteSequenceCreator"
 import { ConsumeAuth } from "@/components/auth-context"
-import { ScalePressable } from "@/components/ScalePressable"
+import { OutlineButton } from "@/components/home/day/parts"
+import { StartBar, usePaper } from "@/components/paper"
+import { MoreButton, PaperRow, RichLine, SectionLabel } from "@/components/paper/PaperRows"
 import { ScreenGradient } from "@/components/ScreenGradient"
 import { SubScreenHeader } from "@/components/SubScreenHeader"
 import { useWorkoutContext } from "@/contexts/WorkoutContext"
 import { deleteSprayRoute, getMySprayRoutes, SprayRouteRow } from "@/services/BoulderGraphService"
-import { Ionicons } from "@expo/vector-icons"
 import { useFocusEffect } from "@react-navigation/native"
 import { useCallback, useState } from "react"
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native"
-import { SafeAreaView } from "react-native-safe-area-context"
+import { ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, View } from "react-native"
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { freshReads } from "@/utils/readCache"
 
 // Settings › My sequences — the athlete's own spray-wall routes: try,
-// edit, delete, or build a new one. (Home has a "New sequence" shortcut.)
+// edit, delete, or build a new one (Settings has a "New sequence" shortcut).
+// Home style (restyle canvas, board "My sequences"): the newest one is the
+// big name with "Try it now"; all of them are rows with ⋯ (Edit / Delete).
 export default function MySequencesScreen() {
-  const C = useC()
+  const t = usePaper()
+  const insets = useSafeAreaInsets()
   const styles = useSheet(stylesSheet)
   const { User } = ConsumeAuth()
   const workoutCtx = useWorkoutContext()
@@ -93,28 +88,27 @@ export default function MySequencesScreen() {
     ])
   }
 
+  // The newest sequence leads: its name is the big name and "Try it now" starts it.
+  const sorted = [...sequences].sort((a, b) => b.$createdAt.localeCompare(a.$createdAt))
+  const newest = sorted[0] ?? null
+  const levelOf = (r: SprayRouteRow) => (r.level != null ? `Lvl ${r.level}` : null)
+
   return (
     <ScreenGradient>
       <SafeAreaView style={styles.safe} edges={["top"]}>
         <SubScreenHeader
           title="My sequences"
-          right={
-            <Pressable
-              onPress={() => setModal({ editing: null })}
-              hitSlop={8}
-              style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
-            >
-              <Ionicons name="add" size={16} color={C.green} />
-              <Text style={styles.linkText}>New</Text>
-            </Pressable>
-          }
+          name="My sequences"
+          hero={newest?.name ?? "My sequences"}
+          l2={newest ? ["Newest", newest.level != null ? `Level ${newest.level}` : null].filter(Boolean).join(" · ") : loading ? "" : "Build your first one"}
+          action={{ icon: "add", label: "New sequence", onPress: () => setModal({ editing: null }) }}
         />
 
         {loading ? (
-          <ActivityIndicator style={{ marginTop: 40 }} color={C.green} />
+          <ActivityIndicator style={{ marginTop: 40 }} color={t.ink} />
         ) : (
           <ScrollView
-            contentContainerStyle={styles.scroll}
+            contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 40 }]}
             showsVerticalScrollIndicator={false}
             refreshControl={
               <RefreshControl
@@ -125,28 +119,31 @@ export default function MySequencesScreen() {
                   try { await load() }
                   finally { setRefreshing(false) }
                 }}
-                tintColor={C.green}
-                colors={[C.green]}
+                tintColor={t.ink}
+                colors={[t.mint]}
               />
             }
           >
-            {sequences.length > 0 ? (
-              sequences.map((route) => (
-                <View key={route.$id} style={styles.card}>
-                  <ScalePressable style={{ flex: 1 }} onPress={() => tryOut(route)}>
-                    <Text style={styles.cardTitle}>{route.name}</Text>
-                    <Text style={styles.cardSub}>
-                      {route.level != null ? `Lvl ${route.level} · ` : ""}Tap to try
-                    </Text>
-                  </ScalePressable>
-                  <Pressable onPress={() => openMenu(route)} hitSlop={8}>
-                    <Ionicons name="ellipsis-vertical" size={18} color={C.textSecondary} />
-                  </Pressable>
-                </View>
-              ))
+            {newest ? (
+              <>
+                <StartBar label="Try it now" sub="5 tries · 2 min rest" onPress={() => tryOut(newest)} style={styles.start} />
+                <SectionLabel style={styles.group}>All your sequences</SectionLabel>
+                {sorted.map((route, i) => (
+                  <PaperRow
+                    key={route.$id}
+                    first={i === 0}
+                    name={route.name}
+                    monoLine={[levelOf(route), "Tap to try"].filter(Boolean).join(" · ")}
+                    onPress={() => tryOut(route)}
+                    chevron={false}
+                    right={<MoreButton onPress={() => openMenu(route)} label={`${route.name}: edit or delete`} />}
+                  />
+                ))}
+              </>
             ) : (
-              <View style={styles.empty}>
-                <Text style={styles.emptyText}>No sequences yet — tap &quot;New&quot; to build one</Text>
+              <View>
+                <RichLine text="No sequences yet. *Build one on the spray wall* and try it here." />
+                <OutlineButton label="New sequence" icon="add" onPress={() => setModal({ editing: null })} style={styles.emptyButton} />
               </View>
             )}
           </ScrollView>
@@ -171,21 +168,10 @@ export default function MySequencesScreen() {
   )
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
+const stylesSheet = paperSheet(() => StyleSheet.create({
   safe: { flex: 1, backgroundColor: "transparent" },
-  scroll: { paddingHorizontal: 16, paddingBottom: 40, gap: 12 },
-  linkText: { fontSize: 13, fontWeight: "600", color: C.green },
-  card: {
-    backgroundColor: C.surfaceHigh,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: C.green,
-    padding: 16,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  cardTitle: { fontSize: 16, fontWeight: "700", color: C.textPrimary, marginBottom: 4 },
-  cardSub: { fontSize: 13, color: C.textSecondary },
-  empty: { backgroundColor: C.surfaceHigh, borderRadius: 14, padding: 16, alignItems: "center" },
-  emptyText: { fontSize: 14, color: C.textMuted },
+  scroll: { paddingHorizontal: 24, paddingTop: 28 },
+  start: { marginHorizontal: -8 },
+  group: { marginTop: 40 },
+  emptyButton: { alignSelf: "flex-start", marginTop: 20 },
 }))

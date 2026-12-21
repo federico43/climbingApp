@@ -43,6 +43,7 @@ import {
 import { readRound, setsAtFinalLoad } from "@/utils/scHistory"
 import { basisLine, planNextForFocus, type FocusEntry, type NextPlan } from "@/utils/scNext"
 import { planFromHistory, type ExerciseSetting } from "@/utils/scPrefill"
+import { isRepsOnly } from "@/utils/scRepsOnly"
 import { chainIds, chainIndexOf, findLibraryRow, isWeightedStep, usableAt, type ResolvedChain } from "@/utils/levelChain"
 import { getExerciseLibrary } from "@/utils/exerciseLibraryCache"
 import { MOVEMENT_TYPE_LABEL, MOVEMENT_TYPES, type MovementType } from "@/utils/movementTypes"
@@ -69,7 +70,7 @@ import {
 } from "react-native"
 import { Image } from "expo-image"
 import { Ionicons } from "@expo/vector-icons"
-import { useNextBlockLabel } from "@/utils/blockNav"
+import { useNextBlockLabel, useNextBlockSub } from "@/utils/blockNav"
 import { ScReviewSlides } from "@/components/ScReviewSlides"
 import { reviewExercise, reviewLog, type ExerciseReview, type ReviewAnswers } from "@/utils/scReview"
 
@@ -189,6 +190,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
   const shared_styles = useSheet(shared_stylesSheet)
   const styles = useSheet(sheet)
   const nextLabel = useNextBlockLabel("Continue")
+  const nextSub = useNextBlockSub()
   const blockTimer = useBlockTimer()
   // The plan workout this block belongs to, if any: a "Change exercise" can
   // then also be made for the rest of the plan (utils/scSwap).
@@ -258,6 +260,10 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
   const [suggestionNotes, setSuggestionNotes] = useState<Record<number, string>>({})
   // What each note is based on ("Last time · Sep 30 · 10, 9, 8 reps").
   const [suggestionDetails, setSuggestionDetails] = useState<Record<number, string>>({})
+  // Joints and balance (reps only, utils/scRepsOnly.ts): today's target from
+  // last time — one more than every set reached, up to 15 — in place of the
+  // reps the workout was built with.
+  const [repsTargets, setRepsTargets] = useState<Record<number, string>>({})
   // An exercise's last round came in under the floor: its next round is one
   // step easier (already applied to lastWeights / lastLevels), with this
   // banner + Undo. Cleared once that round is logged.
@@ -323,8 +329,10 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
   function effectiveExercise(idx: number): Exercise {
     const ex = block.exercises[idx]
     const swap = swaps[idx]
-    if (!swap || ex.type === "7/3s") return ex
-    return swappedExercise(ex, swap.row) as Exercise
+    if (ex.type === "7/3s") return ex
+    const done = swap ? swappedExercise(ex, swap.row) as RepExercise | BothSidesExercise : ex
+    const reps = repsTargets[idx]
+    return reps && isRepsOnly(done) && done.unit !== "seconds" ? { ...done, reps } : done
   }
 
   // One exercise's prefill / in-session state, read from (or written to) the
@@ -334,6 +342,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     return {
       chain: chains[idx], loadStep: loadSteps[idx], setting: settings[idx], weight: lastWeights[idx], level: lastLevels[idx],
       note: suggestionNotes[idx], detail: suggestionDetails[idx], hardest: lastHardest[idx], past: pastSessions[idx],
+      reps: repsTargets[idx],
     }
   }
   function applyPrefill(idx: number, p: Prefill | null) {
@@ -348,6 +357,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     put(setSuggestionDetails, p?.detail)
     put(setLastHardest, p?.hardest)
     put(setPastSessions, p?.past)
+    put(setRepsTargets, p?.reps)
   }
 
   function swapExercise(idx: number, row: LibraryExercise, reason: SwapReason, scope: SwapScope = "session") {
@@ -443,6 +453,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
         const details: Record<number, string> = {}
         const hardest: Record<number, boolean> = {}
         const past: Record<number, FocusEntry[]> = {}
+        const repsTo: Record<number, string> = {}
 
         sessionsRef.current = sessions
         block.exercises.forEach((ex, idx) => {
@@ -457,6 +468,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
           if (p.weight != null) weights[idx] = p.weight
           if (p.note) notes[idx] = p.note
           if (p.detail) details[idx] = p.detail
+          if (p.reps) repsTo[idx] = p.reps
           // Band-assisted: bands move before the level (planBandNext).
           if (ex.type !== "7/3s" && ex.focus) {
             const basis = p.basis
@@ -509,6 +521,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
         setSuggestionDetails(details)
         setLastHardest((prev) => ({ ...hardest, ...prev }))
         setPastSessions(past)
+        setRepsTargets(repsTo)
         setLastWeights((prev) => ({ ...weights, ...prev }))
         setLastLevels((prev) => ({ ...levels, ...prev }))
         setSuggestionNotes((prev) => ({ ...notes, ...prev }))
@@ -707,6 +720,8 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
   function dropFor(idx: number, log: ExerciseLog, round: number): RoundDrop | null {
     const ex = effectiveExercise(idx)
     if (!ex || ex.type === "7/3s" || ex.movementType === "mobility" || round >= block.rounds - 1) return null
+    // Joints and balance: reps only, never a weight or level change.
+    if (isRepsOnly(ex)) return null
     const setting = settingFor(idx)
     const chain = chains[idx]
     const bandAt = log.band != null ? ladderIndexOf(log.band) : -1
@@ -874,6 +889,8 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     return (
       <ScIntro
         title={blockTitle}
+        l2={(block as any).timeLimit ? `${(block as any).timeLimit} min` : `${block.exercises.length} exercise${block.exercises.length === 1 ? "" : "s"}`}
+        startSub={`${block.rounds} round${block.rounds === 1 ? "" : "s"}`}
         rows={block.exercises.map((_, i) => introRow(i))}
         note={block.description}
         startLabel={prefillReady ? "Start" : "Loading…"}
@@ -1055,8 +1072,10 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
       // progression rule.
       if (ex.maxTest || (edgeMax != null && needsWarmup(ex)) || hangMaxOf(ex) != null) return ""
       const summary = todaySets(ex, roundLogs)
-      const today: FocusEntry | null = summary ? { focus: ex.focus, date: new Date().toISOString(), prescribed: ex.reps, unit: ex.unit === "seconds" ? "seconds" : "reps", summary } : null
-      return today ? planNextForFocus({ ...ex, setting: p.setting }, p.chain, p.loadStep, weightUnit, [today, ...(p.past ?? [])], "today").note : ""
+      // Joints and balance: judged on the target the athlete was given today.
+      const reps = p.reps && isRepsOnly(ex) ? p.reps : ex.reps
+      const today: FocusEntry | null = summary ? { focus: ex.focus, date: new Date().toISOString(), prescribed: reps, unit: ex.unit === "seconds" ? "seconds" : "reps", summary } : null
+      return today ? planNextForFocus({ ...ex, reps, setting: p.setting }, p.chain, p.loadStep, weightUnit, [today, ...(p.past ?? [])], "today").note : ""
     }
     const nextTime = block.exercises.flatMap((ex, idx) => {
       const out: { name: string; note: string }[] = []
@@ -1135,7 +1154,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
 
                     {l.repsCompleted != null && (
                       <Text style={styles.reviewDetail}>
-                        {amountLabel(l.repsCompleted, exUnit)}
+                        {Number(l.repsCompleted) === 0 ? "Skipped" : amountLabel(l.repsCompleted, exUnit)}
                         {l.weight ? ` · ${l.weight}${l.weightUnit ?? "kg"}` : ""}
                         {l.band != null && ladderIndexOf(l.band) >= 0 ? ` · ${comboLabel(BAND_LADDER[ladderIndexOf(l.band)])}` : ""}
                         {l.rpe ? ` · RPE ${l.rpe}` : ""}
@@ -1176,7 +1195,7 @@ export function StrengthConditioningBlock({ block, goToNextBlock, goToPreviousBl
     )
     return (
       <View style={shared_styles.screen}>
-        <ScReviewSlides reviews={reviews} details={details} finishLabel={nextLabel} onFinish={finish} />
+        <ScReviewSlides reviews={reviews} details={details} finishLabel={nextLabel} finishSub={nextSub} onFinish={finish} />
       </View>
     )
   }
@@ -1513,6 +1532,7 @@ interface Prefill {
   past?: FocusEntry[] // recent sessions, any focus, newest first
   basis?: FocusEntry  // the session the plan is based on
   direction?: Direction // its decision, same focus only
+  reps?: string       // joints and balance: today's target (utils/scRepsOnly.ts)
 }
 
 // null for exercises that don't progress (mobility, 7/3s).
@@ -1526,6 +1546,7 @@ function prefillFor(ex: Exercise, sessions: SessionRow[] | null, library: Librar
   if (next.note) out.note = next.note
   if (next.basis) out.basis = next.basis
   if (next.decision) out.direction = next.decision.direction
+  if (next.reps != null) out.reps = String(next.reps)
   const basis = basisLine(next, ex.focus, next.level?.name ?? ex.name, unit)
   if (basis) out.detail = basis
   return out
@@ -2947,7 +2968,7 @@ const sheet = paperSheet((C) => StyleSheet.create({
   roundDropText: { flex: 1, fontSize: 14, fontWeight: "600", color: C.textPrimary, lineHeight: 19 },
   roundDropUndo: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: C.surfaceHigh },
   roundDropUndoText: { fontSize: 13, fontWeight: "700", color: C.textPrimary },
-  nextTimeCard: { width: "100%", backgroundColor: C.surface, borderRadius: 22, borderWidth: 1, borderColor: C.border, padding: 20, gap: 12 },
+  nextTimeCard: { width: "100%", borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.border, paddingTop: 16, gap: 12 },
   nextTimeTitle: { fontSize: 12, fontWeight: "800", color: C.green, letterSpacing: 1, textTransform: "uppercase" },
   nextTimeRow: { gap: 2 },
   nextTimeName: { fontSize: 15, fontWeight: "700", color: C.textPrimary },
@@ -3091,7 +3112,8 @@ const sheet = paperSheet((C) => StyleSheet.create({
   levelEmptyHint: { fontSize: 12.5, color: C.textMuted, fontStyle: "italic" },
 
   reviewContainer: { padding: 20, gap: 16 },
-  reviewRound: { backgroundColor: C.surface, borderRadius: 22, borderWidth: 1, borderColor: C.border, padding: 20, gap: 12 },
+  // Rows on the paper with hairlines, no cards (restyle rule, docs/design-system.md §12).
+  reviewRound: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.border, paddingTop: 16, gap: 12 },
   reviewRoundTitle: { fontSize: 12, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.8, color: C.textMuted },
   reviewRow: { gap: 2 },
   reviewExerciseName: { fontSize: 15, fontWeight: "600", color: C.textPrimary },

@@ -1,4 +1,6 @@
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { onInk, paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
+import { ScreenTop } from "@/components/paper/ScreenTop"
+import { font } from "@/theme/paper/tokens"
 import { ScreenGradient } from "@/components/ScreenGradient"
 import { SubScreenHeader } from "@/components/SubScreenHeader"
 import { SprayWallViewer } from "@/components/SprayWallViewer"
@@ -71,6 +73,7 @@ async function makeAndUploadPreview(localUri: string): Promise<string | undefine
 
 export default function SprayWallScreen() {
   const C = useC()
+  const P = usePaperScope()
   const styles = useSheet(stylesSheet)
   const router = useRouter()
   const [walls, setWalls] = useState<SprayWallRow[]>([])
@@ -268,7 +271,7 @@ export default function SprayWallScreen() {
   const grouped = useMemo(() => groupByDate(filteredRoutes), [filteredRoutes])
   const { width } = useWindowDimensions()
   const columns = width >= 1200 ? 4 : width >= 800 ? 3 : 2
-  const GRID_PADDING = 16
+  const GRID_PADDING = 24 // = styles.list's side padding
   const GRID_GAP = 10
   const cardWidth = (width - GRID_PADDING * 2 - GRID_GAP * (columns - 1)) / columns
 
@@ -315,7 +318,18 @@ export default function SprayWallScreen() {
   return (
     <ScreenGradient>
     <SafeAreaView style={styles.screen} edges={["top"]}>
-      <SubScreenHeader title="Spray Wall" onBack={() => router.navigate("/(tabs)/(buttonTabs)/design" as any)} />
+      {P ? (
+        // Paper (restyle 4b): level 1 = what's here, + = New route (was the FAB).
+        <ScreenTop
+          onBack={() => router.navigate("/(tabs)/(buttonTabs)/design" as any)}
+          name="Coach · Spray wall"
+          hero="Routes"
+          l2={loading ? null : selectedWallId
+            ? `${routes.length} on ${wallsById.get(selectedWallId)?.name ?? "this wall"}`
+            : `${routes.length} on ${walls.length} wall${walls.length === 1 ? "" : "s"}`}
+          action={{ icon: "add", label: "New route", onPress: handleNewRoute }}
+        />
+      ) : <SubScreenHeader title="Spray Wall" onBack={() => router.navigate("/(tabs)/(buttonTabs)/design" as any)} />}
 
       {/* Wall chip strip */}
       <ScrollView
@@ -343,7 +357,7 @@ export default function SprayWallScreen() {
             disabled={backfillingWallId === wall.$id}
           >
             {backfillingWallId === wall.$id ? (
-              <ActivityIndicator size="small" color={C.green} />
+              <ActivityIndicator size="small" color={C.textPrimary} />
             ) : (
               <Text
                 style={[styles.wallChipText, selectedWallId === wall.$id && styles.wallChipTextActive]}
@@ -361,8 +375,8 @@ export default function SprayWallScreen() {
           disabled={addingWall}
         >
           {addingWall
-            ? <ActivityIndicator size="small" color={C.green} />
-            : <Ionicons name="add" size={18} color={C.green} />
+            ? <ActivityIndicator size="small" color={C.textPrimary} />
+            : <Ionicons name="add" size={18} color={C.textPrimary} />
           }
         </Pressable>
       </ScrollView>
@@ -470,9 +484,11 @@ export default function SprayWallScreen() {
         />
       )}
 
-      <Pressable style={styles.fab} onPress={handleNewRoute}>
-        <Text style={styles.fabText}>+</Text>
-      </Pressable>
+      {!P && (
+        <Pressable style={styles.fab} onPress={handleNewRoute}>
+          <Text style={styles.fabText}>+</Text>
+        </Pressable>
+      )}
 
       {/* Wall name prompt modal */}
       <Modal
@@ -549,7 +565,7 @@ export default function SprayWallScreen() {
   )
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
+const stylesSheet = paperSheet((C, PT) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   // Screen root over ScreenGradient (paper + glow + grain show through).
   screen: { flex: 1 },
@@ -571,54 +587,46 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
     // pushes total content past the screen height (otherwise flexbox's
     // default shrink-to-fit squashes this strip instead of just scrolling
     // the list).
-    height: 52,
+    height: 60,
     flexShrink: 0,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: C.border,
   },
   wallStrip: {
     flexDirection: "row", alignItems: "center",
-    paddingHorizontal: 12, paddingVertical: 10, gap: 8,
+    paddingHorizontal: 24, paddingTop: 16, paddingBottom: 6, gap: 8,
   },
   wallChip: {
-    paddingHorizontal: 14, paddingVertical: 6,
-    borderRadius: 20, borderWidth: 1, borderColor: C.border,
-    backgroundColor: C.surface,
+    height: 36, justifyContent: "center", paddingHorizontal: 14,
+    borderRadius: 18, borderWidth: 1.5, borderColor: "rgba(29,20,48,0.25)",
   },
   wallChipActive: {
-    backgroundColor: C.green, borderColor: C.green,
+    backgroundColor: C.textPrimary, borderColor: C.textPrimary,
   },
-  wallChipText: { fontSize: 13, fontWeight: "600", color: C.textSecondary },
-  wallChipTextActive: { color: C.bg },
+  wallChipText: { fontFamily: font.bold, fontSize: 13, color: C.textPrimary },
+  wallChipTextActive: { color: PT ? onInk(PT) : C.bg },
   wallChipAdd: {
-    paddingHorizontal: 10, paddingVertical: 6,
-    borderColor: C.green, backgroundColor: "transparent",
-    minWidth: 36, alignItems: "center",
+    width: 36, paddingHorizontal: 0, alignItems: "center",
   },
 
   filterBarWrap: {
-    paddingTop: 10, paddingBottom: 2,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.border,
+    paddingTop: 6, paddingBottom: 2,
   },
-  list: { padding: 16, paddingBottom: 140 },
-  empty: { textAlign: "center", color: C.textMuted, marginTop: 60, fontSize: 15 },
+  list: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 140 },
+  empty: { textAlign: "center", fontFamily: font.body, color: C.textMuted, marginTop: 60, fontSize: 15 },
 
   groupHeader: {
-    fontSize: 12, fontWeight: "700", color: C.textSecondary,
-    textTransform: "uppercase", letterSpacing: 0.6,
-    paddingHorizontal: 4, marginBottom: 10,
+    fontFamily: font.mono, fontSize: 10.5, color: C.textSecondary,
+    textTransform: "uppercase", letterSpacing: 1.4,
+    marginTop: 14, marginBottom: 10,
   },
 
   gridRow: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   card: {
-    backgroundColor: C.surface, borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: C.border,
-    overflow: "hidden",
+    overflow: "visible",
   },
-  thumb: { aspectRatio: 1, backgroundColor: C.surfaceHigh },
-  cardInfo: { paddingHorizontal: 10, paddingTop: 8, paddingBottom: 4 },
-  cardName: { fontSize: 13, fontWeight: "700", color: C.textPrimary },
-  cardSub:  { fontSize: 11, color: C.textSecondary, marginTop: 2 },
+  thumb: { aspectRatio: 1, backgroundColor: C.surfaceHigh, borderRadius: 14, overflow: "hidden" },
+  cardInfo: { paddingTop: 8, paddingBottom: 2 },
+  cardName: { fontFamily: font.bold, fontSize: 15, color: C.textPrimary },
+  cardSub:  { fontFamily: font.mono, fontSize: 8.5, letterSpacing: 0.8, textTransform: "uppercase", color: C.textSecondary, marginTop: 3, lineHeight: 12 },
   cardActions: {
     flexDirection: "row", justifyContent: "flex-end",
     paddingHorizontal: 4, paddingBottom: 4,
@@ -638,19 +646,19 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   fabText: { fontSize: 28, color: C.bg, lineHeight: 32 },
 
   modalOverlay: {
-    flex: 1, backgroundColor: "rgba(0,0,0,0.6)",
+    flex: 1, backgroundColor: "rgba(29,20,48,0.4)",
     justifyContent: "center", alignItems: "center", padding: 24,
   },
   modalCard: {
-    backgroundColor: C.surface, borderRadius: 18,
+    backgroundColor: C.bg, borderRadius: 24,
     padding: 24, width: "100%", maxWidth: 360,
   },
-  modalTitle: { fontSize: 17, fontWeight: "700", color: C.textPrimary, marginBottom: 4 },
-  modalSub: { fontSize: 13, color: C.textSecondary, marginBottom: 16 },
+  modalTitle: { fontFamily: font.bold, fontSize: 20, color: C.textPrimary, marginBottom: 4 },
+  modalSub: { fontFamily: font.body, fontSize: 13, color: C.textSecondary, marginBottom: 16 },
   modalInput: {
-    borderWidth: 1, borderColor: C.border, borderRadius: 10,
+    borderRadius: 14, minHeight: 48,
     paddingHorizontal: 14, paddingVertical: 10,
-    fontSize: 15, color: C.textPrimary, backgroundColor: C.bg,
+    fontFamily: font.body, fontSize: 15, color: C.textPrimary, backgroundColor: C.surfaceHigh,
     marginBottom: 20,
   },
   wallPickRow: {
@@ -663,10 +671,10 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
 
   modalActions: { flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 8 },
   modalBtn: {
-    paddingHorizontal: 18, paddingVertical: 10, borderRadius: 10,
-    backgroundColor: C.surfaceHigh,
+    paddingHorizontal: 18, height: 44, justifyContent: "center", borderRadius: 22,
+    borderWidth: 1.5, borderColor: "rgba(29,20,48,0.25)",
   },
-  modalBtnPrimary: { backgroundColor: C.green },
-  modalBtnText: { fontSize: 14, fontWeight: "600", color: C.textSecondary },
-  modalBtnTextPrimary: { color: C.bg },
+  modalBtnPrimary: { backgroundColor: C.textPrimary, borderColor: C.textPrimary },
+  modalBtnText: { fontFamily: font.bold, fontSize: 14, color: C.textPrimary },
+  modalBtnTextPrimary: { color: PT ? onInk(PT) : C.bg },
 }))

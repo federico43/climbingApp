@@ -1,21 +1,30 @@
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { paperSheet, useSheet } from "@/theme/paper/legacy"
 import { ScreenGradient } from "@/components/ScreenGradient"
 import { SubScreenHeader } from "@/components/SubScreenHeader"
-import { BLOCK_ICONS, BLOCK_LABELS, BlockType, blockFromLibraryRow } from "@/components/workoutBlocks"
+import { BLOCK_LABELS, BlockType, blockFromLibraryRow } from "@/components/workoutBlocks"
 import { useWorkoutContext } from "@/contexts/WorkoutContext"
 import { BlockRow, listBlocks } from "@/services/BoulderGraphService"
-import { Ionicons } from "@expo/vector-icons"
+import { OutlineButton } from "@/components/home/day/parts"
+import { usePaper } from "@/components/paper"
+import { GroupMark, PaperRow, SearchPill } from "@/components/paper/PaperRows"
+import { font } from "@/theme/paper/tokens"
+import { adaptationColor } from "@/utils/adaptations"
+import { barTone } from "@/utils/timeColumn"
 import { useFocusEffect, useRouter } from "expo-router"
 import { useCallback, useState } from "react"
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
-import { SafeAreaView } from "react-native-safe-area-context"
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native"
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { usePullRefresh } from "@/components/PullRefresh"
 // Athlete-facing browse screen for the coach-published block library.
 // Distinct from the video "Library" tab — this one lists every block the
 // coach has saved, runnable individually as a one-block workout.
+// Home style (restyle canvas, board "Workout library", 2026-12-12): a
+// search pill, then each type as a mono label with its colour, its blocks
+// as rows with an outlined Start.
 export default function WorkoutLibraryScreen() {
-  const C = useC()
+  const t = usePaper()
+  const insets = useSafeAreaInsets()
   const s = useSheet(sSheet)
   const router = useRouter()
   const workoutCtx = useWorkoutContext()
@@ -60,56 +69,39 @@ export default function WorkoutLibraryScreen() {
   return (
     <ScreenGradient>
       <SafeAreaView style={s.safe} edges={["top"]}>
-        <SubScreenHeader title="Workout Library" />
+        <SubScreenHeader title="Workout Library" name="Workout library" hero="Library" l2="Blocks from your coach" />
 
         {loadingBlocks ? (
-          <ActivityIndicator style={{ marginTop: 40 }} color={C.green} />
+          <ActivityIndicator style={{ marginTop: 40 }} color={t.ink} />
         ) : (
-          <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" refreshControl={pull}>
-            {blocks.length > 0 && (
-              <View style={s.searchWrap}>
-                <Ionicons name="search" size={16} color={C.textMuted} />
-                <TextInput
-                  value={blockSearch}
-                  onChangeText={setBlockSearch}
-                  placeholder="Search blocks"
-                  placeholderTextColor={C.textMuted}
-                  style={s.searchInput}
-                />
-                {!!blockSearch && (
-                  <Pressable onPress={() => setBlockSearch("")} hitSlop={10}>
-                    <Ionicons name="close-circle" size={18} color={C.textMuted} />
-                  </Pressable>
-                )}
-              </View>
-            )}
+          <ScrollView
+            contentContainerStyle={[s.scroll, { paddingBottom: insets.bottom + 40 }]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            refreshControl={pull}
+          >
+            {blocks.length > 0 && <SearchPill value={blockSearch} onChange={setBlockSearch} placeholder="Search blocks" />}
             {groupedBlocks.length === 0 ? (
-              <View style={s.empty}>
-                <Ionicons name="cube-outline" size={36} color={C.textMuted} />
-                <Text style={s.emptyText}>
-                  {blocks.length === 0 ? "No blocks yet — check back soon." : "No blocks match your search."}
-                </Text>
-              </View>
+              <Text style={[s.empty, { color: t.muted }]}>
+                {blocks.length === 0 ? "No blocks yet. Check back soon." : "No blocks match your search."}
+              </Text>
             ) : (
-              groupedBlocks.map((g) => (
-                <View key={g.type} style={{ gap: 8 }}>
-                  <Text style={s.groupHeader}>{BLOCK_LABELS[g.type]}</Text>
-                  {g.rows.map((row) => (
-                    <Pressable key={row.$id} style={s.blockRow} onPress={() => startBlock(row)}>
-                      <View style={s.blockIconWrap}>
-                        <Ionicons name={BLOCK_ICONS[g.type]} size={18} color={C.green} />
-                      </View>
-                      <Text style={s.blockRowName} numberOfLines={1}>{row.name}</Text>
-                      <View style={s.actionBtn}>
-                        <Ionicons name="play" size={13} color={C.bg} />
-                        <Text style={s.actionBtnText}>Start</Text>
-                      </View>
-                    </Pressable>
+              groupedBlocks.map((g, gi) => (
+                <View key={g.type} style={{ marginTop: gi ? 30 : 28 }}>
+                  <GroupMark label={BLOCK_LABELS[g.type]} color={barTone(adaptationColor({ type: g.type }), true, t.mode === "dark")} />
+                  {g.rows.map((row, i) => (
+                    <PaperRow
+                      key={row.$id}
+                      first={i === 0}
+                      pad={10}
+                      name={row.name}
+                      chevron={false}
+                      right={<OutlineButton label="Start" icon="play" compact onPress={() => startBlock(row)} />}
+                    />
                   ))}
                 </View>
               ))
             )}
-            <View style={{ height: 32 }} />
           </ScrollView>
         )}
       </SafeAreaView>
@@ -117,54 +109,8 @@ export default function WorkoutLibraryScreen() {
   )
 }
 
-const sSheet = paperSheet((C) => StyleSheet.create({
+const sSheet = paperSheet(() => StyleSheet.create({
   safe: { flex: 1, backgroundColor: "transparent" },
-  header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12,
-  },
-  backBtn: {
-    width: 36, height: 36, borderRadius: 18,
-    backgroundColor: C.surfaceHigh, alignItems: "center", justifyContent: "center",
-  },
-  title: { flex: 1, fontSize: 17, fontWeight: "700", color: C.textPrimary, textAlign: "center" },
-
-  scroll: { paddingHorizontal: 16, paddingTop: 4, gap: 12 },
-
-  searchWrap: {
-    flexDirection: "row", alignItems: "center", gap: 8,
-    backgroundColor: C.surface, borderRadius: 12,
-    paddingHorizontal: 12,
-    borderWidth: 1, borderColor: C.border,
-  },
-  searchInput: {
-    flex: 1, color: C.textPrimary, fontSize: 14,
-    paddingVertical: 10, padding: 0,
-  },
-
-  empty: {
-    alignItems: "center", gap: 10, paddingVertical: 60, paddingHorizontal: 24,
-  },
-  emptyText: { fontSize: 14, color: C.textMuted, textAlign: "center" },
-
-  actionBtn: {
-    flexDirection: "row", alignItems: "center", gap: 5,
-    backgroundColor: C.green, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8,
-  },
-  actionBtnText: { fontSize: 13, fontWeight: "800", color: C.bg },
-
-  groupHeader: {
-    fontSize: 12, fontWeight: "700", color: C.textSecondary,
-    textTransform: "uppercase", letterSpacing: 0.6, marginTop: 4,
-  },
-  blockRow: {
-    flexDirection: "row", alignItems: "center", gap: 10,
-    backgroundColor: C.surface, borderRadius: 14, borderWidth: 1, borderColor: C.border,
-    paddingHorizontal: 14, paddingVertical: 10,
-  },
-  blockIconWrap: {
-    width: 32, height: 32, borderRadius: 16, backgroundColor: C.surfaceHigh,
-    alignItems: "center", justifyContent: "center",
-  },
-  blockRowName: { flex: 1, fontSize: 15, fontWeight: "600", color: C.textPrimary },
+  scroll: { paddingHorizontal: 24, paddingTop: 26 },
+  empty: { fontFamily: font.body, fontSize: 14, marginTop: 28, textAlign: "center" },
 }))

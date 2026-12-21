@@ -57,6 +57,14 @@ export function usePaperPreference() {
   }
 }
 
+/** The app's own light/dark (the user's choice, or the phone), whatever a PaperThemeOverride above says. */
+export function useAppPaperMode(): PaperMode {
+  const ctx = useContext(PaperThemeContext)
+  const system = useColorScheme()
+  const preference = ctx?.preference ?? "system"
+  return preference === "system" ? (system === "light" ? "light" : "dark") : preference
+}
+
 /**
  * Forces a mode for everything inside. Screens not redesigned yet wrap
  * Paper components in mode="dark" so they match the old dark look.

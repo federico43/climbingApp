@@ -6,10 +6,12 @@
 // scripts/project-guide/create-column.mjs) and on the phone
 // (services/projects.ts). Pure: the Node tests read it too.
 
+import { BoulderLevelOptions } from "@/utils/boulderColours"
 import {
   ADJUSTS_BEFORE_BETA, isCoachEvent, keysText, nextTimeSentence, replay, summarize,
   type CoachEvent, type Entry, type KeyId, type LastTime, type PlanId, type ProjectStart, type Sentence,
 } from "@/utils/projectCoach"
+import type { Voice } from "@/utils/homeStatus"
 
 export const PROJECTS_V = 2
 export const MAX_PROJECTS = 10
@@ -25,15 +27,8 @@ export const WALLS: { id: Wall; label: string }[] = [
   { id: "overhang", label: "Overhang" },
 ]
 
-// The gym's hold colours, as the design draws them.
-export const COLOURS: { id: string; label: string; hex: string }[] = [
-  { id: "orange", label: "Orange", hex: "#E0603C" },
-  { id: "blue", label: "Blue", hex: "#4B6BFF" },
-  { id: "green", label: "Green", hex: "#2F9E63" },
-  { id: "yellow", label: "Yellow", hex: "#FFD55C" },
-  { id: "red", label: "Red", hex: "#B0305F" },
-  { id: "black", label: "Black", hex: "#121014" },
-]
+// The gym's hold colours: the one toned set (utils/boulderColours.ts).
+export const COLOURS: { id: string; label: string; hex: string }[] = BoulderLevelOptions.map((o) => ({ id: o.value, label: o.label, hex: o.color }))
 
 export const colourHex = (id: string) => COLOURS.find((c) => c.id === id)?.hex ?? "#625B6C"
 export const colourName = (id: string) => COLOURS.find((c) => c.id === id)?.label ?? (id || "—")
@@ -302,6 +297,60 @@ export function projectRows(l: ProjectList, query: string): ProjectRow[] {
     }))
 }
 
+// ─── Settings › Projects (restyle canvas, boards "Projects" and "Project") ────
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+// "Mon 7 Dec"
+export function weekdayLabel(d: number): string {
+  const x = new Date(d * 86400000)
+  return `${WEEKDAYS[x.getUTCDay()]} ${dayLabel(d)}`
+}
+
+// The list: not topped yet (last worked on first), then topped.
+export function projectGroups(l: ProjectList): { open: ProjectRow[]; topped: ProjectRow[] } {
+  const rows = projectRows(l, "").map((r) => ({ ...r, meta: r.meta.replace(/ · Topped$/, "") }))
+  return { open: rows.filter((r) => !r.topped), topped: rows.filter((r) => r.topped) }
+}
+
+export interface ProjectDetail {
+  id: string
+  name: string
+  hex: string
+  chip: string            // "Black · Overhang · 5 sessions"
+  holds: string           // "Black holds · Overhang"
+  since: string           // "5 sessions · since 24 Nov"
+  next: Sentence
+  keys: string | null
+  clips: number
+  topped: boolean
+  days: { key: string; day: string; label: string }[]   // newest first: "Mon 7 Dec" · "Session 5"
+}
+
+// One project: how the last session ended, its keys and its days.
+export function projectDetail(p: Project): ProjectDetail {
+  const keys = projectKeys(p)
+  const n = `${p.count} ${p.count === 1 ? "session" : "sessions"}`
+  const days = [...p.sessions].reverse().map(([d], i) => {
+    const number = p.count - i
+    return { key: `${d}-${i}`, day: weekdayLabel(d), label: number === 1 ? "Session 1 · new" : `Session ${number}` }
+  })
+  return {
+    id: p.id,
+    name: p.name,
+    hex: colourHex(p.colour),
+    chip: `${colourName(p.colour)} · ${wallName(p.wall)} · ${n}`,
+    holds: `${colourName(p.colour)} holds · ${wallName(p.wall)}`,
+    since: `${n} · since ${dayLabel(dayNumber(p.created))}`,
+    next: p.topped != null
+      ? { pre: "", hi: `Topped on ${dayLabel(dayNumber(p.topped))}`, post: "." }
+      : p.last ? nextTimeSentence(p.last) : { pre: "Next time, ", hi: "film your first go", post: "." },
+    keys: keys.length ? keysText(keys) : null,
+    clips: p.clips,
+    topped: p.topped != null,
+    days,
+  }
+}
+
 export const exactName = (l: ProjectList, name: string) =>
   l.projects.find((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase()) ?? null
 
@@ -316,12 +365,19 @@ export const ADJUST_NUDGE = ADJUSTS_BEFORE_BETA
 export const KEY_MIN = 2
 export const TOPPED_DAYS = 14
 
-// For the rotating card on Home (utils/homeStatus.ts).
-export function projectMessages(l: ProjectList, now: number): ProjectMessage[] {
+// For the rotating card on Home (utils/homeStatus.ts), and about the athlete
+// on the coach's Stats tab (voice "coach": "They…", "Their…").
+export function projectMessages(l: ProjectList, now: number, voice: Voice = "athlete"): ProjectMessage[] {
+  const coach = voice === "coach"
   const out: ProjectMessage[] = []
   const aware = l.recentAware.slice(-AWARE_WINDOW)
   if (aware.length >= AWARE_MIN && aware.filter((x) => !x).length * 2 >= aware.length) {
-    out.push({ key: "pg-aware", text: "You often climb without noticing your body. *Step back more often.*" })
+    out.push({
+      key: "pg-aware",
+      text: coach
+        ? "They often climb without noticing their body. *Remind them to step back more often.*"
+        : "You often climb without noticing your body. *Step back more often.*",
+    })
   }
   const adjusting = l.projects.find((p) => p.topped == null && p.adjust >= ADJUST_NUDGE)
   if (adjusting) {
@@ -332,13 +388,13 @@ export function projectMessages(l: ProjectList, now: number): ProjectMessage[] {
   for (const k of l.recentKeys) counts.set(k, (counts.get(k) ?? 0) + 1)
   const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || l.recentKeys.lastIndexOf(b[0]) - l.recentKeys.lastIndexOf(a[0]))[0]
   if (top && top[1] >= KEY_MIN) {
-    out.push({ key: "pg-key", text: `Your key lately: *${keysText([top[0]])}*.` })
+    out.push({ key: "pg-key", text: `${coach ? "Their" : "Your"} key lately: *${keysText([top[0]])}*.` })
   }
   const topped = l.projects
     .filter((p) => p.topped != null && now - p.topped <= TOPPED_DAYS * 86400000)
     .sort((a, b) => (b.topped ?? 0) - (a.topped ?? 0))[0]
   if (topped) {
-    out.push({ key: "pg-topped", text: `You topped *${topped.name}*. Time for a new project.` })
+    out.push({ key: "pg-topped", text: `${coach ? "They" : "You"} topped *${topped.name}*. Time for a new project.` })
   }
   return out
 }

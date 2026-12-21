@@ -49,11 +49,14 @@ export interface Attempt {
   // (an answer, Film, Step back…); the block's state is these replayed.
   pe?: CoachEvent
   // Route exploration (utils/routeExploration.ts): part 1 = one per route
-  // (level = colour, wall, tries = the go it went on), part 2 = the
-  // end-of-block answer (success = worked something out, fallReasons, notes).
+  // (level = colour, wall, tries = the go it went on), part 2 = the answers
+  // to the two questions after part 1: what went wrong (fallReasons, notes)
+  // and what went well (wentWell = WENT_WELL keys, wellNotes).
   part?: number
   wall?: string
   tries?: number
+  wentWell?: string[]
+  wellNotes?: string
   // S&C end-of-block review (utils/scReview.ts): one per exercise — how it
   // compared to last time and, when it didn't improve, the athlete's answers.
   scReview?: ScReviewLog
@@ -285,7 +288,7 @@ export function useWorkout(protocolInput: Block[]) {
   }, [currentBlockIndex])
 
   const logAttempt = useCallback(
-    ({ success, video, notes, level, scData, highPoint, projectId, rpe, routeId, variation, fallReasons, videoId, reviewClip, reviewPrompted, pbv, pe, part, wall, tries, scReview }: Omit<Attempt, "blockIndex" | "type" | "timestamp">) => {
+    ({ success, video, notes, level, scData, highPoint, projectId, rpe, routeId, variation, fallReasons, videoId, reviewClip, reviewPrompted, pbv, pe, part, wall, tries, scReview, wentWell, wellNotes }: Omit<Attempt, "blockIndex" | "type" | "timestamp">) => {
       if (status !== "running" || !currentBlock) return
 
       const newAttempt: Attempt = {
@@ -309,6 +312,10 @@ export function useWorkout(protocolInput: Block[]) {
         ...(part != null ? { part } : {}),
         ...(wall ? { wall } : {}),
         ...(tries != null ? { tries } : {}),
+        // What went well (route exploration part 2). An empty list is kept:
+        // it tells the coach's Stats the question was asked.
+        ...(wentWell ? { wentWell } : {}),
+        ...(wellNotes ? { wellNotes } : {}),
         ...(scReview ? { scReview } : {}),
         blockIndex: currentBlockIndex,
         type: currentBlock.type,

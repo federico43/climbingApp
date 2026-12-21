@@ -10,7 +10,7 @@ The look: a poster on paper. One big name per screen, in purplish black, with a 
 
 ## 1. Core principles (never break)
 
-1. **Hierarchy first.** Each screen has ONE level-1 thing: the most important thing on it (the workout or class name on Today, the next thing on Coming up, the number or the project on Stats). Right under it, one level-2 line says when / where. Everything else is level 3 or 4.
+1. **Hierarchy first.** Each screen has ONE level-1 thing: the most important thing on it (the workout or class name on Today, the next thing on Coming up, the number or the project on the coach's climbing card). Right under it, one level-2 line says when / where. Everything else is level 3 or 4.
 2. **The melt points at level 1** (Federico, 2026-12-10: "the melt directs attention to the most important thing"). One melt per screen, only on level 1, running into the letters from an edge.
 3. **Content sits straight on the paper** on the redesigned screens: no frosted cards on Home. Older screens keep their cards until redesigned.
 4. **Ink is the main colour** (`#1D1430`, a purplish black): text, the Start bar. **Mint** means progress and play (the play circle, a "better than last time" chip, a halo). **Violet** (`#3A1572`) marks now / next. **Blue only lives inside the melt.**
@@ -57,7 +57,7 @@ The look: a poster on paper. One big name per screen, in purplish black, with a 
 
 | Level | Spec | What |
 |---|---|---|
-| **L1** | Archivo Black (900), capitals, as big as fits the width (max 345pt) in at most 2 lines; 56–96pt (when 2 lines can't reach 56, a name of 3+ words takes a third line, anything else shrinks just enough to fit); line height .9 | the one name on a screen; the only text with the melt; one per screen. Today up to 96, Coming up and Stats up to 66, the day card up to 76 (the canvas sizes) |
+| **L1** | Archivo Black (900), capitals, as big as fits the width (max 345pt) in at most 2 lines; 56–96pt (when 2 lines can't reach 56, a name of 3+ words takes a third line, anything else shrinks just enough to fit); line height .9 | the one name on a screen; the only text with the melt; one per screen. Today up to 96, Coming up and the coach's climbing card up to 66, the day card up to 76 (the canvas sizes) |
 | **L2** | Archivo Light (300), capitals, 16pt, +4 tracking | when / where, right under L1 ("8:00 AM · TREPA"); centred under a centred L1 |
 | **L3** | Archivo ExtraBold (800): 21pt ink for what comes now, 17pt muted for the rest | block names in the column, day names on the rail, project names |
 | **L4** | JetBrains Mono capitals, 10–11pt, +1.2–1.4 tracking, `muted` | minutes, descriptions, labels, dates, links (ink, underlined) |
@@ -83,9 +83,9 @@ The look: a poster on paper. One big name per screen, in purplish black, with a 
   - A dark blur (`#1C1430` @80%, blur 6) where it soaks into the letters.
 - **Shapes** (`utils/meltShape.ts`, fitted to the name's box):
   - **Today:** a curtain from the top of the screen into the centred name, touching it twice with an arch between (`curtainMelt`).
-  - **Coming up / Stats:** a band along the top edge that sweeps right and falls into the end of the first line; when the second line is much longer, into the gap beside the first line (`sideMelt`).
+  - **Coming up:** a band along the top edge that sweeps right and falls into the end of the first line; when the second line is much longer, into the gap beside the first line (`sideMelt`).
   - **The day card:** a shallow lip along the card's top edge dipping into the title (`lipMelt`).
-- **Drawing it** (`components/home/day/HeroMelt.tsx`): react-native-svg (its Gaussian blur works on iOS and Android), so it ships in an EAS update, no native module. Android draws it at half size (each blurred layer copies the whole drawing there; the melt is soft anyway). The mass runs far above the top so an iOS pull-to-refresh shows more of it. It scrolls with its page. The status bar text is light while the melt is under it.
+- **Drawing it** (`components/home/day/HeroMelt.tsx`): react-native-svg (its Gaussian blur works on iOS and Android), so it ships in an EAS update, no native module. It is drawn at half size and scaled up on both platforms: react-native-svg renders each of its seven blurred layers into a bitmap the size of the whole drawing (iOS too), and with a melt on almost every screen that made screens slow to show (2026-12-16). Every layer is blurred, so half size looks the same. Only 36 pt of the drawing goes above the top; on iOS a plain view in the gradient's first colour carries the mass 400 pt up, so a pull-to-refresh shows more of it. Keep new melts to one per screen. It scrolls with its page. The status bar text is light while the melt is under it.
 - Below level 1 the page is plain paper.
 - **Older screens** keep the blurred mint/blue pills melt behind the poster headline until redesigned.
 
@@ -105,11 +105,38 @@ The look: a poster on paper. One big name per screen, in purplish black, with a 
 
 **Next row** (Rest / Done): a mono "NEXT", a date block (32pt Black violet day number over the mono weekday), the name (20/800) and a 14/600 muted line ("Tomorrow · From your coach · Trepa"), then the link "SEE WHAT'S COMING UP".
 
-**Toggle** (Stats): a pill of two 36pt segments, 1.5px border at 15%, the picked one filled with ink.
+**Toggle** (the coach's climbing card on a phone): a pill of two 36pt segments, 1.5px border at 15%, the picked one filled with ink.
 
 **The initial** (top right of every Home page): a 36pt paper circle with the athlete's initial in Archivo Black 16. Opens Settings. Athletes have **no tab bar**: Classes (My week), New sequence and the rest live in Settings.
 
 **Links:** L4 ink, underlined ("SEE COLOURS AND WALLS", "ADD A TASK").
+
+### Forms and coach cards (Federico, 2026-12-10: "no se entiende desde el celular")
+
+Three rules for every form, sheet and coach card on a phone. First used on the plan form (`components/TrainingPlanModal.tsx`) and the Next workout card (`components/coach/PlanCard.tsx`).
+
+**1. Hierarchy: one thing per level.**
+- One title per screen: the nav bar's (on a card, its headline).
+- Sections with `SectionHeader` (mono label + ink rule): THE PLAN, SESSIONS, WARM-UP, S&C.
+- Each setting reads top to bottom: its **name**, then **one line of help** that says what the current choice does (it changes with the choice: "Right after the session's first block."), then its **control**.
+- What's missing to save is one line under the nav bar ("To save: pick at least 1 Push exercise."); Save stays off until then. Delete goes last, at the bottom of the page.
+
+**2. Alignment: one left edge.**
+- Everything starts on the 16pt gutter; on iPad and web the content column is at most 640 wide, centred.
+- The options of one choice have **equal widths**: one row (2–3 options) or a grid of 2 columns (4 or more), with the `Options` component (`components/paper/Options.tsx`: picked = ink fill, the rest outlined, 44pt tall, an optional mono line and colour dot). Never chips that wrap wherever their text ends.
+- Switches and Swap buttons sit on the right edge of their row.
+- Things in an order are numbered rows (mono 01, 02…): the names start on one edge after the numbers; a remove or Swap button sits on the right edge.
+- On a phone a card's actions stack: the main one at full width, the others in equal halves under it.
+
+**3. Typography: three sizes for the text around the controls.**
+- **Mono capitals 10.5** (L4): section headers, labels, numbers, a preset's cycle.
+- **13**: help, details and notes (Archivo SemiBold, `textMuted`); option labels and Swap (ExtraBold).
+- **17 ExtraBold ink** (L3's size for "the rest"): a setting's name, a step's name.
+- Components keep their own sizes (text inputs 15, buttons 14/800, the nav bar title 16, a card's condensed headline 30); nothing else in between.
+
+**Spacing:** 22 between settings, 4 from a name to its help, 12 from the help to its control.
+
+**A form on a phone is a full-screen page**, not a floating card: `presentationStyle="fullScreen"`, its own `SafeAreaProvider` (a Modal is its own native window), the insets on the page, the nav bar (Cancel · title + mono status · Save) at the top.
 
 ### Older screens (until redesigned)
 
@@ -175,14 +202,13 @@ The look: a poster on paper. One big name per screen, in purplish black, with a 
 
 - Base frame 393×852 pt (the canvas phone), side margins 24 on Home (16 for cards), status bar 54. Every screen, modal and sheet respects the safe-area insets (project rule).
 
-### The athlete Home (canvas Home1–Home8)
+### The athlete Home (canvas Home1–Home6)
 
-Three pages swiped sideways, page dots at the bottom (Today · Coming up · Stats). The initial top right. No tab bar.
+Two pages swiped sideways, page dots at the bottom (Today · Coming up). The initial top right. No tab bar. (The third page, Stats, moved to the coach's athlete page on 2026-12-12; see the coach section.)
 
 - **Today** (Home1 class day, Home2 workout day): L1 the class's workout name or the workout's name, centred, the curtain melt on it; L2 "8:00 AM · TREPA" (a class) or "TODAY · TREPA" (their own time); the time column; "Also today" rows (the split-off S&C, other workouts that day) with an outlined Start; the "New in this workout" row; the day's actions ("I can't today" / "Short on time"); the Start bar.
 - **Today, nothing planned** (Home3): L1 REST, L2 "NOTHING PLANNED TODAY", the Next row, "SEE WHAT'S COMING UP". All done today: L1 DONE, L2 "{NAME} · DONE". A class without a workout yet: L1 CLASS, L2 the time, "Your coach will add the workout for this class." Plan paused: L1 PAUSED, L2 "BACK ON {DATE}".
 - **Coming up** (Home4b/Home5b/Home6): mono "THIS WEEK · 1 OF 3 DONE", "In 2 days" (28/800 violet), L1 the next thing's name with the side melt, L2 its time or place and minutes, mono "REST OF THE WEEK", the week rail; then the next-session tasks, homework, the training plan (week, days left, pause, S&C patterns, the day grid), cardio, Conditioning basics.
-- **Stats** (Home7/Home8): the toggle (Route exploration / Project bouldering); L1 "14 POINTS" with L2 "LAST SESSION · 7 DEC", the "▲ 3 PTS VS LAST TIME" mint chip, the sentence about the last session, points per session (ink = latest), tops / hardest top / walls, "SEE COLOURS AND WALLS"; or L1 the project's name, L2 "Next time, …", its keys, the other projects; then classes left in the package.
 
 ### Reference: New workout screen
 Nav bar → headline name input → settings card (Based on dropdown, Homework) → "Blocks · N" section → block cards (first open, rest collapsed) → sticky "+ Add block".
@@ -243,8 +269,8 @@ Since 2026-11-13 the whole app runs inside one `<PaperScope>` (app/_layout.tsx),
 - Screens opened from Settings or the coach tools use `SubScreenHeader`: a 40px outlined back button, the mono subtitle as eyebrow and the screen title as the poster headline with the melt behind it. Screen roots use `ScreenGradient`, which is `PaperBackground` (paper, dark glow, grain) inside the scope.
 - Home (every athlete, since 2026-12-10) is the day-based Home of §6, with or without a plan.
 - Coach tab: outlined icon tools, "Your athletes · N" + COACH poster. The athlete detail, its timeline and the block review follow the theme (no more forced dark).
-- Always dark (`PaperDark`): the class calendar (calTheme) and the media screens: video player, coach feedback recorder, feedback viewer, spray wall photo editor.
-- The tab bar (coaches) and the minimised workout bar follow the theme on every screen except the class calendar.
+- Always dark (`PaperDark`): the media screens only: video player, coach feedback recorder, feedback viewer, camera. Since the restyle (2026-12-12) the class calendar (calTheme = the paper palette) and the spray wall route editor with its level step are on the paper.
+- The tab bar (coaches) and the minimised workout bar follow the theme on every screen.
 - **No red or yellow anywhere** (2026-11-22, Federico): inside the scope the old `C.red` reads as ink and `C.yellow` as the muted label colour (big yellow numbers as ink). Old red/yellow fills (time's up, fell, stop) become the neutral alert chip `C.alertFill` (#CFC7DA, ink outline, dark text). Homework counts are pink: filled = overdue, outline = pending. Only exceptions: the spray wall's own hold colours (start / finish) and route colour chips (the gym's boulder colours on a running screen's notes, e.g. Blue · Green · Yellow · Red).
 - The melt sits behind the headline only; on list screens it is clipped to the header so lists sit on plain paper.
 
@@ -254,6 +280,7 @@ Since 2026-11-13 the whole app runs inside one `<PaperScope>` (app/_layout.tsx),
 Built from the design chat's "Coach desk · Athlete page" and "Workout builder" mock-ups, adapted to what the app has.
 
 - **Athlete page** (`components/coach/AthleteDetail.tsx`): the melt and a poster of the athlete's first name (full name under it when it has a space), mono eyebrow "{plan} · week N of 6", chips (plan dates, days left, flash colour), then Role, Active and a mint New workout. Sticky pill tabs Overview / Stats / Templates / Videos (selected = ink fill). A tab mounts the first time it's opened, so Templates and Videos only read Appwrite when the coach looks.
+- **Stats tab, climbing card** (`components/coach/ClimbingStatsCard.tsx`; was the athlete Home's Stats page, canvas Home7/Home8, moved 2026-12-12, mockup https://claude.ai/artifact/XetA4qkEAWx23j2evWtdEF): first on the tab, above the Stats card. Route exploration: L1 "14 POINTS" with L2 "LAST SESSION · 7 DEC", the "▲ 3 PTS VS LAST TIME" mint chip, "Last climbed 2 days ago, on Monday. …", points per session (ink = latest), tops / hardest top / walls, "SEE COLOURS AND WALLS", then "WHAT THEY NOTICED · LAST 5 SESSIONS" (canvas https://claude.ai/artifact/BBjnWtB6Wmj2qyjmmD76aN): the chips of the two questions after part 1, "Went wrong" with ink bars and "Went well" with mint bars, one row per chip picked (name 15, a 10pt bar for the sessions it came up in, the count in Black), their latest note under each list; side by side when the card is wide enough. Project bouldering: L1 the project's name, L2 "Next time, …", its keys, the notes, the other projects. Then "5 classes left in their package of 8". L1 keeps the mint outline and glow but no melt (the page has its own). Words talk about the athlete. Phone: the toggle, opening on the last session's block. Wide: both as two cards side by side, the package line under them on the paper.
 - **Overview**: wide (≥1200) = left column training plan, next workout, timeline, recent activity; right column (360) athlete, homework, jump rope cardio. One column (iPad portrait, phone): homework first.
 - **Training plan** is an inverted card (ink on light paper, light on dark: the opposite scope inside; its sheets go back to the app theme with `PaperAppTheme`): mint mono title, week + dates, S&C / mobility chips, big "Workouts done / built / this week" numbers with bars. **Next workout** is its own card outlined 2px in ink: mono category, the block on its own line, the exercises under it, a ⇄ Swap pill per row, the note "Swap only changes this workout…", Edit details + Create workout N.
 - **Wide layout** (≥900): no COACH poster; the roster has its own "Athletes · N active" head and is grouped "Pending homework first" / "Everyone else"; the coach tools sit in the athlete header's top row. Phone keeps the COACH poster on the roster screen.
@@ -285,3 +312,18 @@ Every timer uses one look: the 1 on 1 off ring, `TimerRing` in `components/Inter
 - Logging screens (route exploration part 1, exploration session) used `TimerBar` from 2026-11-25; since 2026-12-08 their clock is the header's timer pill too.
 - **Every timer must be pausable** (Federico, 2026-11-25). No exceptions: block time limits, rests, get-ready countdowns, holds, top-bar chips and the summary's "closing in". Pass `paused` and `onTogglePause` to `TimerRing`: tapping the ring pauses / resumes. Paused = ink ring (big: the caption reads "Paused" and the button shows play; small: a play badge in the corner). The dial's button is the pause button and the whole dial is tappable, so a big ring gets no second Pause button beside it. Paused timers send no background notification and don't beep.
 - Code: count against `usePauseClock()` (`hooks/usePauseClock.ts`, logic in `utils/pauseClock.ts`) instead of `Date.now()`, and pass `clock.real(endsAt)` to the alert hooks. The workout's shared rest (`startRestTimer`) pauses through `useRestPause()` (`utils/blockTimer.ts`).
+
+## 12. The Home style on every screen (restyle, 2026-12-12)
+
+Federico's canvas "Apply Home style to all screens" (batches 1–5), built in one PR. What every screen now follows:
+
+- **The name guides.** Level 1 (L1) is the screen's purpose or its most important thing ("Exercises", "2 classes", "1 problem", the athlete's name), level 2 a thin line under it.
+- **Sub-screens: `ScreenTop`** (components/paper/ScreenTop.tsx): Back circle, mono screen name, L1 with the side melt, L2; `action` = one round button (+ New…), `right` = anything else; `width` / `maxWidth` for a Mac's pane. It sits under the SafeAreaView top edge and draws the melt under the status bar; while any ScreenTop is focused the status bar is light (a module counter keeps it light when a sheet with its own top closes over one).
+- **On the paper, no cards.** Rows with hairlines, sections with a mono name over a 1.5 ink rule (`SectionRule` / coach `cardSheet.headerRow`), outlined pills and circles, picks in ink (`Options`), the ink **Start bar** as the main action. Nothing white on white.
+- **Forms = §5** (nav bar with Cancel · title + mono status · mint Save pill). Quick questions = **`PaperSheet`** (handle, outlined close, mono sub, pinned footer above the bottom inset).
+- **Sticky pill tabs** (`PillTabs`) on the coach's athlete page; an overlay copy fades in when the in-flow tabs reach the top.
+- **Hold colours toned** (shown small: dots, thin bars, never a filled button): orange #CE8546, blue #517ABE, green #458C56, yellow #E3BB64, red #B14D50, black = ink. Block colours on bars use `barTone()` (utils/timeColumn.ts).
+- **The workout** (batch 2): top row of 40 circles with the block pill (outlined) or the timer pill (ink edge, mint fill); block start = Today's layout (centred name, curtain melt); inside a block L1 = what you do now (side melt). One timer per screen; jump rope and 1 on 1 off show the TimerRing dial in the middle and the count left with a dot per series (`CountLeft`). Steps as swipe cards before a part (`StepDeck`), a numbered list while it runs (`StepList`). Attempts as numbered boxes (`AttemptBoxes`: Top mint, Fell outlined, Now ink edge, to come dashed).
+- **Classes** (batch 4a): the week grid tells states apart by fill, outline, dashes and hatching (yours mint, open ink outline, full hatched, pending dashed mint, coach away light hatch); 24 h times.
+- **Media stay dark** in the dark tokens (REC dot mint, light bar with ink text); the route editor and Add video are on the paper.
+- **The coach's "Their home" tab** (board 3a, `components/home/AthleteHomePreview.tsx`): the athlete's two Home pages, Today and Upcoming workouts, side by side at phone size (scaled to the pane), built from their rows the way their Home builds them (`components/home/day/todayShared.tsx` is the shared part; `PageFrameContext` gives the pages a phone's size). Read-only.

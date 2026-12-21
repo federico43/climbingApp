@@ -63,9 +63,11 @@ const library: any[] = [
   { $id: "2", $createdAt: "", name: "1 on 1 off", type: "intervals", data: JSON.stringify({ series: 4, workTime: 60, restTime: 60 }) },
   { $id: "3", $createdAt: "", name: "Coordination boulders", type: "free_session", data: JSON.stringify({ timeLimit: 20 }) },
 ]
-const spec: any = { index: 3, mainType: "power", mainBlock: { name: "Power boulders", type: "free_session" },
-  warmup: "one_on_one_off", scFocus: "explosiveness", exerciseSlot: 0, withTest: false }
-const u = summarizeSpec(spec, { focus: "technique", hasMobility: true, scPatterns: [1, 2, 3, 4] }, library, empty)
+// Today's way (the as-before options): main block alternating, S&C at the start.
+const spec: any = { index: 3, mainType: "power", mainBlocks: "alternate", mainBlock: { name: "Power boulders", type: "free_session" },
+  warmup: "one_on_one_off", constraints: "technique", drill: null, fallPractice: false, scPosition: "start",
+  scFocus: "explosiveness", exerciseSlot: 0, withTest: false }
+const u = summarizeSpec(spec, { hasMobility: true, scPatterns: [1, 2, 3, 4] }, library, empty)
 assert.deepEqual(u.phases.map((p) => p.key), ["sc", "warmup", "main"])
 assert.equal(u.phases[0].title, "Explosiveness")
 assert.equal(u.phases[0].detail, "4 exercises + mobility · 3 rounds")
@@ -77,19 +79,47 @@ assert.equal(u.phases[2].detail, "4 blocks")
 assert.equal(u.phases[2].minutes, 60)
 assert.equal(u.phases[2].adaptation, "power")
 
-// Constraint warm-up takes the plan's focus colour; no S&C when the plan has none
-const c = summarizeSpec({ ...spec, warmup: "constraints", scFocus: null }, { focus: "technique", hasMobility: false, scPatterns: [] }, library, empty)
+// Constraint warm-up: its list; no S&C when the plan has none
+const c = summarizeSpec({ ...spec, warmup: "constraints", scFocus: null }, { hasMobility: false, scPatterns: [] }, library, empty)
 assert.deepEqual(c.phases.map((p) => [p.key, p.adaptation, p.title]), [["warmup", "technique", "3 constraints"], ["main", "power", "Power boulders ×2 · Coordination boulders ×2"]])
+assert.equal(c.phases[0].detail, "Technique list")
 
 // One pattern: its 2 exercises by sets; mobility only: just mobility
-const one = summarizeSpec(spec, { focus: "technique", hasMobility: false, scPatterns: [{ exerciseIds: ["a", "b"] }] }, library, empty)
+const one = summarizeSpec(spec, { hasMobility: false, scPatterns: [{ exerciseIds: ["a", "b"] }] }, library, empty)
 assert.equal(one.phases[0].detail, "2 exercises by sets · 3 rounds")
-const mob = summarizeSpec(spec, { focus: "technique", hasMobility: true, scPatterns: [] }, library, empty)
+const mob = summarizeSpec(spec, { hasMobility: true, scPatterns: [] }, library, empty)
 assert.equal(mob.phases[0].title, "Mobility")
 assert.equal(mob.phases[0].detail, "4 mobility exercises · 3 rounds")
 
 // Conditioning plan: S&C only, no warm-up or main block
-const cond = summarizeSpec({ ...spec, mainBlock: null, warmup: "none", scFocus: "max_force" }, { focus: null, hasMobility: false, scPatterns: [1, 2] }, library, empty)
+const cond = summarizeSpec({ ...spec, mainBlock: null, warmup: "none", scFocus: "max_force" }, { hasMobility: false, scPatterns: [1, 2] }, library, empty)
 assert.deepEqual(cond.phases.map((p) => [p.key, p.title]), [["sc", "Max force"]])
+
+// The new default (plan redesign 2026-12-10): Fixed order, every block
+// once, S&C after the first block; the drill and Fall practice come before.
+const fixed = summarizeSpec({ ...spec, mainBlocks: "fixed", scPosition: "after_first", warmup: "drill", drill: "feet_use", fallPractice: true },
+  { hasMobility: false, scPatterns: [1, 2] }, library, empty)
+assert.deepEqual(fixed.phases.map((p) => [p.key, p.title]), [
+  ["warmup", "Feet use"], ["warmup", "Fall practice"], ["main", "Power boulders"], ["sc", "Explosiveness"],
+  ["main", "Coordination boulders · Project Bouldering"],
+])
+assert.equal(fixed.phases[0].minutes, 15)
+assert.equal(fixed.phases[2].minutes, 15) // capped at 15 whatever the library says
+// The exploration day: the exploration first, and it takes the Project bouldering's place
+const explo = summarizeSpec({ ...spec, mainBlocks: "fixed", scPosition: "after_first", warmup: "exploration", fallPractice: false },
+  { hasMobility: false, scPatterns: [1, 2] }, library, empty)
+assert.deepEqual(explo.phases.map((p) => [p.key, p.title]), [
+  ["warmup", "Route exploration"], ["main", "Power boulders"], ["sc", "Explosiveness"], ["main", "Coordination boulders"],
+])
+
+// A built workout: the drill and Fall practice each their own line, not "constraints"
+const built = summarizeBlocks([
+  { type: "free_session", blockName: "Feet use", planBlock: "feet_use", timeLimit: 15, adaptation: "technique" },
+  { type: "free_session", blockName: "Fall practice", planBlock: "fall_practice", timeLimit: 15, adaptation: "fear_management" },
+  { type: "project_bouldering", blockName: "Project Bouldering", timeLimit: 20 },
+], empty)
+assert.deepEqual(built.phases.map((p) => [p.key, p.title, p.detail]), [
+  ["warmup", "Feet use", "15 min"], ["warmup", "Fall practice", "15 min"], ["main", "Project Bouldering", "20 min"],
+])
 
 console.log("workoutSummary: all tests passed")

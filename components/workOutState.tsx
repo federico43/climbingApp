@@ -1,7 +1,9 @@
 import {
-  Body, Card, CardTitle, GhostButton, hexAlpha, IconButton, Melt, Mono, PosterHeadline, PrimaryCTA,
-  SectionHeader, SpecsRow, usePaper, usePaperStyles,
+  Body, Card, CardTitle, GhostButton, hexAlpha, IconButton, Mono, PrimaryCTA, StartBar, usePaper, usePaperStyles,
 } from "@/components/paper"
+import { MonoText } from "@/components/home/day/parts"
+import { RoundButton } from "@/components/paper/ScreenTop"
+import { IntroHero } from "@/components/workout/WorkoutHero"
 import { useC } from "@/theme/paper/legacy"
 import { font, PaperTheme, radius, space } from "@/theme/paper/tokens"
 import { useBlockTimerAlert } from "@/hooks/useBlockTimerAlert"
@@ -13,8 +15,9 @@ import {
   BlockMenuContext, BlockProgressContext, BlockTimerContext, HeaderBackContext, HeaderLeftContext, RestPauseContext,
   headerLeftSignature, type BlockMenuItem, type BlockStart, type BlockTimerApi, type HeaderBack, type HeaderLeft,
 } from "@/utils/blockTimer"
-import { LastBlockContext } from "@/utils/blockNav"
+import { LastBlockContext, NextBlockNameContext } from "@/utils/blockNav"
 import { WorkoutHeader } from "@/components/WorkoutHeader"
+import { WorkoutStage } from "@/components/workout/WorkoutStage"
 import { Ionicons } from "@expo/vector-icons"
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -26,9 +29,6 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated"
 import { router } from "expo-router"
-import { ProjectSummaryCard } from "./ProjectBoulderingBlock"
-import { CoachSummaryCard } from "@/components/project/CoachSummaryView"
-import { isCoachEvent, replay, summarize } from "@/utils/projectCoach"
 import { mainSwapFor } from "@/utils/mainSwap"
 import { isTaskBlock, isTaskIntroBlock, isTaskSlot, type SessionTask } from "@/utils/sessionTasks"
 import { NextSessionCard, TaskSheet } from "./SessionTasks"
@@ -105,7 +105,6 @@ export function WorkOutState({
     skipBlock,
     leaveAsHomework,
     attempts,
-    blockDurations,
     blockStartTime,
     workoutStartTime,
     skippedBlocks,
@@ -116,6 +115,8 @@ export function WorkOutState({
   // rest goes to the Plan page's homework — utils/homework.ts) or skip it,
   // plus the block's own items (useBlockMenuItems: Project's "Skip time").
   const [blockMenu, setBlockMenu] = useState(false)
+  // Where the block's content starts on the screen (under the header), for its big name and melt.
+  const [contentTop, setContentTop] = useState(0)
   const [menuItems, setMenuItems] = useState<BlockMenuItem[]>([])
 
   const [swapping, setSwapping] = useState(false)
@@ -220,7 +221,7 @@ export function WorkOutState({
   // what it shows changes.
   const leftsRef = useRef(new Map<string, { left: HeaderLeft; priority: number; order: number }>())
   const leftOrder = useRef(0)
-  const [headerLeft, setHeaderLeft] = useState<{ sig: string; left: HeaderLeft | null }>({ sig: "", left: null })
+  const [headerLeft, setHeaderLeft] = useState<{ sig: string; left: HeaderLeft | null; priority: number }>({ sig: "", left: null, priority: 0 })
   const registerLeft = useCallback((id: string, left: HeaderLeft | null, priority: number) => {
     const map = leftsRef.current
     if (left) map.set(id, { left, priority, order: map.get(id)?.order ?? ++leftOrder.current })
@@ -228,9 +229,14 @@ export function WorkOutState({
     let best: { left: HeaderLeft; priority: number; order: number } | null = null
     for (const e of map.values()) if (!best || e.priority > best.priority || (e.priority === best.priority && e.order > best.order)) best = e
     const next = best?.left ?? null
+    const nextPriority = best?.priority ?? 0
     const sig = headerLeftSignature(next)
-    setHeaderLeft((prev) => (prev.sig === sig && prev.left?.kind === next?.kind && (next?.kind !== "clock") ? prev : { sig, left: next }))
+    setHeaderLeft((prev) => (prev.sig === sig && prev.priority === nextPriority && prev.left?.kind === next?.kind && (next?.kind !== "clock") ? prev : { sig, left: next, priority: nextPriority }))
   }, [])
+  // A rest's clock (priority 1: 4x4, spray wall, sequence, S&C) is the one
+  // timer while it runs, also in a timed block: the pill shows the rest and
+  // pauses it. The block's clock keeps running behind it.
+  const restInPill = headerLeft.left?.kind === "clock" && headerLeft.priority >= 1
 
 
   // Total time spans the real workout — workoutStartTime lives in the hook, so
@@ -339,6 +345,11 @@ export function WorkOutState({
   )
 
   if (status === "idle") {
+    // Home's Start workout opens the overlay with autoStart: until the first
+    // block runs show only the paper, never this old "Training protocol" card
+    // (it flashed for a second, Federico 2026-12-13). The card stays for the
+    // no-protocol case and a host without autoStart.
+    if (autoStart && currentBlock) return <View style={styles.container} />
     return (
       <SafeAreaView style={[styles.container, styles.centeredScreen, { paddingTop: insets.top }]} edges={["bottom"]}>
         {onClose && (
@@ -376,142 +387,93 @@ export function WorkOutState({
     const completedBlocks = protocol
       .map((block: any, i: number) => ({ block, originalIndex: i }))
       .filter(({ originalIndex }) => !skippedBlocks.has(originalIndex))
-    const doneCount = completedBlocks.filter(({ originalIndex }) => !homeworkBlocks.has(originalIndex)).length
 
+    // Simpler (restyle canvas "Workout summary", Federico 2026-12-12: "too
+    // much information"): the workout's name centred with the melt, how
+    // long it took, one row per block; only the homework says more.
+    const saveLine = sync.pending > 0 && sync.offline
+      ? "No connection — saved on this phone, it uploads once you're back online"
+      : "Workout saved"
     return (
-      <SafeAreaView style={[styles.container, { paddingTop: insets.top }]} edges={["bottom"]}>
-        <View style={styles.topRow}>
-          <Mono color={t.mintText}>Summary · saved</Mono>
-          <IconButton icon="close" label="Close summary" size={36} onPress={() => closeSummaryRef.current()} />
+      <SafeAreaView style={styles.container} edges={["bottom"]}>
+        {/* The stage starts at the screen's top: the melt runs under the iOS bar. */}
+        <WorkoutStage contentTop={insets.top + 46}>
+        <View style={{ height: insets.top }} />
+        <View style={{ height: 46, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: 24, paddingRight: 16, zIndex: 2 }}>
+          <MonoText size={11} color="#F2F1F0">Summary · saved</MonoText>
+          <RoundButton icon="close" label="Close summary" outlined={false} onPress={() => closeSummaryRef.current()} />
         </View>
+        <IntroHero title={protocolName} l2={`Done · ${timeStr}`} />
 
         <ScrollView
-          contentContainerStyle={styles.summaryScroll}
+          contentContainerStyle={{ paddingBottom: 24 }}
           showsVerticalScrollIndicator={false}
           // Reading the summary: don't close it under the athlete's finger.
           onScrollBeginDrag={() => setHoldSummary(true)}
         >
-          {/* Melt kept short and soft, behind the headline only, so the
-              mint "Back to home" button sits on plain paper and stands out. */}
-          <View pointerEvents="none" style={styles.summaryMelt}>
-            <Melt top={0} height={190} />
-          </View>
-          <Mono>Workout complete</Mono>
-          <PosterHeadline style={{ marginTop: 6 }}>Done</PosterHeadline>
-          <SpecsRow left={[`*${protocolName}*`]} right={[`${doneCount} of ${totalBlocks} blocks`]} />
-
-          <Card style={styles.summaryStats}>
-            <View style={styles.summaryStat}>
-              <Text style={styles.summaryStatNum}>{timeStr}</Text>
-              <Mono>Total time</Mono>
-            </View>
-            <View style={styles.summaryDivider} />
-            <View style={styles.summaryStat}>
-              <Text style={styles.summaryStatNum}>{doneCount}</Text>
-              <Mono>Block{doneCount !== 1 ? "s" : ""} done</Mono>
-            </View>
-          </Card>
-
-          {/* Above the blocks, so it's on screen before the summary closes itself. */}
-          <NextSessionCard
-            onOpen={(task) => { setHoldSummary(true); setSheet({ task }) }}
-            onHelp={() => { setHoldSummary(true); openTasksIntro() }}
-            style={{ marginTop: 24 }}
-          />
-
-          {completedBlocks.length > 0 && <SectionHeader>Blocks</SectionHeader>}
-          {completedBlocks.length > 0 && <Card padded={false}>
+          <View style={{ paddingHorizontal: 24, marginTop: 30 }}>
+            {/* Above the blocks, so it's on screen before the summary closes itself. */}
+            <NextSessionCard
+              onOpen={(task) => { setHoldSummary(true); setSheet({ task }) }}
+              onHelp={() => { setHoldSummary(true); openTasksIntro() }}
+              style={{ marginBottom: 18 }}
+            />
             {completedBlocks.map(({ block, originalIndex }, i) => {
-              const dur = blockDurations[originalIndex] ?? 0
-              const dm = Math.floor(dur / 60)
-              const ds = dur % 60
-              const durStr = dm > 0
-                ? (ds === 0 ? `${dm}m` : `${dm}m ${ds}s`)
-                : `${ds}s`
-              // Project bouldering: grade · attempts · sent + fall reasons under the row.
-              const projectAttempts = block.type === "project_bouldering"
-                ? attempts.filter((a) => a.blockIndex === originalIndex)
-                : null
               const homework = homeworkBlocks.has(originalIndex)
               return (
-                <View key={originalIndex} style={i > 0 && styles.summaryRowDivider}>
-                  <View style={styles.summaryBlockRow}>
-                    <Mono style={styles.summaryBlockIndex}>{String(i + 1).padStart(2, "0")}</Mono>
-                    <Body weight={700} size={16} style={{ flex: 1 }} numberOfLines={1}>
-                      {block.blockName || "Block"}
-                    </Body>
+                <View key={originalIndex} style={{ paddingVertical: 14, borderTopWidth: i ? 1 : 0, borderTopColor: t.hairline }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                    <MonoText size={10.5}>{String(i + 1).padStart(2, "0")}</MonoText>
+                    <Text style={{ flex: 1, fontFamily: font.bold, fontSize: 18, color: t.ink }} numberOfLines={1}>{block.blockName || "Block"}</Text>
                     {homework ? (
-                      <View style={styles.summaryHomework}>
-                        <Ionicons name="school" size={12} color={t.pink} />
-                        <Mono color={t.pink}>Homework</Mono>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                        <Ionicons name="school" size={15} color={t.pink} />
+                        <MonoText size={10.5} color={t.pink}>Homework</MonoText>
                       </View>
                     ) : (
-                      <>
-                        <Mono color={t.ink}>{durStr}</Mono>
-                        <View style={styles.summaryCheck}>
-                          <Ionicons name="checkmark" size={14} color={t.onMint} />
-                        </View>
-                      </>
+                      <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: t.mint, alignItems: "center", justifyContent: "center" }}>
+                        <Ionicons name="checkmark" size={14} color={t.onMint} />
+                      </View>
                     )}
                   </View>
-                  {!!projectAttempts?.length && (
-                    <View style={styles.summaryProject}>
-                      {projectAttempts.some((a) => isCoachEvent(a.pe)) ? (
-                        // The coach: what to start with next time, the keys.
-                        <CoachSummaryCard summary={summarize(replay(projectAttempts.map((a) => a.pe)).log)} compact />
-                      ) : (
-                        <ProjectSummaryCard attempts={projectAttempts} compact />
-                      )}
-                      {isTaskBlock(block) && (
-                        <Mono color={t.mintText} style={{ marginTop: 6 }}>
-                          {block.focusTask.closed ? "Task closed" : "Task stays for next session"}
-                        </Mono>
-                      )}
-                    </View>
+                  {homework && (
+                    <Text style={{ marginTop: 6, marginLeft: 34, fontFamily: font.body, fontSize: 14, lineHeight: 19, color: t.muted }}>
+                      Pick a day for it in Upcoming workouts.
+                    </Text>
+                  )}
+                  {isTaskBlock(block) && (
+                    <MonoText size={9.5} color={t.mintText} style={{ marginTop: 6, marginLeft: 34 }}>
+                      {block.focusTask.closed ? "Task closed" : "Task stays for next session"}
+                    </MonoText>
                   )}
                 </View>
               )
             })}
-          </Card>}
-
-          {homeworkBlocks.size > 0 && (
-            <Body muted size={13} style={styles.summaryHomeworkNote}>
-              {"What's left is on your Plan page as homework — pick a day to finish it in the next 5 days."}
-            </Body>
-          )}
-
-          <PrimaryCTA
+          </View>
+        </ScrollView>
+        <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 }}>
+          <StartBar
             label="Back to home"
-            icon="home"
-            style={{ marginTop: 24 }}
+            sub={holdSummary ? saveLine : autoCloseClock.paused ? `Paused at ${autoCloseIn} s` : `Closes in ${autoCloseIn} s`}
+            icon="arrow-forward"
             onPress={() => {
               closeSummaryRef.current()
               router.navigate("/")
             }}
           />
-          {holdSummary ? (
-            <Mono style={styles.summaryAutoClose}>
-              {sync.pending > 0 && sync.offline
-                ? "No connection — saved on this phone, it uploads once you're back online"
-                : "Workout saved"}
-            </Mono>
-          ) : (
+          {!holdSummary && (
             <Pressable
               onPress={autoCloseClock.toggle}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={autoCloseClock.paused ? "Resume closing" : "Keep the summary open"}
+              style={{ alignSelf: "center", marginTop: 10 }}
             >
-              <Mono style={styles.summaryAutoClose}>
-                {sync.pending > 0 && sync.offline
-                  ? "No connection — saved on this phone, it uploads once you're back online"
-                  : "Workout saved"} · {autoCloseClock.paused
-                  ? `paused at ${autoCloseIn}s · tap to resume`
-                  : `closing in ${autoCloseIn}s · tap to pause`}
-              </Mono>
+              <MonoText size={9.5}>{autoCloseClock.paused ? `${saveLine} · tap to resume` : `${saveLine} · tap to keep it open`}</MonoText>
             </Pressable>
           )}
-        </ScrollView>
+        </View>
+        </WorkoutStage>
         {sheet && <TaskSheet task={sheet.task} onClose={() => setSheet(null)} insets={insets} />}
       </SafeAreaView>
     )
@@ -519,10 +481,12 @@ export function WorkOutState({
 
   return (
     <SafeAreaView style={styles.container} edges={["bottom"]}>
+      <WorkoutStage contentTop={contentTop}>
+      <View onLayout={(e) => setContentTop(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}>
       <WorkoutHeader
         topInset={insets.top}
         left={headerLeft.left}
-        clock={running && running.total > 0
+        clock={!restInPill && running && running.total > 0
           ? { total: running.total, startedAt: running.at, paused: clockPaused, now: clockNow, toggle: clockToggle }
           : null}
         onBack={backMode === "custom" ? () => backRef.current?.() : backMode === "default" && currentBlockIndex > 0 ? goToPreviousBlock : undefined}
@@ -561,6 +525,7 @@ export function WorkOutState({
           </Pressable>
         )}
       </View>
+      </View>
       <BlockEntry key={`${currentBlockIndex}-${currentBlock?.blockName ?? ""}`}>
         <BlockTimerContext.Provider value={blockTimer}>
           <RestPauseContext.Provider value={restPause}>
@@ -569,6 +534,7 @@ export function WorkOutState({
           <HeaderLeftContext.Provider value={registerLeft}>
           <BlockMenuContext.Provider value={setMenuItems}>
           <LastBlockContext.Provider value={isLastBlock}>
+          <NextBlockNameContext.Provider value={(protocol?.[currentBlockIndex + 1]?.blockName as string | undefined) ?? null}>
             <BlockRenderer
               block={currentBlock}
               attemptsDone={attemptsDone}
@@ -583,8 +549,10 @@ export function WorkOutState({
               currentBlockIndex={currentBlockIndex}
               goToNextBlock={goToNextBlock}
               goToPreviousBlock={goToPreviousBlock}
+              skipBlock={skipBlock}
               blockStartTime={blockStartTime}
             />
+          </NextBlockNameContext.Provider>
           </LastBlockContext.Provider>
           </BlockMenuContext.Provider>
           </HeaderLeftContext.Provider>
@@ -593,6 +561,7 @@ export function WorkOutState({
           </RestPauseContext.Provider>
         </BlockTimerContext.Provider>
       </BlockEntry>
+      </WorkoutStage>
       {blockMenuNode}
     </SafeAreaView>
   )

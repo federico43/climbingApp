@@ -5,6 +5,7 @@
 import type { ResolvedChain } from "@/utils/levelChain"
 import { chainIndexOf, isWeightedStep, usableAt } from "@/utils/levelChain"
 import type { ScSetsSummary } from "@/utils/scHistory"
+import { atRepsTop, hitRepsTarget, isRepsOnly, repsOnlyNext, repsOnlyNote } from "@/utils/scRepsOnly"
 import {
   decideNext, DEFAULT_LOAD_STEP, describeLevel, FOCUS_LABEL, describeWeight, lowerFirst, nextWeight, reasonText, stepLevel, targetFor,
   type Decision, type Focus, type LevelStep, type WeightUnit, type When,
@@ -14,6 +15,8 @@ export interface NextExercise {
   focus?: Focus
   reps?: string               // prescribed amount ("8-12", "20-30")
   unit?: "reps" | "seconds"
+  // Joints and balance with no focus go by reps only (utils/scRepsOnly.ts).
+  movementType?: string
   // Adjustable setting (bench height, lean…): the coach's hints. Present =
   // the setting moves before the level / weight (sc-modifications-plan §2.3).
   setting?: { harder?: string; easier?: string }
@@ -26,6 +29,9 @@ export interface NextExercise {
 export interface NextFlags {
   deload?: boolean
   stalled?: boolean
+  // Joints and balance (reps only): 15 reps on every set, so the target
+  // stays at 15 (utils/scRepsOnly.ts). Nothing changes by itself.
+  topReps?: boolean
 }
 
 export interface NextPlan {
@@ -41,6 +47,8 @@ export interface NextPlan {
   // The past session the plan is based on (planNextForFocus) — shown to
   // the athlete under the note (basisLine).
   basis?: FocusEntry
+  // Joints and balance (reps only): the reps to try (utils/scRepsOnly.ts).
+  reps?: number
 }
 
 const STALL_SESSIONS = 3
@@ -171,6 +179,7 @@ export function planNextForFocus(
   entries: FocusEntry[],
   when: When,
 ): NextPlan {
+  if (isRepsOnly(ex)) return planRepsOnly(ex, chain, entries, when)
   const rails = crossFocusRails(entries)
   const flags: NextFlags = { ...(rails.deload ? { deload: true } : {}), ...(rails.stalled ? { stalled: true } : {}) }
   const sameFocus = entries.filter((e) => !ex.focus || e.focus === ex.focus)
@@ -190,6 +199,30 @@ export function planNextForFocus(
   if (lastExplosive) return own()
   const hyp = entries.find((e) => e.focus === "hypertrophy")
   return hyp ? { ...borrow(ex, chain, loadStep, unit, hyp), flags, basis: hyp, ...(ex.setting ? { atHardest: false } : {}) } : { note: "", flags }
+}
+
+// Joints and balance (utils/scRepsOnly.ts): from the last session at any
+// focus, the same weight and level, and one more rep than every set reached
+// (up to 15). Timed ones keep their seconds. No deload or stalled flag: the
+// load never moves on purpose. `ex.reps` with "today": the target the
+// athlete was given, for "Well done".
+function planRepsOnly(ex: NextExercise, chain: ResolvedChain | undefined, entries: FocusEntry[], when: When): NextPlan {
+  const last = entries[0]
+  if (!last) return { note: "", flags: {} }
+  const at = chain ? chainIndexOf(chain, last.summary.exerciseId) : -1
+  const level = chain ? chain.chain[at >= 0 ? at : chain.prescribedIdx] : undefined
+  const weight = last.summary.weight && last.summary.weight > 0 ? last.summary.weight : undefined
+  const load = { ...(level ? { level } : {}), ...(weight != null ? { weight } : {}) }
+  const next = ex.unit === "seconds" ? null : repsOnlyNext(last.summary.sets)
+  if (next == null) return { ...load, note: "", flags: {} }
+  const top = atRepsTop(last.summary.sets)
+  return {
+    ...load,
+    reps: next,
+    note: repsOnlyNote(next, top, when, when === "today" && hitRepsTarget(last.summary.sets, ex.reps)),
+    flags: top ? { topReps: true } : {},
+    basis: last,
+  }
 }
 
 // Deload: the last two sessions at any focus both went down. Stuck: no

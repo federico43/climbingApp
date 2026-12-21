@@ -6,9 +6,11 @@ import assert from "node:assert/strict"
 import {
   EXPLORATION_DEFAULT_DESCRIPTION, explorationDescription, explorationNotes, explorationAllowed, explorationGoes, explorationStartColour, hasExplorationBlock, isMonday, mondayOf,
   nextExplorationColour, notSentColours, summarizeExploration, routePoints, explorationPoints, formatPoints, lastExploration,
-  breathAt, explorationFocusSlides, warmupColours,
+  breathAt, explorationFocusSlides, warmupColours, WENT_WELL, wentWellLabel,
 } from "@/utils/routeExploration"
+import { FALL_REASONS } from "@/utils/progression/projectBouldering"
 import { planEndFor, workoutSpec, type BuiltPlanWorkout, type PlanShape } from "@/utils/planRotation"
+import { DEFAULT_TRAITS } from "@/utils/planTraits"
 import { buildPlanWorkout } from "@/utils/planWorkout"
 import { summarizeSpec } from "@/utils/workoutSummary"
 
@@ -52,6 +54,23 @@ assert.equal(sum.topSent, "blue")
 assert.equal(sum.answered, true)
 assert.deepEqual(sum.reasons, ["beta"])
 assert.equal(summarizeExploration([{ success: false, level: "blue", part: 1 }]).answered, false)
+// Saved before "what went well" existed: not asked.
+assert.equal(sum.wellAsked, false)
+assert.deepEqual(sum.wentWell, [])
+// Both questions answered; an empty pick still counts as asked.
+{
+  const both = summarizeExploration([
+    { success: true, level: "blue", wall: "slab", tries: 1, part: 1 },
+    { success: false, part: 2, fallReasons: ["commitment"], notes: "scared up top", wentWell: ["beta", "feet"], wellNotes: "breathing helped" },
+  ])
+  assert.deepEqual([both.reasons, both.wentWell, both.wellAsked, both.notes, both.wellNotes], [["commitment"], ["beta", "feet"], true, "scared up top", "breathing helped"])
+  assert.equal(summarizeExploration([{ success: false, part: 2, fallReasons: [], wentWell: [] }]).wellAsked, true)
+}
+// One "went well" chip per "went wrong" chip, same order.
+assert.deepEqual(WENT_WELL.map((w) => w.label), ["Good beta", "Clean execution", "Precise feet", "Felt fresh", "Committed"])
+assert.equal(WENT_WELL.length, FALL_REASONS.length)
+assert.equal(wentWellLabel("fresh"), "Felt fresh")
+assert.equal(wentWellLabel("unknown"), "unknown")
 
 assert.equal(explorationNotes("at *{colour}*. Every {colour}?", "green"), "at *Green*. Every Green?")
 assert.equal(explorationNotes("at {colour}", "black"), "at Black")
@@ -96,7 +115,7 @@ assert.equal(explorationAllowed("2026-11-10", [{ day: "2026-11-05", hasExplorati
 assert.equal(hasExplorationBlock(JSON.stringify([{ type: "route_exploration" }])), true)
 assert.equal(hasExplorationBlock(JSON.stringify([{ type: "exploration_session" }])), false)
 
-// ── plan: Fear management only, replaces the constraints ──
+// ── plan: every plan has the weekly exploration (2026-12-10); an old Mental plan reads as Mental on ──
 const start = "2026-11-02" // a Monday
 const fear: PlanShape = {
   windowStart: start, windowEnd: planEndFor(start), focus: "fear_management",
@@ -107,16 +126,20 @@ const built = (planIndex: number, createdAt: string, blocks: unknown[] = []): Bu
 const exploration = [{ type: "route_exploration", blockName: "Route exploration" }]
 
 assert.equal(workoutSpec(fear, 1, [], "2026-11-03").warmup, "exploration")   // Tuesday
-assert.equal(workoutSpec(fear, 1, [], "2026-11-02").warmup, "one_on_one_off") // Monday: no new routes yet
+// Monday: no new routes yet — constraints and 1 on 1 off take turns, as on any plan.
+assert.equal(workoutSpec(fear, 1, [], "2026-11-02").warmup, "constraints")
+assert.equal(workoutSpec(fear, 1, [], "2026-11-02").fallPractice, true)       // Mental on
+assert.equal(workoutSpec(fear, 1, [], "2026-11-03").fallPractice, false)      // not on the exploration day
 // Second of the week, exploration already done Tuesday → 1 on 1 off.
 assert.equal(workoutSpec(fear, 2, [built(1, "2026-11-03T15:00:00Z", exploration)], "2026-11-05").warmup, "one_on_one_off")
 // Monday then Wednesday: Wednesday gets it.
 assert.equal(workoutSpec(fear, 2, [built(1, "2026-11-02T15:00:00Z")], "2026-11-04").warmup, "exploration")
 // Rebuilding the same slot doesn't block itself.
 assert.equal(workoutSpec(fear, 1, [built(1, "2026-11-03T15:00:00Z", exploration)], "2026-11-03").warmup, "exploration")
-// Other focuses keep the constraints.
-assert.equal(workoutSpec({ ...fear, focus: "technique" }, 1, [], "2026-11-03").warmup, "constraints")
-// Slots further ahead: plain alternation, exploration in the constraints' place.
+// Every focus gets it now; only a plan with the switch off keeps the constraints.
+assert.equal(workoutSpec({ ...fear, focus: "technique" }, 1, [], "2026-11-03").warmup, "exploration")
+assert.equal(workoutSpec({ ...fear, traits: { ...DEFAULT_TRAITS, exploration: false } }, 1, [], "2026-11-03").warmup, "constraints")
+// Slots further ahead: every other workout.
 assert.deepEqual([3, 4].map((i) => workoutSpec(fear, i, [], "2026-11-03").warmup), ["exploration", "one_on_one_off"])
 
 // ── built workout: exploration first, before S&C, no constraints ──

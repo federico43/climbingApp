@@ -1,7 +1,9 @@
 import { useHoldUpdates } from "@/utils/updateHold"
 import { ScreenGradient } from "@/components/ScreenGradient"
 import { SubScreenHeader } from "@/components/SubScreenHeader"
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
+import { NavBar, Options } from "@/components/paper"
+import { font } from "@/theme/paper/tokens"
 import { Block, BlockEditorRow, BlockPickerModal, stripLocalIds } from "@/components/workoutBlocks"
 import { saveSession } from "@/services/BoulderGraphService"
 import { Ionicons } from "@expo/vector-icons"
@@ -79,6 +81,7 @@ function totalMinutes(blocks: Block[]): number {
 
 export default function LogPastSessionScreen() {
   const C = useC()
+  const P = usePaperScope()
   const s = useSheet(sSheet)
   // A reload here would lose unsaved work — see utils/updateHold.ts.
   useHoldUpdates()
@@ -144,15 +147,39 @@ export default function LogPastSessionScreen() {
   return (
     <ScreenGradient>
       <SafeAreaView style={s.safe} edges={["top"]}>
-        <SubScreenHeader
-          title={athleteId ? "Log a session" : "Log a past session"}
-          subtitle={athleteId ? `For ${athleteName ?? "athlete"}` : undefined}
-        />
+        {P ? (
+          // §5 nav bar (restyle 4b): what will be saved, Log on the right.
+          <NavBar
+            title={athleteId ? "Log a session" : "Log a past session"}
+            status={`${athleteId ? `For ${athleteName ?? "athlete"} · ` : ""}${blocks.length} block${blocks.length === 1 ? "" : "s"}${minutes > 0 ? ` · ${minutes} min` : ""}`}
+            onCancel={() => router.back()}
+            onSave={handleSave}
+            saveLabel={saving ? "Saving…" : "Log"}
+            saveDisabled={!canSave}
+          />
+        ) : (
+          <SubScreenHeader
+            title={athleteId ? "Log a session" : "Log a past session"}
+            subtitle={athleteId ? `For ${athleteName ?? "athlete"}` : undefined}
+          />
+        )}
 
         <View style={s.body}>
           {/* ── Date card ────────────────────────────────────────────────────── */}
           <View style={s.card}>
             <Text style={s.sectionTitle}>When?</Text>
+            {P ? (
+              <Options
+                label="When"
+                options={[
+                  { key: "today", label: "Today" },
+                  { key: "yesterday", label: "Yesterday" },
+                  { key: "other", label: isCustomDate ? formatDateLabel(date) : "Other day…" },
+                ]}
+                value={isToday ? "today" : isYesterday ? "yesterday" : "other"}
+                onChange={(k) => (k === "today" ? setDate(todayStr()) : k === "yesterday" ? setDate(yesterdayStr()) : setShowDatePicker(true))}
+              />
+            ) : (
             <View style={s.chipRow}>
               <Pressable style={[s.chip, isToday && s.chipActive]} onPress={() => setDate(todayStr())}>
                 <Text style={[s.chipText, isToday && s.chipTextActive]}>Today</Text>
@@ -170,6 +197,7 @@ export default function LogPastSessionScreen() {
                 </Text>
               </Pressable>
             </View>
+            )}
             {showDatePicker && (
               <DateTimePicker
                 value={new Date(date + "T12:00:00")}
@@ -186,7 +214,8 @@ export default function LogPastSessionScreen() {
 
           {/* ── Blocks card ──────────────────────────────────────────────────── */}
           <View style={[s.card, s.blocksCard]}>
-            <Text style={s.sectionTitle}>What did you do?</Text>
+            <Text style={s.sectionTitle}>{athleteId ? "What did they do?" : "What did you do?"}</Text>
+            {P && <Text style={s.help}>The blocks {athleteId ? "they" : "you"} did, from the library. Hold a block to drag it.</Text>}
             <GestureHandlerRootView style={{ flex: 1 }}>
               {blocks.length === 0 ? (
                 <View style={s.emptyBlocks}>
@@ -209,22 +238,24 @@ export default function LogPastSessionScreen() {
             </GestureHandlerRootView>
 
             <Pressable style={s.addBlockBtn} onPress={() => setPickerOpen(true)}>
-              <Ionicons name="add" size={18} color={C.green} />
+              <Ionicons name="add" size={18} color={P ? P.ink : C.green} />
               <Text style={s.addBlockBtnText}>Add block</Text>
             </Pressable>
           </View>
         </View>
 
-        {blocks.length > 0 && (
+        {!P && blocks.length > 0 && (
           <Text style={s.summary}>
             {blocks.length} block{blocks.length !== 1 ? "s" : ""}
             {minutes > 0 ? `  ·  ${minutes} min total` : ""}
           </Text>
         )}
 
-        <Pressable style={[s.saveBtn, !canSave && { opacity: 0.4 }]} onPress={handleSave} disabled={!canSave}>
-          {saving ? <ActivityIndicator color={C.bg} /> : <Text style={s.saveBtnText}>Log session</Text>}
-        </Pressable>
+        {!P && (
+          <Pressable style={[s.saveBtn, !canSave && { opacity: 0.4 }]} onPress={handleSave} disabled={!canSave}>
+            {saving ? <ActivityIndicator color={C.bg} /> : <Text style={s.saveBtnText}>Log session</Text>}
+          </Pressable>
+        )}
       </SafeAreaView>
 
       <Modal visible={pickerOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setPickerOpen(false)}>
@@ -241,7 +272,7 @@ export default function LogPastSessionScreen() {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
-const sSheet = paperSheet((C) => StyleSheet.create({
+const sSheet = paperSheet((C, PT) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: "transparent" },
   header: {
     flexDirection: "row",
@@ -258,17 +289,16 @@ const sSheet = paperSheet((C) => StyleSheet.create({
   },
   title: { flex: 1, fontSize: 17, fontWeight: "700", color: C.textPrimary, textAlign: "center" },
 
-  body: { flex: 1, paddingHorizontal: 16, gap: 16 },
+  // Paper §5 (restyle 4b): settings on the paper, name 17/800, a help line.
+  body: { flex: 1, paddingHorizontal: 24, paddingTop: 18, gap: 26 },
 
   card: {
-    backgroundColor: C.surface,
-    borderRadius: 18,
-    padding: 16,
-    gap: 12,
+    gap: 10,
   },
   blocksCard: { flex: 1 },
 
-  sectionTitle: { fontSize: 15, fontWeight: "700", color: C.textPrimary },
+  sectionTitle: { fontFamily: font.bold, fontSize: 17, color: C.textPrimary },
+  help: { fontFamily: font.body, fontSize: 13, lineHeight: 18, color: C.textSecondary, marginTop: -4 },
 
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "center" },
   chip: {
@@ -285,16 +315,16 @@ const sSheet = paperSheet((C) => StyleSheet.create({
   emptyBlocks: {
     flex: 1, alignItems: "center", justifyContent: "center", gap: 10,
     paddingVertical: 24, paddingHorizontal: 24,
-    borderRadius: 14, borderWidth: 1, borderColor: C.border, borderStyle: "dashed",
+    borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.border,
   },
-  emptyBlocksText: { fontSize: 14, color: C.textMuted, textAlign: "center" },
+  emptyBlocksText: { fontFamily: font.body, fontSize: 14, color: C.textMuted, textAlign: "center" },
 
   addBlockBtn: {
     flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6,
-    borderRadius: 12, paddingVertical: 12,
-    borderWidth: 1, borderColor: C.green, borderStyle: "dashed",
+    borderRadius: 24, minHeight: 48, marginBottom: 12,
+    borderWidth: 1.5, borderColor: PT?.outline ?? "rgba(29,20,48,0.25)",
   },
-  addBlockBtnText: { fontSize: 14, fontWeight: "700", color: C.green },
+  addBlockBtnText: { fontFamily: font.bold, fontSize: 15, color: C.textPrimary },
 
   summary: {
     textAlign: "center", fontSize: 12, color: C.textSecondary,

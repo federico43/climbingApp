@@ -1,29 +1,49 @@
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { MonoLink } from "@/components/home/day/parts"
+import { fmtSec, TimerRing } from "@/components/IntervalVisuals"
+import { ScreenTop } from "@/components/paper/ScreenTop"
+import { CountLeft, restArc } from "@/components/workout/CountLeft"
+import { usePaper } from "@/theme/paper/PaperThemeProvider"
+import { useC } from "@/theme/paper/legacy"
+import { font } from "@/theme/paper/tokens"
+import { countModel } from "@/utils/countLeft"
 import { Ionicons } from "@expo/vector-icons"
 import { Audio } from "expo-av"
 import { useEffect, useRef, useState } from "react"
-import { Pressable, StyleSheet, Text, View } from "react-native"
-import { fmtSec, SeriesBar, TimerRing } from "@/components/IntervalVisuals"
+import { Text, View } from "react-native"
 
 // Work / rest countdown for jump rope cardio: 5 s to get ready, then
 // `series` rounds of work and rest, with the interval blocks' beeps. Also
 // used for single timed pieces (dry jumps, a test attempt): series 1, rest 0.
+//
+// The restyle canvas (boards "Series 4 of 10" and "Rest after series 4",
+// Federico 2026-12-12 22:12: "the timer in the middle… it's what people need
+// to see", plus the number): what you do now is the big name ("Jump",
+// "Rest") with the series as level 2; the dial in the middle (its ink button
+// is the only pause) with "Then: …" under it; how many are left and a dot
+// per series under the dial.
 
 const PREPARE_SECS = 5
 
 type Phase = "prepare" | "work" | "rest"
 
-export function CardioTimer({ series, workSec, restSec, label, doublesEverySec, onDone }: {
+export function CardioTimer({ series, workSec, restSec, label, hero = "Jump", sub, name, onClose, doublesEverySec, onDone }: {
   series: number
   workSec: number
   restSec: number
-  /** Shown over the clock during work, e.g. "Jump rope" or "Attempt 2 of 3". */
+  /** The dial's caption while jumping, e.g. "Jump rope" or "No rope". */
   label: string
+  /** The big name while jumping. */
+  hero?: string
+  /** Level 2 for a single piece ("Attempt 2 of 3"); series show "Series 4 of 10". */
+  sub?: string
+  /** The screen's name in mono beside close ("Jump rope cardio"). */
+  name: string
+  onClose: () => void
   doublesEverySec?: number | null
   onDone: () => void
 }) {
   const C = useC()
-  const s = useSheet(sheet)
+  const t = usePaper()
   const [phase, setPhase] = useState<Phase>("prepare")
   const [round, setRound] = useState(0)
   const [left, setLeft] = useState(PREPARE_SECS)
@@ -105,54 +125,49 @@ export function CardioTimer({ series, workSec, restSec, label, doublesEverySec, 
   }
 
   const dur = phase === "prepare" ? PREPARE_SECS : phase === "work" ? workSec : restSec
-  const color = paused ? C.textPrimary : phase === "work" ? C.green : phase === "rest" ? C.yellow : C.textSecondary
-  const title = paused ? "Paused" : phase === "prepare" ? "Get ready" : phase === "work" ? label : "Rest"
+  // C.green turns into the dial's mintDeep arc; the rest arc is the purple ink.
+  const color = paused ? C.textPrimary : phase === "work" ? C.green : phase === "rest" ? restArc(t.mode) : C.textSecondary
+  const caption = phase === "prepare" ? "Get ready" : phase === "work" ? label : "Rest"
+  const title = paused ? "Paused" : phase === "prepare" ? "Get ready" : phase === "work" ? hero : "Rest"
+  const seriesLine = (n: number) => `Series ${n} of ${series}`
+  const l2 = series > 1
+    ? phase === "prepare" ? `${series} series` : phase === "work" ? seriesLine(round + 1) : `${seriesLine(round + 1)} done`
+    : sub ?? null
   const elapsedInWork = workSec - left
   const doubles = phase === "work" && !!doublesEverySec && elapsedInWork > 0 && elapsedInWork % doublesEverySec === 0
-  // Series already finished: during rest the one just jumped counts.
-  const done = phase === "rest" ? round + 1 : phase === "work" ? round : 0
   const last = round + 1 >= series
   const next = phase === "prepare"
     ? `Then: jump ${fmtSec(workSec)}`
     : phase === "work"
       ? (last ? (series > 1 ? "Last one!" : null) : restSec > 0 ? `Then: rest ${fmtSec(restSec)}` : null)
       : `Then: series ${round + 2} of ${series}`
+  const count = countModel(phase, round, series, "series")
 
   return (
-    <View style={s.wrap}>
-      {series > 1 && (
-        <SeriesBar total={series} done={done} current={phase === "work" ? round : null} now={round + 1} />
-      )}
-      <TimerRing
-        fill={dur ? ((dur - left) / dur) * 100 : 0} color={color} title={title} seconds={left}
-        next={next} glow={phase === "work" && !paused}
-        paused={paused} onTogglePause={togglePause}
-      />
-      {doublesEverySec ? (
-        <View style={[s.hint, doubles && s.hintOn]}>
-          <Ionicons name="flash" size={14} color={doubles ? C.onAccent : C.yellow} />
-          <Text style={[s.hintText, doubles && { color: C.onAccent }]}>
-            {doubles ? "Doubles now!" : `Doubles every ${doublesEverySec}s`}
-          </Text>
-        </View>
-      ) : null}
-      {__DEV__ && (
-        <Pressable onPress={skipAll} hitSlop={8} style={s.skip} accessibilityLabel="Skip (dev)">
-          <Text style={s.skipText}>Skip (dev)</Text>
-        </Pressable>
-      )}
+    <View style={{ flex: 1 }}>
+      <ScreenTop back="close" name={name} hero={title} l2={l2} onBack={onClose} />
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 24, paddingBottom: 16, gap: 14 }}>
+        <TimerRing
+          size={244} fill={dur ? ((dur - left) / dur) * 100 : 0} color={color} title={caption} seconds={left}
+          next={next} glow={phase === "work" && !paused}
+          paused={paused} onTogglePause={togglePause}
+        />
+        {series > 1 && <CountLeft {...count} total={series} />}
+        {doublesEverySec ? (
+          <View
+            style={{
+              flexDirection: "row", alignItems: "center", gap: 6, height: 34, paddingHorizontal: 14, borderRadius: 17,
+              borderWidth: 1.5, borderColor: doubles ? t.ink : t.outline, backgroundColor: doubles ? t.mint : "transparent",
+            }}
+          >
+            <Ionicons name="flash" size={14} color={doubles ? t.onMint : t.ink} />
+            <Text style={{ fontFamily: doubles ? font.bold : font.mono, fontSize: doubles ? 15 : 10.5, letterSpacing: doubles ? 0 : 1.2, textTransform: doubles ? "none" : "uppercase", color: doubles ? t.onMint : t.ink }}>
+              {doubles ? "Doubles now!" : `Doubles every ${doublesEverySec} s`}
+            </Text>
+          </View>
+        ) : null}
+        {__DEV__ && <MonoLink label="Skip (dev)" onPress={skipAll} style={{ alignSelf: "center" }} />}
+      </View>
     </View>
   )
 }
-
-const sheet = paperSheet((C) => StyleSheet.create({
-  wrap: { alignItems: "center", gap: 18, paddingTop: 12, width: "100%" },
-  hint: {
-    flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingVertical: 8,
-    borderRadius: 16, backgroundColor: "rgba(254,215,102,0.12)",
-  },
-  hintOn: { backgroundColor: C.yellow },
-  hintText: { fontSize: 15, color: C.yellow, fontWeight: "800" },
-  skip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: C.textMuted },
-  skipText: { fontSize: 13, fontWeight: "700", color: C.textSecondary },
-}))

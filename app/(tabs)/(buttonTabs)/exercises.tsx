@@ -1,8 +1,11 @@
 import { invalidateExerciseLibrary } from "@/utils/exerciseLibraryCache"
 import { ScreenGradient } from "@/components/ScreenGradient"
 import { SubScreenHeader } from "@/components/SubScreenHeader"
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
-import { ConsumeAuth } from "@/components/auth-context"
+import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
+import { useAuth } from "@/components/auth-context"
+import { ScreenTop } from "@/components/paper/ScreenTop"
+import { SearchPill, SectionLabel } from "@/components/paper/PaperRows"
+import { font } from "@/theme/paper/tokens"
 import { ExerciseForm } from "@/components/ExerciseForm"
 import { ExerciseLibraryCard } from "@/components/ExerciseLibraryCard"
 import { Ionicons } from "@expo/vector-icons"
@@ -55,9 +58,10 @@ function estimateHeight(ex: ExerciseRow, width: number): number {
 
 export default function ExercisesScreen() {
   const C = useC()
+  const P = usePaperScope()
   const styles = useSheet(stylesSheet)
   const router = useRouter()
-  const { role } = ConsumeAuth()
+  const { role } = useAuth()
   const isCoach = role === "coach"
 
   const [exercises, setExercises] = useState<ExerciseRow[]>([])
@@ -117,7 +121,9 @@ export default function ExercisesScreen() {
   for (const ex of filtered) {
     if (grouped[ex.type]) grouped[ex.type].push(ex)
   }
-  for (const list of Object.values(grouped)) {
+  // On the paper they are rows, so they stay alphabetical: re-sorting by
+  // description after a save would move rows while one is being typed in.
+  if (!P) for (const list of Object.values(grouped)) {
     list.sort((a, b) => (b.notes?.trim().length ?? 0) - (a.notes?.trim().length ?? 0))
   }
   const hasResults = filtered.length > 0
@@ -154,10 +160,53 @@ export default function ExercisesScreen() {
     setCardHeights((prev) => (Math.abs((prev[id] ?? 0) - h) < 1 ? prev : { ...prev, [id]: h }))
   }
 
+  // Paper (restyle 4b): the screen top, a search pill, then the exercises
+  // as rows on the paper under their type (no cards, no columns).
+  const back = () => router.navigate("/(tabs)/(buttonTabs)/design" as any)
+  const paperList = P && !loading && exercises.length > 0 ? (
+    <ScrollView contentContainerStyle={styles.pScroll} keyboardShouldPersistTaps="handled" refreshControl={pull}>
+      <SearchPill value={search} onChange={setSearch} placeholder="Search exercises" />
+      {!hasResults ? (
+        <Text style={styles.pEmpty}>
+          No exercises match “{search.trim()}”.{isCoach ? " Try a different search, or add one with +." : " Try a different search."}
+        </Text>
+      ) : (["reps", "both_sides", "7/3s"] as ExerciseType[]).map((type) => {
+        const list = grouped[type]
+        if (!list.length) return null
+        return (
+          <View key={type} style={{ marginTop: 26 }}>
+            <SectionLabel>{TYPE_LABELS[type]}</SectionLabel>
+            <View style={{ marginTop: 4 }}>
+              {list.map((ex, i) => (
+                <ExerciseLibraryCard
+                  key={ex.$id}
+                  first={i === 0}
+                  exercise={ex}
+                  onPress={isCoach ? () => setEditingExercise(ex) : undefined}
+                  onDelete={isCoach ? () => handleDelete(ex) : undefined}
+                  onEditingChange={setEditingNotes}
+                  onSaved={(saved) => setExercises((prev) => prev.map((e) => (e.$id === saved.$id ? saved : e)))}
+                />
+              ))}
+            </View>
+          </View>
+        )
+      })}
+    </ScrollView>
+  ) : null
+
   return (
     <ScreenGradient>
-    <SafeAreaView style={styles.screen}>
-      <SubScreenHeader
+    <SafeAreaView style={styles.screen} edges={P ? ["top"] : undefined}>
+      {P ? (
+        <ScreenTop
+          onBack={back}
+          name={isCoach ? "Coach · S&C" : "S&C"}
+          hero="Exercises"
+          l2={loading ? null : `${exercises.length} in the library`}
+          action={isCoach ? { icon: "add", label: "New exercise", onPress: () => setShowCreate(true) } : undefined}
+        />
+      ) : <SubScreenHeader
         title="Exercise Library"
         onBack={() => router.navigate("/(tabs)/(buttonTabs)/design" as any)}
         right={
@@ -167,16 +216,16 @@ export default function ExercisesScreen() {
             </Pressable>
           ) : null
         }
-      />
+      />}
 
-      {loading ? (
+      {paperList || (loading ? (
         <ActivityIndicator style={{ marginTop: 40 }} />
       ) : exercises.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyIcon}>🏋️</Text>
           <Text style={styles.emptyTitle}>No exercises yet</Text>
           {isCoach && (
-            <Text style={styles.emptyText}>Tap &quot;+ New&quot; to add exercises to the library.</Text>
+            <Text style={styles.emptyText}>{P ? "Tap + at the top to add exercises to the library." : "Tap \"+ New\" to add exercises to the library."}</Text>
           )}
         </View>
       ) : (
@@ -243,7 +292,7 @@ export default function ExercisesScreen() {
             </ScrollView>
           )}
         </>
-      )}
+      ))}
 
       <Modal
         visible={showCreate}
@@ -294,6 +343,8 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   // Screen root over ScreenGradient (paper + glow + grain show through).
   screen: { flex: 1 },
+  pScroll: { paddingHorizontal: 24, paddingTop: 22, paddingBottom: 60 },
+  pEmpty: { fontFamily: font.body, fontSize: 14, lineHeight: 20, color: C.textMuted, marginTop: 24 },
   header: {
     flexDirection: "row",
     alignItems: "center",

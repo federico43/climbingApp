@@ -1,10 +1,13 @@
 import { useHoldUpdates } from "@/utils/updateHold"
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { onInk, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { NavBar } from "@/components/paper"
+import { font } from "@/theme/paper/tokens"
 import { createExercise, ExerciseRow, listExercises, updateExercise, uploadPhoto } from "@/services/BoulderGraphService"
 import { ExerciseUnit } from "@/utils/exerciseUnit"
 import { invalidateExerciseLibrary } from "@/utils/exerciseLibraryCache"
 import { chainTailFor, ladderHasFork, mergeIntoLadder, resolveFullChain } from "@/utils/levelChain"
-import { MOVEMENT_TYPE_LABEL, MOVEMENT_TYPES, MovementType } from "@/utils/movementTypes"
+import { isRepsOnlyPattern, MOVEMENT_TYPE_LABEL, MOVEMENT_TYPES, MovementType } from "@/utils/movementTypes"
+import { REPS_ONLY_MAX, REPS_ONLY_START } from "@/utils/scRepsOnly"
 import { Focus, FOCUS_LABEL, focusesFor, LevelStep, LoadMode } from "@/utils/scProgression"
 import { useEffect, useState } from "react"
 import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
@@ -116,8 +119,10 @@ export function ExerciseForm({
   const [focuses, setFocuses] = useState<Focus[]>(exercise?.focuses ?? [])
   // Mobility has no focus or progression — just a target (default below).
   const isMobility = movementType === "mobility"
-  // Core has no explosiveness (focusesFor).
+  // Core has no explosiveness; the joints and balance have no focus at all,
+  // reps only (focusesFor, utils/scRepsOnly.ts).
   const allowedFocuses = focusesFor(movementType)
+  const repsOnly = isRepsOnlyPattern(movementType)
   const [defaultRepsText, setDefaultRepsText] = useState(exercise?.unit !== "seconds" ? exercise?.defaultReps ?? "" : "")
   // Mobility done by reps that can also be held (passive) — with its own
   // default hold. Stored as unit "reps" + defaultHold.
@@ -190,7 +195,7 @@ export function ExerciseForm({
       if (measurable) {
         payload.unit = unit
         if (unit === "seconds" && defaultSeconds.trim()) payload.defaultReps = defaultSeconds.trim()
-        if (unit === "reps" && isMobility && defaultRepsText.trim()) payload.defaultReps = defaultRepsText.trim()
+        if (unit === "reps" && (isMobility || repsOnly) && defaultRepsText.trim()) payload.defaultReps = defaultRepsText.trim()
         if (isBoth && defaultHoldText.trim()) payload.defaultHold = defaultHoldText.trim()
         else if (exercise?.defaultHold) payload.defaultHold = ""
       } else {
@@ -244,22 +249,15 @@ export function ExerciseForm({
 
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.header}>
-        <Pressable onPress={onCancel} hitSlop={10}>
-          <Text style={styles.cancel}>Cancel</Text>
-        </Pressable>
-        <Text style={styles.title} numberOfLines={1}>{title}</Text>
-        <Pressable onPress={handleSave} disabled={saving} hitSlop={10}>
-          <Text style={[styles.save, saving && { opacity: 0.4 }]}>{saving ? "Saving…" : saveLabel}</Text>
-        </Pressable>
-      </View>
+      {/* §5 nav bar (restyle 4b). */}
+      <NavBar title={title} onCancel={onCancel} onSave={handleSave} saveLabel={saving ? "Saving…" : saveLabel} saveDisabled={saving} />
 
       <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
         <Text style={styles.label}>Name</Text>
         <TextInput
           style={styles.input}
           placeholder="e.g. Pull-ups"
-          placeholderTextColor="#aaa"
+          placeholderTextColor={C.textMuted}
           value={name}
           onChangeText={setName}
           autoFocus
@@ -288,7 +286,7 @@ export function ExerciseForm({
         <TextInput
           style={[styles.input, styles.notesInput]}
           placeholder="Cues for correct form, e.g. keep elbows tucked, full range of motion…"
-          placeholderTextColor="#aaa"
+          placeholderTextColor={C.textMuted}
           value={notes}
           onChangeText={setNotes}
           multiline
@@ -312,6 +310,12 @@ export function ExerciseForm({
 
         {!isMobility && (
         <>
+        {repsOnly ? (
+          <Text style={styles.levelsHint}>
+            {`No focus for ${MOVEMENT_TYPE_LABEL[movementType!].toLowerCase()}: reps only. In a plan the target is one more rep than every set reached last time, up to ${REPS_ONLY_MAX}; the weight and level stay as they are.`}
+          </Text>
+        ) : (
+        <>
         <Text style={styles.label}>Used for</Text>
         <Text style={styles.levelsHint}>
           Which S&C focuses this exercise can be programmed for in a training plan. None picked = {allowedFocuses.length === 2 ? "both" : "all three"}.
@@ -330,6 +334,8 @@ export function ExerciseForm({
             )
           })}
         </View>
+        </>
+        )}
 
         <Text style={styles.label}>How does it get harder?</Text>
         <View style={styles.chipRow}>
@@ -360,7 +366,7 @@ export function ExerciseForm({
             <TextInput
               style={styles.input}
               placeholder="0.5"
-              placeholderTextColor="#aaa"
+              placeholderTextColor={C.textMuted}
               keyboardType="decimal-pad"
               value={loadStepText}
               onChangeText={setLoadStepText}
@@ -516,7 +522,7 @@ export function ExerciseForm({
             <TextInput
               style={styles.input}
               placeholder="e.g. Lower the bench"
-              placeholderTextColor="#aaa"
+              placeholderTextColor={C.textMuted}
               value={settingHarder}
               onChangeText={setSettingHarder}
             />
@@ -524,7 +530,7 @@ export function ExerciseForm({
             <TextInput
               style={styles.input}
               placeholder="e.g. Raise the bench"
-              placeholderTextColor="#aaa"
+              placeholderTextColor={C.textMuted}
               value={settingEasier}
               onChangeText={setSettingEasier}
             />
@@ -586,13 +592,13 @@ export function ExerciseForm({
               </Text>
             )}
 
-            {unit === "reps" && isMobility && (
+            {unit === "reps" && (isMobility || repsOnly) && (
               <>
-                <Text style={styles.label}>Default reps (optional)</Text>
+                <Text style={styles.label}>{repsOnly ? "First-time reps (optional)" : "Default reps (optional)"}</Text>
                 <TextInput
                   style={styles.input}
-                  placeholder="e.g. 10"
-                  placeholderTextColor="#aaa"
+                  placeholder={repsOnly ? `e.g. ${REPS_ONLY_START}` : "e.g. 10"}
+                  placeholderTextColor={C.textMuted}
                   value={defaultRepsText}
                   onChangeText={setDefaultRepsText}
                 />
@@ -604,7 +610,7 @@ export function ExerciseForm({
                 <TextInput
                   style={styles.input}
                   placeholder="e.g. 30"
-                  placeholderTextColor="#aaa"
+                  placeholderTextColor={C.textMuted}
                   value={defaultHoldText}
                   onChangeText={setDefaultHoldText}
                 />
@@ -617,7 +623,7 @@ export function ExerciseForm({
                 <TextInput
                   style={styles.input}
                   placeholder="e.g. 20-30"
-                  placeholderTextColor="#aaa"
+                  placeholderTextColor={C.textMuted}
                   value={defaultSeconds}
                   onChangeText={setDefaultSeconds}
                 />
@@ -632,7 +638,7 @@ export function ExerciseForm({
             <TextInput
               style={styles.input}
               placeholder="e.g. 20mm"
-              placeholderTextColor="#aaa"
+              placeholderTextColor={C.textMuted}
               value={defaultEdge}
               onChangeText={setDefaultEdge}
             />
@@ -640,7 +646,7 @@ export function ExerciseForm({
             <TextInput
               style={styles.input}
               placeholder="6"
-              placeholderTextColor="#aaa"
+              placeholderTextColor={C.textMuted}
               value={defaultSeries}
               onChangeText={setDefaultSeries}
               keyboardType="numeric"
@@ -683,18 +689,12 @@ function LevelExercisePicker({ visible, type, title = "Pick a level", excludeIds
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={styles.safe}>
-        <View style={styles.header}>
-          <Pressable onPress={onClose} hitSlop={10}>
-            <Text style={styles.cancel}>Cancel</Text>
-          </Pressable>
-          <Text style={styles.title} numberOfLines={1}>{title}</Text>
-          <View style={{ width: 50 }} />
-        </View>
-        <View style={{ padding: 20, paddingBottom: 0 }}>
+        <NavBar title={title} onCancel={onClose} />
+        <View style={{ paddingHorizontal: 24, paddingTop: 16 }}>
           <TextInput
             style={styles.input}
             placeholder="Search exercises"
-            placeholderTextColor="#aaa"
+            placeholderTextColor={C.textMuted}
             value={search}
             onChangeText={setSearch}
           />
@@ -722,83 +722,72 @@ function LevelExercisePicker({ visible, type, title = "Pick a level", excludeIds
   )
 }
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
+// Paper §5 looks (restyle 4b): mono labels, soft-filled fields, options
+// as equal boxes (ink when picked), the ladder as numbered rows.
+const stylesSheet = paperSheet((C, PT) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
-  header: {
-    flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-    paddingHorizontal: 20, paddingVertical: 16,
-    borderBottomWidth: 1, borderBottomColor: C.border,
-  },
-  cancel: { fontSize: 16, color: C.textSecondary },
-  title: { fontSize: 17, fontWeight: "700", color: C.textPrimary, flex: 1, textAlign: "center", marginHorizontal: 12 },
-  save: { fontSize: 16, color: C.green, fontWeight: "700" },
-  form: { padding: 20 },
-  label: { fontSize: 13, fontWeight: "600", color: C.textSecondary, marginTop: 14, marginBottom: 6 },
+  form: { paddingHorizontal: 24, paddingTop: 8, paddingBottom: 48 },
+  label: { fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase", color: C.textSecondary, marginTop: 24, marginBottom: 8 },
   input: {
-    backgroundColor: C.surface, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12,
-    fontSize: 16, color: C.textPrimary, borderWidth: 1, borderColor: C.border,
+    backgroundColor: C.surfaceHigh, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, minHeight: 48,
+    fontFamily: font.body, fontSize: 15, color: C.textPrimary,
   },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: {
-    paddingHorizontal: 16, paddingVertical: 9, borderRadius: 20,
-    backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
+    flexGrow: 1, flexBasis: "30%", minHeight: 44, borderRadius: 14, paddingHorizontal: 8, paddingVertical: 8,
+    borderWidth: 1.5, borderColor: C.border, alignItems: "center", justifyContent: "center",
   },
-  chipActive: { backgroundColor: C.green, borderColor: C.green },
-  chipText: { fontSize: 14, fontWeight: "600", color: C.textSecondary },
-  chipTextActive: { color: C.bg },
+  chipActive: { backgroundColor: C.textPrimary, borderColor: C.textPrimary },
+  chipText: { fontFamily: font.bold, fontSize: 13, color: C.textPrimary, textAlign: "center" },
+  chipTextActive: { color: PT ? onInk(PT) : C.bg },
   photoAddBtn: {
-    borderWidth: 1, borderColor: C.border, borderStyle: "dashed", borderRadius: 10,
-    paddingVertical: 16, alignItems: "center", backgroundColor: C.surface,
+    borderWidth: 1.5, borderColor: C.border, borderStyle: "dashed", borderRadius: 14,
+    minHeight: 56, alignItems: "center", justifyContent: "center",
   },
-  photoAddBtnText: { fontSize: 14, fontWeight: "600", color: C.textSecondary },
-  photoPreviewWrap: { flexDirection: "row", alignItems: "center", gap: 14 },
-  photoPreview: { width: 84, height: 84, borderRadius: 10, backgroundColor: C.surface },
-  photoActions: { gap: 10 },
-  photoActionText: { fontSize: 14, fontWeight: "600", color: C.green },
-  photoActionTextRemove: { fontSize: 14, fontWeight: "600", color: C.red },
+  photoAddBtnText: { fontFamily: font.bold, fontSize: 14, color: C.textPrimary },
+  photoPreviewWrap: { flexDirection: "row", alignItems: "center", gap: 16 },
+  photoPreview: { width: 84, height: 84, borderRadius: 14, backgroundColor: C.surfaceHigh },
+  photoActions: { gap: 12 },
+  photoActionText: { fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase", color: C.textPrimary, textDecorationLine: "underline" },
+  photoActionTextRemove: { fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase", color: C.textPrimary, textDecorationLine: "underline" },
   notesInput: { minHeight: 90 },
-  levelsHint: { fontSize: 12, color: C.textMuted, marginTop: -2, marginBottom: 8 },
+  levelsHint: { fontFamily: font.body, fontSize: 13, lineHeight: 18, color: C.textSecondary, marginTop: -2, marginBottom: 8 },
   levelRow: {
     flexDirection: "row", alignItems: "center", gap: 10,
-    paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.border,
+    paddingVertical: 10, borderTopWidth: 1, borderTopColor: C.border,
   },
-  levelName: { flex: 1, fontSize: 14, color: C.textPrimary },
-  selfRow: {
-    backgroundColor: C.surface, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 10,
-    marginVertical: 4,
-  },
-  selfRowText: { fontSize: 14, fontWeight: "700", color: C.textPrimary },
+  levelName: { flex: 1, fontFamily: font.bold, fontSize: 15, color: C.textPrimary },
+  selfRow: { paddingVertical: 10, marginVertical: 2 },
+  selfRowText: { fontFamily: font.bold, fontSize: 15, color: C.textPrimary },
   levelPickBtn: {
     flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6,
-    borderWidth: 1, borderColor: C.border, borderStyle: "dashed", borderRadius: 10,
-    paddingVertical: 12, marginTop: 10,
+    borderWidth: 1.5, borderColor: C.border, borderRadius: 24, minHeight: 48, marginTop: 12,
   },
   ladder: { marginVertical: 6 },
   ladderRow: {
-    flexDirection: "row", alignItems: "center", gap: 10,
-    backgroundColor: C.surface, borderRadius: 14, borderWidth: 1, borderColor: C.border,
-    paddingVertical: 10, paddingHorizontal: 12,
+    flexDirection: "row", alignItems: "center", gap: 12,
+    borderTopWidth: 1, borderTopColor: C.border, paddingVertical: 11,
   },
-  ladderRowSelf: { borderColor: C.green, backgroundColor: "rgba(111,207,151,0.10)" },
+  ladderRowSelf: {},
   ladderStep: {
-    width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center",
-    backgroundColor: C.surfaceHigh,
+    width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center",
+    borderWidth: 1.5, borderColor: C.border,
   },
-  ladderStepSelf: { backgroundColor: C.green },
-  ladderStepText: { fontSize: 13, fontWeight: "800", color: C.textSecondary },
-  ladderStepTextSelf: { color: C.bg },
-  ladderNameSelf: { fontWeight: "800" },
-  ladderTag: { fontSize: 11, fontWeight: "700", color: C.green, letterSpacing: 0.3, marginTop: 2, textTransform: "uppercase" },
-  ladderConnector: { width: 2, height: 10, backgroundColor: C.border, marginLeft: 24 },
+  ladderStepSelf: { backgroundColor: C.textPrimary, borderColor: C.textPrimary },
+  ladderStepText: { fontFamily: font.bold, fontSize: 13, color: C.textPrimary },
+  ladderStepTextSelf: { color: PT ? onInk(PT) : C.bg },
+  ladderNameSelf: { fontFamily: font.bold },
+  ladderTag: { fontFamily: font.mono, fontSize: 9, letterSpacing: 1, color: C.green, marginTop: 2, textTransform: "uppercase" },
+  ladderConnector: { height: 0 },
   ladderIconBtn: { padding: 4 },
-  ladderNote: { flexDirection: "row", gap: 8, alignItems: "flex-start", borderWidth: 1, borderColor: C.green, borderRadius: 12, padding: 10, marginBottom: 6 },
-  ladderNoteWarn: { borderColor: C.yellow },
-  ladderNoteText: { flex: 1, fontSize: 13, lineHeight: 18, color: C.textPrimary },
+  ladderNote: { flexDirection: "row", gap: 8, alignItems: "flex-start", borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.border, paddingVertical: 10, marginBottom: 6 },
+  ladderNoteWarn: { borderColor: C.textPrimary },
+  ladderNoteText: { flex: 1, fontFamily: font.body, fontSize: 13, lineHeight: 18, color: C.textPrimary },
   ladderAddBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 10 },
-  levelPickBtnText: { fontSize: 14, fontWeight: "600", color: C.green },
+  levelPickBtnText: { fontFamily: font.bold, fontSize: 14, color: C.textPrimary },
   levelPickRow: {
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
     paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: C.border,
   },
-  levelPickRowText: { fontSize: 15, color: C.textPrimary },
+  levelPickRowText: { fontFamily: font.body, fontSize: 15, color: C.textPrimary },
 }))

@@ -48,7 +48,7 @@ Run before the EAS update: `node --env-file=.env.local scripts/project-guide/cre
 
 - Session detail (`components/SessionDetailModal.tsx`): per Project block, "Techo negro · Black · Overhang · session 3", the summary card (next time, keys), the moments, the clips ("First go", "A good go, at the end") and "Their answers".
 - Recent activity: "Techo negro · next time, try another beta · 🎥 1".
-- "Their home" shows the same toggle, cards and notes as the athlete's Home.
+- "Their home" shows the athlete's Home as they see it: Today and Upcoming workouts (since the restyle, 2026-12-12; the projects moved to the coach's Stats tab).
 
 ## Home
 

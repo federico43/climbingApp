@@ -64,11 +64,30 @@ type StepperProps = {
   style?: StyleProp<ViewStyle>
 }
 
-/** Pill stepper: − left, condensed value centred, + right on mint. */
+/** Stepper (restyle 3b, board 9): outlined 48 circles, − left and + right,
+ *  the value in black 30 centred with the label in mono under it. */
 export function Stepper({ value, onChange, min = 0, max = Infinity, step = 1, format = String, label = "Value", style }: StepperProps) {
   const t = usePaper()
   const dec = () => onChange(Math.max(min, value - step))
   const inc = () => onChange(Math.min(max, value + step))
+  const circle = (icon: "remove" | "add", onPress: () => void, off: boolean, what: string) => (
+    <Pressable
+      onPress={onPress}
+      disabled={off}
+      hitSlop={6}
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+      accessibilityLabel={what}
+      style={({ pressed }) => ({
+        width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: t.outline,
+        alignItems: "center", justifyContent: "center",
+        backgroundColor: pressed ? t.inputFill : "transparent",
+        opacity: off ? 0.35 : 1,
+      })}
+    >
+      <Ionicons name={icon} size={22} color={t.ink} />
+    </Pressable>
+  )
   return (
     <View
       accessible
@@ -77,19 +96,16 @@ export function Stepper({ value, onChange, min = 0, max = Infinity, step = 1, fo
       accessibilityValue={{ text: format(value) }}
       accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
       onAccessibilityAction={(e) => (e.nativeEvent.actionName === "increment" ? inc() : dec())}
-      style={[{ height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: t.ink, flexDirection: "row", alignItems: "center", overflow: "hidden" }, style]}
+      style={[{ flexDirection: "row", alignItems: "center", gap: 14 }, style]}
     >
-      <Pressable onPress={dec} disabled={value <= min} style={{ width: 56, height: "100%", alignItems: "center", justifyContent: "center", opacity: value <= min ? 0.35 : 1 }}>
-        <Ionicons name="remove" size={22} color={t.ink} />
-      </Pressable>
-      <Text style={{ flex: 1, textAlign: "center", fontFamily: font.title, fontSize: 28, color: t.ink, includeFontPadding: false }}>{format(value)}</Text>
-      <Pressable
-        onPress={inc}
-        disabled={value >= max}
-        style={{ width: 56, height: "100%", alignItems: "center", justifyContent: "center", backgroundColor: t.mint, borderLeftWidth: 1.5, borderLeftColor: t.ink, opacity: value >= max ? 0.5 : 1 }}
-      >
-        <Ionicons name="add" size={22} color={t.onMint} />
-      </Pressable>
+      {circle("remove", dec, value <= min, `${label}: one less`)}
+      <View style={{ flex: 1, alignItems: "center" }}>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: font.black, fontSize: 30, color: t.ink, includeFontPadding: false, fontVariant: ["tabular-nums"] }}>
+          {format(value)}
+        </Text>
+        <Mono size={10} color={t.muted} style={{ marginTop: 2 }}>{label}</Mono>
+      </View>
+      {circle("add", inc, value >= max, `${label}: one more`)}
     </View>
   )
 }

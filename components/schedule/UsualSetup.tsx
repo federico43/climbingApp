@@ -1,5 +1,5 @@
 import { CLASS_STARTS, GymClass, WEEK_DAYS, formatTime, parseSlot, slotKey, usualDayOk } from "@/utils/classSchedule"
-import { K as C } from "@/components/schedule/calTheme"
+import { K as C, KF } from "@/components/schedule/calTheme"
 import { Ionicons } from "@expo/vector-icons"
 import { useState } from "react"
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
@@ -49,12 +49,12 @@ export function UsualSetup({
   if (step === "ask") {
     return (
       <ScrollView contentContainerStyle={s.wrap}>
-        <View style={s.icon}><Ionicons name="calendar" size={40} color={C.green} /></View>
+        <View style={s.icon}><Ionicons name="calendar" size={36} color={C.ink} /></View>
         <Text style={s.title}>Your class schedule</Text>
         <Text style={s.lead}>Do you go to class on the same days and times every week?</Text>
         <Pressable style={({ pressed }) => [s.choice, s.choiceYes, pressed && { opacity: 0.85 }]} onPress={() => setStep("pick")}>
-          <Text style={[s.choiceTitle, { color: C.onMint }]}>Yes, I have a fixed schedule</Text>
-          <Text style={[s.choiceText, { color: "#1E4430" }]}>Pick your days and times once. You&apos;re signed up every week.</Text>
+          <Text style={[s.choiceTitle, { color: C.onInk }]}>Yes, I have a fixed schedule</Text>
+          <Text style={[s.choiceText, { color: "rgba(246,243,237,0.75)" }]}>Pick your days and times once. You&apos;re signed up every week.</Text>
         </Pressable>
         <Pressable style={({ pressed }) => [s.choice, pressed && { opacity: 0.85 }]} onPress={onNo}>
           <Text style={s.choiceTitle}>No, it changes every week</Text>
@@ -111,7 +111,7 @@ export function UsualSetup({
         onPress={() => onSave(days.map((d) => slotKey({ day: d, start: picked[d]! })))}
         style={({ pressed }) => [s.save, (!ready || busy) && { opacity: 0.35 }, pressed && { opacity: 0.85 }]}
       >
-        {busy ? <ActivityIndicator color={C.onMint} /> : <Text style={s.saveText}>Save my schedule</Text>}
+        {busy ? <ActivityIndicator color={C.onInk} /> : <Text style={s.saveText}>Save my schedule</Text>}
       </Pressable>
       {askFirst ? (
         <Pressable style={s.back} onPress={() => setStep("ask")}><Text style={s.backText}>Back</Text></Pressable>
@@ -122,40 +122,41 @@ export function UsualSetup({
   )
 }
 
+// Paper (restyle 4a): §5 form looks. Picks are ink, the rest outlined.
 const s = StyleSheet.create({
-  wrap: { padding: 20, gap: 14 },
+  wrap: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 32, gap: 14 },
   icon: {
-    width: 80, height: 80, borderRadius: 40, alignSelf: "center", alignItems: "center", justifyContent: "center",
-    backgroundColor: "rgba(138,214,162,0.12)", marginTop: 12,
+    width: 72, height: 72, borderRadius: 36, alignSelf: "center", alignItems: "center", justifyContent: "center",
+    borderWidth: 1.5, borderColor: C.outline, marginTop: 8,
   },
-  title: { fontSize: 26, fontWeight: "800", color: C.textPrimary, letterSpacing: -0.4 },
-  lead: { fontSize: 16, fontWeight: "600", color: C.textPrimary, lineHeight: 22 },
-  choice: { backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, borderRadius: 16, padding: 18, gap: 4 },
-  choiceYes: { backgroundColor: C.green, borderColor: C.green },
-  choiceTitle: { fontSize: 17, fontWeight: "800", color: C.textPrimary },
-  choiceText: { fontSize: 14, color: C.textSecondary, lineHeight: 19 },
+  title: { fontFamily: KF.bold, fontSize: 26, lineHeight: 30, color: C.ink },
+  lead: { fontFamily: KF.bold, fontSize: 17, color: C.ink, lineHeight: 22 },
+  choice: { borderWidth: 1.5, borderColor: C.outline, borderRadius: 16, padding: 18, gap: 4 },
+  choiceYes: { backgroundColor: C.ink, borderColor: C.ink },
+  choiceTitle: { fontFamily: KF.bold, fontSize: 17, color: C.ink },
+  choiceText: { fontFamily: KF.body, fontSize: 14, color: C.textMuted, lineHeight: 19 },
   days: { flexDirection: "row", gap: 6 },
   day: {
-    flex: 1, alignItems: "center", paddingVertical: 14, borderRadius: 12,
-    backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
+    flex: 1, alignItems: "center", justifyContent: "center", height: 46, borderRadius: 14,
+    borderWidth: 1.5, borderColor: C.outline,
   },
-  dayOn: { backgroundColor: C.green, borderColor: C.green },
-  dayText: { fontSize: 13, fontWeight: "800", color: C.textPrimary },
-  dayTextOn: { color: C.onMint },
-  dayBox: { backgroundColor: C.surface, borderWidth: 1, borderColor: C.border, borderRadius: 16, padding: 14, gap: 10 },
-  dayName: { fontSize: 16, fontWeight: "800", color: C.textPrimary },
+  dayOn: { backgroundColor: C.ink, borderColor: C.ink },
+  dayText: { fontFamily: KF.bold, fontSize: 13, color: C.ink },
+  dayTextOn: { color: C.onInk },
+  dayBox: { borderTopWidth: 1, borderTopColor: C.border, paddingTop: 12, gap: 10 },
+  dayName: { fontFamily: KF.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase", color: C.ink },
   times: { gap: 8 },
   time: {
-    minWidth: 64, alignItems: "center", paddingVertical: 10, paddingHorizontal: 10, borderRadius: 12,
-    backgroundColor: C.surfaceHigh, borderWidth: 1, borderColor: C.border,
+    minWidth: 64, alignItems: "center", justifyContent: "center", minHeight: 46, paddingHorizontal: 10, borderRadius: 14,
+    borderWidth: 1.5, borderColor: C.outline,
   },
-  timeClass: { borderColor: "rgba(138,214,162,0.6)" },
-  timeOn: { backgroundColor: C.green, borderColor: C.green },
-  timeText: { fontSize: 15, fontWeight: "800", color: C.textPrimary, fontVariant: ["tabular-nums"] },
-  timeTag: { fontSize: 10, fontWeight: "700", color: C.green, marginTop: 1 },
-  note: { fontSize: 13, color: C.textSecondary, lineHeight: 18 },
-  save: { backgroundColor: C.green, borderRadius: 14, paddingVertical: 15, alignItems: "center", marginTop: 6 },
-  saveText: { fontSize: 16, fontWeight: "800", color: C.onMint },
+  timeClass: { borderColor: C.ink },
+  timeOn: { backgroundColor: C.ink, borderColor: C.ink },
+  timeText: { fontFamily: KF.bold, fontSize: 15, color: C.ink, fontVariant: ["tabular-nums"] },
+  timeTag: { fontFamily: KF.mono, fontSize: 8.5, letterSpacing: 0.8, textTransform: "uppercase", color: C.greenText, marginTop: 1 },
+  note: { fontFamily: KF.body, fontSize: 13, color: C.textMuted, lineHeight: 18 },
+  save: { backgroundColor: C.ink, borderRadius: 32, minHeight: 64, justifyContent: "center", alignItems: "center", marginTop: 6 },
+  saveText: { fontFamily: KF.bold, fontSize: 17, color: C.onInk },
   back: { alignItems: "center", paddingVertical: 10 },
-  backText: { fontSize: 15, fontWeight: "700", color: C.textSecondary },
+  backText: { fontFamily: KF.mono, fontSize: 10.5, letterSpacing: 1.4, textTransform: "uppercase", color: C.ink, textDecorationLine: "underline" },
 })

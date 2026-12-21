@@ -10,7 +10,7 @@ import {
 } from "@/utils/projectCoach"
 import {
   coachRun, dayNumber, EMPTY_LIST, homeProjects, listAfterRuns, listAfterSession, MAX_PROJECTS, MAX_SESSIONS, parseProjectList,
-  projectMessages, projectRows, projectStart, serializeProjectList, type ProjectList,
+  projectDetail, projectGroups, projectMessages, projectRows, projectStart, serializeProjectList, type ProjectList,
 } from "@/utils/projects"
 
 const say = (s: Sentence) => `${s.pre}${s.hi}${s.post}`.replace(/ /g, " ")
@@ -372,6 +372,20 @@ const sessionLog: Entry[] = [
   assert.deepEqual(homeProjects(l).map((c) => c.name), ["Techo negro"])
   assert.ok(projectRows(l, "").find((r) => r.name === "La rampa")?.meta.endsWith("Topped"))
 
+  // Settings › Projects: not topped, then topped (no "Topped" tag there).
+  const groups = projectGroups(l)
+  assert.deepEqual(groups.open.map((r) => r.name), ["Techo negro"])
+  assert.deepEqual(groups.topped.map((r) => [r.name, r.meta.endsWith("Topped")]), [["La rampa", false]])
+  const techo = l.projects.find((x) => x.name === "Techo negro")!
+  const rampa = l.projects.find((x) => x.name === "La rampa")!
+  const detail = projectDetail(techo)
+  assert.equal(detail.chip, "Black · Overhang · 2 sessions")
+  assert.equal(detail.holds, "Black holds · Overhang")
+  assert.match(detail.since, /^2 sessions · since \d{1,2} [A-Z][a-z]{2}$/)
+  assert.deepEqual(detail.days.map((d) => d.label), ["Session 2", "Session 1 · new"])
+  assert.match(detail.days[0].day, /^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}$/)
+  assert.equal(say(projectDetail(rampa).next).startsWith("Topped on "), true)
+
   // Round trip; an unknown or old shape is empty.
   assert.deepEqual(parseProjectList(serializeProjectList(l)), l)
   assert.deepEqual(parseProjectList('{"v":1,"current":null}'), EMPTY_LIST)
@@ -388,6 +402,15 @@ const sessionLog: Entry[] = [
   assert.ok(projectMessages(adjusting(2), NOW).some((m) => m.text === "Focusing on micro-adjustments doesn't seem to be working on Techo negro. *Perhaps try another beta*, if there is one."))
   assert.ok(!projectMessages(adjusting(1), NOW).some((m) => m.key === "pg-adjust"))
   assert.ok(!projectMessages(l, NOW + 30 * DAY).some((m) => m.key === "pg-topped"))
+  // The coach reads the same notes about the athlete (their Stats tab).
+  const coach = projectMessages(l, NOW + 4 * DAY, "coach")
+  assert.match(coach.find((m) => m.key === "pg-topped")!.text, /^They topped \*La rampa\*\. Time for a new project\.$/)
+  assert.match(coach.find((m) => m.key === "pg-key")!.text, /^Their key lately: \*/)
+  assert.equal(projectMessages(unaware, NOW, "coach").find((m) => m.key === "pg-aware")!.text, "They often climb without noticing their body. *Remind them to step back more often.*")
+  assert.equal(
+    projectMessages(adjusting(2), NOW, "coach").find((m) => m.key === "pg-adjust")!.text,
+    projectMessages(adjusting(2), NOW).find((m) => m.key === "pg-adjust")!.text,
+  )
 }
 
 // ── Two Project blocks in one workout: two projects; starting a project ──

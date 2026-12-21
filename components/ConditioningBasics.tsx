@@ -1,20 +1,21 @@
-import { Body, Card, CardTitle, GhostButton, IconCircle, Slides, type Slide } from "@/components/paper"
-import { spreadSlideText, type Weekday } from "@/utils/extraSession"
+import { Slides, type Slide } from "@/components/paper"
+import { getSessions, getUsers } from "@/services/BoulderGraphService"
+import { spreadSlideText, trainingDays, type Weekday } from "@/utils/extraSession"
+import { localDateStr } from "@/utils/planRotation"
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import { useEffect, useState } from "react"
-import { View } from "react-native"
+import { useEffect, useState, type ReactNode } from "react"
 
 // Conditioning basics (coach 2026-11-11): full-screen Paper Mint slides that
 // teach the athlete what matters in S&C — close to failure, full range, no
 // pain, consistency, and spreading it over the week (with their own gym days
 // and the extra session's days, utils/extraSession.ts). Shown once on the
-// Plan page of a plan with S&C; the "How to train S&C" card opens it again.
+// Home of a plan with S&C; "How to train S&C" in Settings opens it again
+// (Upcoming Workouts, 2026-12-12, took the card off the Home).
 
 export type BasicsSlide = Slide
 
 // Same key FeatureIntro used, so whoever saw the first version isn't shown it again.
 const SEEN_KEY = "feature-intro-seen:conditioning-basics"
-const openers = new Set<() => void>()
 
 export function conditioningSlides(gymDays: Weekday[]): BasicsSlide[] {
   return [
@@ -57,11 +58,6 @@ export function conditioningSlides(gymDays: Weekday[]): BasicsSlide[] {
   ]
 }
 
-// Opens the slides again (the "How to train S&C" card).
-export function openConditioningBasics() {
-  openers.forEach((o) => o())
-}
-
 // The slides. Shows itself once; `ready` holds the first showing back while
 // another pop-up on the page needs the screen (two modals can't show at
 // once on iOS; Slides also waits its turn behind other pop-ups).
@@ -75,12 +71,6 @@ export function ConditioningBasics({ gymDays, ready = true }: { gymDays: Weekday
     return () => { cancelled = true }
   }, [ready])
 
-  useEffect(() => {
-    const open = () => setShow(true)
-    openers.add(open)
-    return () => { openers.delete(open) }
-  }, [])
-
   const close = () => {
     setShow(false)
     AsyncStorage.setItem(SEEN_KEY, "1").catch(() => {})
@@ -91,18 +81,25 @@ export function ConditioningBasics({ gymDays, ready = true }: { gymDays: Weekday
   )
 }
 
-// The way back in, on the Plan page: its own card so it doesn't get lost.
-export function ConditioningBasicsCard() {
+// The way back in, from Settings: the row is the caller's (`children`), the
+// slides are here. They open at once; the athlete's gym days (fixed
+// classes, else recent sessions) fill the last slide as soon as they're read.
+export function ConditioningBasicsOpener({ userId, children }: { userId: string | null; children: (open: () => void) => ReactNode }) {
+  const [show, setShow] = useState(false)
+  const [gymDays, setGymDays] = useState<Weekday[]>([])
+
+  function open() {
+    setShow(true)
+    if (!userId) return
+    Promise.all([getUsers(userId).catch(() => null), getSessions().catch(() => [])])
+      .then(([row, sessions]) => setGymDays(trainingDays((row as any)?.defaultClasses ?? [], sessions, localDateStr(new Date()))))
+      .catch(() => {})
+  }
+
   return (
-    <Card eyebrow="Conditioning basics">
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <IconCircle icon="school" size={40} />
-        <View style={{ flex: 1, gap: 4 }}>
-          <CardTitle size={24}>How to train S&C</CardTitle>
-          <Body size={13.5} muted>Failure, full range, no pain, consistency and your extra day.</Body>
-        </View>
-      </View>
-      <GhostButton label="See the 6 tips" icon="play" style={{ marginTop: 14, alignSelf: "flex-start" }} onPress={openConditioningBasics} />
-    </Card>
+    <>
+      {children(open)}
+      <Slides visible={show} label="Conditioning basics" slides={conditioningSlides(gymDays)} finishLabel="Let's train" onClose={() => setShow(false)} />
+    </>
   )
 }

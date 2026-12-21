@@ -50,7 +50,8 @@ export function applyDayStatus(existing, body, today) {
   if (note) entry.note = note
   if (body.status === "short") {
     const minutes = Number(body.minutes)
-    if (!Number.isInteger(minutes) || minutes < 10 || minutes > 240) return { error: "Pick how many minutes you have." }
+    // Jump rope's short version is a few minutes (6 of 10 rounds): any whole number of minutes.
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 240) return { error: "Pick how many minutes you have." }
     entry.minutes = minutes
     const total = Number(body.total)
     const keptBlocks = Number(body.kept)
@@ -65,11 +66,18 @@ export function applyDayStatus(existing, body, today) {
   return { entry, entries: [...kept, entry], changed, prev }
 }
 
+const WEEKDAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+// "today", "tomorrow", "on Fri 18 Dec" (the athlete can answer for any day of
+// the coming week from Upcoming Workouts).
 const dayLabel = (day, today) => {
   const offset = dayNumber(day) - dayNumber(today)
   if (offset === 0) return "today"
   if (offset === 1) return "tomorrow"
-  return `on ${day}`
+  const [, m, d] = day.split("-").map(Number)
+  const weekday = WEEKDAY[(((dayNumber(day) + 3) % 7) + 7) % 7]
+  return `on ${weekday} ${d} ${MONTH[m - 1]}`
 }
 
 // The coach's push for a saved entry.

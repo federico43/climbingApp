@@ -67,6 +67,7 @@ assert.equal(suggestNextFourByFour([], opts), null)
 // ── no falls → first slot with the lowest colour goes up ──
 s = suggestNextFourByFour([run(G("green green green green"), [4, 4, 4, 4])], opts)!
 assert.equal(s.direction, "increase"); assert.deepEqual(s.grades, G("yellow green green green"))
+assert.deepEqual(s.changed, [0])
 s = suggestNextFourByFour([run(G("yellow yellow green green"), [4, 4, 4, 4])], opts)!
 assert.deepEqual(s.grades, G("yellow yellow yellow green"))
 // all equal again → start from slot 1

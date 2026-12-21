@@ -1,6 +1,5 @@
-import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
+import { paperSheet, useSheet } from "@/theme/paper/legacy"
 import { SubScreenHeader } from "@/components/SubScreenHeader"
-import { ScalePressable } from "@/components/ScalePressable"
 import { ScreenEntry } from "@/components/ScreenEntry"
 import { ScreenGradient } from "@/components/ScreenGradient"
 import { VideoPlayerModal } from "@/components/VideoPlayerModal"
@@ -10,7 +9,7 @@ import { BLOCK_LABELS, BlockType } from "@/components/workoutBlocks"
 import { ConsumeAuth } from "@/components/auth-context"
 import { knownClipThumb, loadClipThumb } from "@/services/clipThumbs"
 import { getFeedbackForAthlete, getMyVideos, VideoFeedbackRow, VideoRow } from "@/services/videoStorage"
-import { QueuedUpload, retryUpload, UploadStatus, useUploadQueue } from "@/services/videoUploadQueue"
+import { QueuedUpload, retryUpload, useUploadQueue } from "@/services/videoUploadQueue"
 import { groupByDate } from "@/utils/dateGroups"
 import { deleteVideoFile, listSavedVideos, saveVideoLocally } from "@/utils/saveVideo"
 import { useFocusEffect } from "@react-navigation/native"
@@ -22,16 +21,21 @@ import React, { useCallback, useEffect, useMemo, useState } from "react"
 import {
   ActivityIndicator,
   Alert,
-  Dimensions,
-  Image,
   Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native"
-import { SafeAreaView } from "react-native-safe-area-context"
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
+import { MonoLink, OutlineButton } from "@/components/home/day/parts"
+import { usePaper } from "@/components/paper"
+import { RichLine, SectionLabel } from "@/components/paper/PaperRows"
+import { font } from "@/theme/paper/tokens"
+import { clipClock, dayMonth, leadFeedback } from "@/utils/videoScreen"
+import { ClipTile } from "@/components/paper/ClipTile"
 
 import { usePullRefresh } from "@/components/PullRefresh"
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -56,11 +60,9 @@ let videoListCache: VideoItem[] = []
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const COLUMN_GAP = 12
-const SCREEN_PADDING = 16
-const NUM_COLUMNS = 2
-const CARD_WIDTH = (Dimensions.get("window").width - SCREEN_PADDING * 2 - COLUMN_GAP) / NUM_COLUMNS
-const CARD_HEIGHT = CARD_WIDTH * 1.4
+// Three clips a row on the paper (board "Videos").
+const SIDE = 24
+const TILE_GAP = 9
 
 // Every type a clip's filename might carry — recorded blocks and imported
 // clips both draw from this one taxonomy (see BLOCK_LABELS), so any of them
@@ -100,19 +102,19 @@ async function getThumbnail(filename: string, uri: string): Promise<string | nul
   }
 }
 
-// Upload-to-coach state badge on a local clip's card.
-const UPLOAD_BADGE: Record<UploadStatus, { icon: keyof typeof Ionicons.glyphMap; color: string }> = {
-  pending: { icon: "time-outline", color: "#fff" },
-  uploading: { icon: "cloud-upload-outline", color: "#fff" },
-  uploaded: { icon: "cloud-done-outline", color: "rgba(255,255,255,0.7)" },
-  failed: { icon: "alert-circle", color: "#FF6B5E" },
+// A submitted clip's name: its project, else its block type.
+function clipName(v: VideoRow): string {
+  return v.projectName || formatBlockType(v.blockType ?? null)
 }
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
 export default function LibraryScreen() {
-  const C = useC()
+  const t = usePaper()
   const styles = useSheet(stylesSheet)
+  const insets = useSafeAreaInsets()
+  const { width } = useWindowDimensions()
+  const tileW = Math.floor((Math.min(width, 640) - SIDE * 2 - TILE_GAP * 2) / 3)
   const { User } = ConsumeAuth()
   const [videos, setVideos] = useState<VideoItem[]>(videoListCache)
   const [loading, setLoading] = useState(videoListCache.length === 0)
@@ -285,48 +287,33 @@ export default function LibraryScreen() {
     await loadVideos()
   }
 
-  const renderCard = (item: VideoItem) => (
-    <ScalePressable
-      key={item.id}
-      style={styles.card}
-      onPress={() => setSelectedVideo(item)}
-      onLongPress={() => handleDeleteVideo(item)}
-    >
-      {item.thumbnail ? (
-        <Image source={{ uri: item.thumbnail }} style={styles.thumbnail} />
-      ) : (
-        <View style={styles.thumbnailPlaceholder}>
-          <Text style={styles.placeholderIcon}>▶</Text>
-        </View>
-      )}
-      {item.imported && (
-        <View style={styles.importedBadge}>
-          <Ionicons name="download-outline" size={14} color="#fff" />
-        </View>
-      )}
-      {uploadByFilename[item.filename] && (
-        <Pressable
-          style={styles.feedbackDot}
-          hitSlop={8}
-          disabled={uploadByFilename[item.filename].status !== "failed"}
-          onPress={() => retryUpload(item.filename)}
-        >
-          <Ionicons
-            name={UPLOAD_BADGE[uploadByFilename[item.filename].status].icon}
-            size={16}
-            color={UPLOAD_BADGE[uploadByFilename[item.filename].status].color}
-          />
-        </Pressable>
-      )}
-      <View style={styles.cardOverlay}>
-        <Text style={styles.cardLabel} numberOfLines={1}>
-          {formatBlockType(item.blockType)}
-        </Text>
-      </View>
-    </ScalePressable>
-  )
-
   const groups = useMemo(() => groupByDate(videos), [videos])
+
+  // The clip with the coach's newest feedback leads (the one not watched yet first).
+  const lead = useMemo(() => {
+    const feedback = leadFeedback(feedbackByVideoId, new Set(submitted.map((v) => v.$id)))
+    const video = feedback ? submitted.find((v) => v.$id === feedback.videoId) : null
+    return feedback && video ? { feedback, video } : null
+  }, [feedbackByVideoId, submitted])
+
+  const localTile = (item: VideoItem) => {
+    const upload = uploadByFilename[item.filename]
+    return (
+      <ClipTile
+        key={item.id}
+        width={tileW}
+        thumb={item.thumbnail}
+        label={formatBlockType(item.blockType)}
+        imported={item.imported}
+        badge={upload && upload.status !== "uploaded" ? { kind: "upload", status: upload.status } : null}
+        onBadge={upload?.status === "failed" ? () => retryUpload(item.filename) : undefined}
+        onPress={() => setSelectedVideo(item)}
+        onLongPress={() => handleDeleteVideo(item)}
+      />
+    )
+  }
+
+  const empty = videos.length === 0 && submitted.length === 0
 
   return (
     <ScreenGradient>
@@ -334,104 +321,88 @@ export default function LibraryScreen() {
       <ScreenEntry>
       <SubScreenHeader
         title="Videos"
-        subtitle="Saved attempt videos"
-        right={
-          <Pressable style={styles.addButton} onPress={handlePickVideo} hitSlop={8} accessibilityRole="button" accessibilityLabel="Add a video">
-            <Ionicons name="add" size={22} color={C.onAccent} />
-          </Pressable>
-        }
+        name="Videos"
+        hero={lead ? clipName(lead.video) : "Videos"}
+        l2={lead ? `Coach feedback · ${dayMonth(lead.feedback.$createdAt)}` : "Saved attempt videos"}
+        action={{ icon: "add", label: "Add a video", onPress: handlePickVideo }}
       />
 
       {loading ? (
-        <ActivityIndicator style={{ marginTop: 40 }} color={C.green} />
-      ) : videos.length === 0 && submitted.length === 0 ? (
+        <ActivityIndicator style={{ marginTop: 40 }} color={t.ink} />
+      ) : empty ? (
         <View style={styles.empty}>
-          <Text style={styles.emptyIcon}>🎬</Text>
-          <Text style={styles.emptyTitle}>No videos yet</Text>
-          <Text style={styles.emptyText}>
-            Record your attempts during training — they&apos;ll appear here.
-          </Text>
-          <Pressable style={styles.emptyAddButton} onPress={handlePickVideo}>
-            <Ionicons name="add" size={18} color={C.bg} />
-            <Text style={styles.emptyAddButtonText}>Add a video</Text>
-          </Pressable>
+          <RichLine text="Record your attempts during training. *They'll appear here.*" size={18} />
+          <OutlineButton label="Add a video" icon="add" onPress={handlePickVideo} style={{ alignSelf: "flex-start", marginTop: 20 }} />
         </View>
       ) : (
         <ScrollView
-          contentContainerStyle={styles.scroll}
+          contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 40 }]}
           showsVerticalScrollIndicator={false}
           refreshControl={pull}
         >
+          {lead && (
+            <Pressable
+              onPress={() => setViewerTarget({ video: lead.video, feedback: lead.feedback })}
+              accessibilityRole="button"
+              accessibilityLabel={`Watch your coach's feedback on ${clipName(lead.video)}`}
+              style={({ pressed }) => [styles.big, { transform: [{ scale: pressed ? 0.99 : 1 }] }]}
+            >
+              {submittedThumbs[lead.video.$id] ? (
+                <CachedImage source={{ uri: submittedThumbs[lead.video.$id] }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" transition={120} />
+              ) : null}
+              <View style={[styles.bigPlay, { backgroundColor: t.mint }]}>
+                <Ionicons name="play" size={22} color={t.onMint} style={{ marginLeft: 2 }} />
+              </View>
+              <View style={styles.bigFoot}>
+                <Ionicons name="chatbubble-ellipses" size={14} color="#fff" />
+                <Text style={styles.bigFootText}>
+                  {["Feedback", clipClock(lead.feedback.bubbleDurationMs / 1000)].filter(Boolean).join(" · ")}
+                </Text>
+              </View>
+            </Pressable>
+          )}
+
           {unsent.length > 0 && (
-            <View style={styles.uploadBanner}>
-              <Ionicons
-                name={failed.length > 0 ? "alert-circle" : "cloud-upload-outline"}
-                size={18}
-                color={failed.length > 0 ? "#FF6B5E" : C.textSecondary}
-              />
-              <Text style={styles.uploadBannerText}>
+            <View style={[styles.uploadLine, { borderColor: t.hairline, marginTop: lead ? 22 : 0 }]}>
+              <Ionicons name={failed.length > 0 ? "alert-circle-outline" : "cloud-upload-outline"} size={18} color={t.muted} />
+              <Text style={[styles.uploadText, { color: t.muted }]}>
                 {unsent.length === 1 ? "1 video" : `${unsent.length} videos`} waiting to reach your coach
-                {failed.length > 0 ? " — no connection or upload failed" : ""}
+                {failed.length > 0 ? ". No connection or the upload failed." : ""}
               </Text>
               {failed.length > 0 && (
-                <Pressable onPress={() => failed.forEach((e) => retryUpload(e.filename))} hitSlop={8}>
-                  <Text style={styles.uploadBannerAction}>Retry</Text>
-                </Pressable>
+                <MonoLink label="Retry" onPress={() => failed.forEach((e) => retryUpload(e.filename))} />
               )}
             </View>
           )}
 
           {submitted.length > 0 && (
-            <View style={{ marginBottom: 18 }}>
-              <Text style={styles.groupHeader}>Submitted clips</Text>
-              <View style={styles.cardsRow}>
+            <View style={lead || unsent.length ? styles.group : undefined}>
+              <SectionLabel>Submitted clips</SectionLabel>
+              <View style={styles.tiles}>
                 {submitted.map((v) => {
                   const fb = feedbackByVideoId[v.$id]
                   return (
-                    <ScalePressable
+                    <ClipTile
                       key={v.$id}
-                      style={styles.card}
+                      width={tileW}
+                      thumb={submittedThumbs[v.$id] ?? null}
+                      cached
+                      label={clipName(v)}
+                      duration={clipClock(v.durationSec)}
+                      imported={!!v.imported}
+                      badge={fb ? { kind: "feedback", seen: fb.viewed } : null}
                       onPress={() => (fb ? setViewerTarget({ video: v, feedback: fb }) : setPlayRemote(v))}
-                    >
-                      {submittedThumbs[v.$id] ? (
-                        <CachedImage source={{ uri: submittedThumbs[v.$id] }} style={styles.thumbnail} contentFit="cover" cachePolicy="memory-disk" transition={120} />
-                      ) : (
-                        <View style={styles.thumbnailPlaceholder}>
-                          <Text style={styles.placeholderIcon}>▶</Text>
-                        </View>
-                      )}
-                      {fb && (
-                        <View style={styles.feedbackDot}>
-                          <Ionicons
-                            name={fb.viewed ? "checkmark-circle" : "chatbubble-ellipses"}
-                            size={16}
-                            color={fb.viewed ? "rgba(255,255,255,0.7)" : C.green}
-                          />
-                        </View>
-                      )}
-                      {v.imported && (
-                        <View style={styles.importedBadge}>
-                          <Ionicons name="download-outline" size={14} color="#fff" />
-                        </View>
-                      )}
-                      <View style={styles.cardOverlay}>
-                        <Text style={styles.cardLabel} numberOfLines={1}>
-                          {v.projectName || formatBlockType(v.blockType ?? null)}
-                        </Text>
-                      </View>
-                    </ScalePressable>
+                    />
                   )
                 })}
               </View>
             </View>
           )}
 
-          {groups.map(({ group, items }) => (
-            <View key={group} style={{ marginBottom: 18 }}>
-              <Text style={styles.groupHeader}>{group}</Text>
-              <View style={styles.cardsRow}>
-                {items.map(renderCard)}
-              </View>
+          {groups.map(({ group, items }, gi) => (
+            <View key={group} style={gi || submitted.length || lead || unsent.length ? styles.group : undefined}>
+              <SectionLabel>{group}</SectionLabel>
+              <View style={styles.tiles}>{items.map(localTile)}</View>
             </View>
           ))}
         </ScrollView>
@@ -514,124 +485,23 @@ export default function LibraryScreen() {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
-const stylesSheet = paperSheet((C) => StyleSheet.create({
+const stylesSheet = paperSheet(() => StyleSheet.create({
   safe: { flex: 1, backgroundColor: "transparent" },
   importOverlay: {
     ...StyleSheet.absoluteFillObject,
     alignItems: "center", justifyContent: "center", gap: 12,
     backgroundColor: "rgba(0,0,0,0.55)",
   },
-  importOverlayText: { color: "#fff", fontSize: 14, fontWeight: "600" },
+  importOverlayText: { color: "#fff", fontFamily: font.bodyBold, fontSize: 14 },
 
-  header: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 20,
-    gap: 12,
-  },
-  backBtn: {
-    width: 36, height: 36, borderRadius: 18, marginRight: 12, marginTop: 2,
-    backgroundColor: C.surfaceHigh, alignItems: "center", justifyContent: "center",
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: "800",
-    color: C.textPrimary,
-    letterSpacing: -0.5,
-  },
-  subtitle: {
-    fontSize: 13,
-    color: C.textSecondary,
-    fontWeight: "500",
-  },
-  addButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: C.green,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 2,
-  },
-
-  scroll: { padding: SCREEN_PADDING, paddingBottom: 140 },
-
-  groupHeader: {
-    fontSize: 12, fontWeight: "700", color: C.textSecondary,
-    textTransform: "uppercase", letterSpacing: 0.6,
-    paddingHorizontal: 4, marginBottom: 10,
-  },
-  cardsRow: {
-    flexDirection: "row", flexWrap: "wrap", gap: COLUMN_GAP,
-  },
-  card: {
-    width: CARD_WIDTH,
-    height: CARD_HEIGHT,
-    borderRadius: 16,
-    overflow: "hidden",
-    backgroundColor: C.surface,
-  },
-  thumbnail: { width: "100%", height: "100%", borderRadius: 16 },
-  thumbnailPlaceholder: {
-    flex: 1,
-    backgroundColor: C.surfaceHigh,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  placeholderIcon: { fontSize: 28, color: C.textMuted },
-  feedbackDot: {
-    position: "absolute", top: 6, right: 6,
-    width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.55)",
-  },
-  importedBadge: {
-    position: "absolute", top: 6, left: 6,
-    width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.55)",
-  },
-  cardOverlay: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    backgroundColor: "rgba(0,0,0,0.5)",
-    borderBottomLeftRadius: 16,
-    borderBottomRightRadius: 16,
-  },
-  cardLabel: { color: "#fff", fontSize: 12, fontWeight: "600" },
-
-  uploadBanner: {
-    flexDirection: "row", alignItems: "center", gap: 10,
-    backgroundColor: C.surface, borderRadius: 14,
-    paddingHorizontal: 14, paddingVertical: 12, marginBottom: 18,
-  },
-  uploadBannerText: { flex: 1, fontSize: 13, color: C.textSecondary, lineHeight: 18 },
-  uploadBannerAction: { fontSize: 14, fontWeight: "700", color: C.green },
-
-  empty: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 40,
-    gap: 8,
-  },
-  emptyIcon: { fontSize: 40, marginBottom: 4 },
-  emptyTitle: { fontSize: 17, fontWeight: "700", color: C.textPrimary },
-  emptyText: { fontSize: 14, color: C.textSecondary, textAlign: "center", lineHeight: 22 },
-  emptyAddButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 12,
-    backgroundColor: C.green,
-    borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-  },
-  emptyAddButtonText: { fontSize: 14, fontWeight: "700", color: C.bg },
+  scroll: { paddingHorizontal: SIDE, paddingTop: 26 },
+  big: { width: "100%", aspectRatio: 16 / 10, borderRadius: 18, overflow: "hidden", backgroundColor: "#2E2934", alignItems: "center", justifyContent: "center" },
+  bigPlay: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center" },
+  bigFoot: { position: "absolute", left: 14, bottom: 12, flexDirection: "row", alignItems: "center", gap: 6 },
+  bigFootText: { fontFamily: font.mono, fontSize: 10, letterSpacing: 1.3, textTransform: "uppercase", color: "#fff" },
+  uploadLine: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12, borderTopWidth: 1, borderBottomWidth: 1 },
+  uploadText: { flex: 1, fontFamily: font.body, fontSize: 13, lineHeight: 18 },
+  group: { marginTop: 28 },
+  tiles: { flexDirection: "row", flexWrap: "wrap", gap: TILE_GAP, marginTop: 10 },
+  empty: { paddingHorizontal: SIDE, paddingTop: 30 },
 }))

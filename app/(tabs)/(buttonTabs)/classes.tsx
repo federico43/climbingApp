@@ -1,4 +1,6 @@
-import { PaperThemeOverride, usePaperStatusBar } from "@/components/paper"
+import { PaperSwitch, PaperThemeOverride, StartBar } from "@/components/paper"
+import { useAuth } from "@/components/auth-context"
+import { InitialButton } from "@/components/home/day/parts"
 import { PaperScope } from "@/theme/paper/legacy"
 
 import { Sheet, SheetButton, SheetOption } from "@/components/schedule/Sheet"
@@ -6,8 +8,7 @@ import { IntroButton } from "@/components/schedule/FeatureIntro"
 import { ClassWorkouts } from "@/components/schedule/ClassWorkouts"
 import { SpotlightTour, TourSpot } from "@/components/schedule/SpotlightTour"
 import { GridBlock, HOUR_HEIGHT, WeekGrid } from "@/components/schedule/WeekGrid"
-import { SettingsButton } from "@/components/SettingsButton"
-import { CalendarHeader, DetailRow, Legend, OpenSpot, PersonRow, longDay, monthName } from "@/components/schedule/CalendarBits"
+import { CalendarHeader, DetailRow, Legend, OpenSpot, PersonRow, longDay, monthName, weekRange } from "@/components/schedule/CalendarBits"
 import {
   BlockedTime, CAPACITY, CHANGE_DEADLINE_H, GymClass, LOW_SESSIONS, CLASS_HOURS, CLASSES_PER_DAY, GRID_END, GRID_START, MAX_BIG_DAYS, MAX_CLASSES_PER_DAY, WEEK_DAYS,
   dateOf, formatTime, mondayOf, slotKey, startFromOffset, weekDates, weekdayOf, ymd,
@@ -20,7 +21,7 @@ import { K as C, KF, WIDE } from "@/components/schedule/calTheme"
 import { Ionicons } from "@expo/vector-icons"
 import { useFocusEffect } from "expo-router"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from "react-native"
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
 const PROBLEM: Record<PlanProblem, string> = {
@@ -54,11 +55,15 @@ const MAX_BACK = 8
 // can't teach, answer athletes' requests, add packages. A planned week is a
 // draft on the phone until it's published. If this week wasn't published in
 // time, it can still be planned and published (from now on).
-// The calendar is dark-only (calTheme), so shared Paper pieces on it
-// (settings button, intro sheets) stay dark in the light theme too.
+// On the paper since the restyle (batch 4a, 2026-12-12): level 1 is the
+// week, the rows under it go to sessions left and the requests, and the
+// Publish bar shows only while the week has something to publish.
+// The calendar's palette (calTheme K) is the light paper only, so the shared
+// Paper pieces on it (screen top, bars, switches, sheets) are forced light
+// too, also when the phone is in dark mode.
 export default function ClassesScreen() {
   return (
-    <PaperThemeOverride mode="dark">
+    <PaperThemeOverride mode="light">
       <PaperScope>
         <ClassesScreenBody />
       </PaperScope>
@@ -66,9 +71,11 @@ export default function ClassesScreen() {
   )
 }
 
+const todayLabel = () => new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })
+
 function ClassesScreenBody() {
-  // The calendar is dark-only (calTheme): light status bar text in both themes.
-  usePaperStatusBar({ dark: true })
+  const { User, userName } = useAuth()
+  const initial = (userName || User?.email || "?").trim().charAt(0).toUpperCase() || "?"
   const st = useClassSchedule()
   useFocusEffect(useCallback(() => { refreshClassSchedule() }, []))
   // Next week from Saturday, when the coach is reminded to plan it.
@@ -267,7 +274,7 @@ function ClassesScreenBody() {
           return (
             <View key={a.id} style={s.req}>
               <View style={[s.leftBox, low && s.leftBoxLow]}>
-                <Text style={[s.leftN, low && { color: C.red }]}>{p ? p.left : "–"}</Text>
+                <Text style={[s.leftN, low && { color: C.onInk }]}>{p ? p.left : "–"}</Text>
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={s.reqWho}>{a.name}</Text>
@@ -330,37 +337,39 @@ function ClassesScreenBody() {
         <TourSpot name="c-header">
         <CalendarHeader
           title={monthName(dates)}
+          name={`Coach · ${todayLabel()}`}
+          l2={weekRange(dates)}
           week={week}
           canNext
           onWeek={goWeek}
           back={st.pastBack}
           maxBack={MAX_BACK}
           onPast={goPast}
-          right={<><TourSpot name="c-info"><IntroButton id="coach-classes-tour" /></TourSpot><SettingsButton /></>}
+          right={<><TourSpot name="c-info"><IntroButton id="coach-classes-tour" /></TourSpot><InitialButton initial={initial} style={{ width: 40, height: 40, borderRadius: 20 }} /></>}
           summary={[
             `${classes.length} classes`,
             `${classes.reduce((n, c) => n + c.roster.length, 0)}/${classes.length * CAPACITY} spots`,
             `${classes.filter((c) => c.roster.length >= CAPACITY).length} full`,
-            `${gridRequests.length} requests`,
+            ...(wide ? [`${gridRequests.length} requests`] : []),
           ].join(" · ")}
         />
         </TourSpot>
         {!wide && <View style={s.top}>
           <TourSpot name="c-left">
-          <Pressable style={s.pkgRow} onPress={() => { setPkgQuery(""); setSheet({ kind: "packages" }) }}>
-            <Ionicons name="ticket-outline" size={18} color={C.textSecondary} />
+          <Pressable style={({ pressed }) => [s.pkgRow, pressed && { opacity: 0.6 }]} onPress={() => { setPkgQuery(""); setSheet({ kind: "packages" }) }} accessibilityRole="button">
             <Text style={[s.pkgRowText, { flex: 1 }]}>Sessions left</Text>
             {lowCount > 0 && <Text style={s.lowBadge}>{lowCount} running low</Text>}
-            <Ionicons name="chevron-forward" size={16} color={C.textSecondary} />
+            <Ionicons name="chevron-forward" size={16} color={C.textMuted} />
           </Pressable>
           </TourSpot>
           {requests.length > 0 && (
             <TourSpot name="c-requests">
-            <Pressable style={s.requests} onPress={() => setSheet({ kind: "requests" })}>
-              <Text style={s.requestsText}>
+            <Pressable style={({ pressed }) => [s.requests, pressed && { opacity: 0.6 }]} onPress={() => setSheet({ kind: "requests" })} accessibilityRole="button">
+              <View style={s.reqCount}><Text style={s.reqCountText}>{requests.length}</Text></View>
+              <Text style={[s.requestsText, { flex: 1 }]}>
                 {requests.length} request{requests.length > 1 ? "s" : ""} waiting
               </Text>
-              <Ionicons name="chevron-forward" size={16} color={C.yellow} />
+              <Ionicons name="chevron-forward" size={16} color={C.textMuted} />
             </Pressable>
             </TourSpot>
           )}
@@ -385,17 +394,29 @@ function ClassesScreenBody() {
         <Legend keys={["open", "full", "request", "blocked"]} />
         {!live && (
           <TourSpot name="c-publish" style={s.footer}>
-            {/* Draft until published: athletes see nothing of it. */}
-            <View style={[s.draftTag, st.published && s.draftTagOn]}>
-              <Text style={[s.draftText, st.published && { color: C.green }]}>
-                {st.published ? "Published" : (week === "this" ? st.thisWeek.published : !!st.nextWeek) ? "Changes not published" : "Draft · athletes can't see it"}
-              </Text>
-            </View>
-            <SheetButton
-              label={st.published ? "Published · athletes notified" : st.busy ? "Saving…" : week === "this" ? (st.thisWeek.published ? "Publish changes" : "Publish this week") : "Publish week"}
-              disabled={st.published || st.busy || st.status !== "ready"}
-              onPress={publishWeek}
-            />
+            {st.published ? (
+              // Nothing to publish: one quiet line instead of the bar.
+              <View style={s.published}>
+                <Ionicons name="checkmark" size={14} color={C.greenText} />
+                <Text style={s.publishedText}>Published · athletes notified</Text>
+              </View>
+            ) : (
+              <>
+                {/* Draft until published: athletes see nothing of it. */}
+                <View style={s.draftTag}>
+                  <Text style={s.draftText}>
+                    {(week === "this" ? st.thisWeek.published : !!st.nextWeek) ? "Changes not published" : "Draft · athletes can't see it"}
+                  </Text>
+                </View>
+                <StartBar
+                  label={st.busy ? "Saving…" : week === "this" ? (st.thisWeek.published ? "Publish changes" : "Publish this week") : "Publish week"}
+                  sub="Athletes get a notification"
+                  icon="checkmark"
+                  disabled={st.busy || st.status !== "ready"}
+                  onPress={publishWeek}
+                />
+              </>
+            )}
           </TourSpot>
         )}
         </View>
@@ -481,7 +502,7 @@ function ClassesScreenBody() {
             <DetailRow icon="time-outline" text={`${formatTime(cls.start)} – ${formatTime(cls.start + CLASS_HOURS)}`} />
             {/* Recurring series: this time pre-fills every new week. */}
             {!isPast && <View style={s.seriesRow}>
-              <Ionicons name="repeat" size={20} color={inSeries(cls) ? C.green : C.textSecondary} style={{ width: 24 }} />
+              <Ionicons name="repeat" size={20} color={inSeries(cls) ? C.ink : C.textMuted} style={{ width: 24 }} />
               <View style={{ flex: 1 }}>
                 <Text style={s.reqWho}>Repeats every week</Text>
                 <Text style={s.reqText}>
@@ -490,12 +511,11 @@ function ClassesScreenBody() {
                     : "Turn on to fill this class in every new week"}
                 </Text>
               </View>
-              <Switch
+              <PaperSwitch
+                label="Repeats every week"
                 value={inSeries(cls)}
                 disabled={st.busy}
                 onValueChange={(on) => { setSeriesSlot(cls, on) }}
-                trackColor={{ true: C.greenDeep, false: C.surfaceHigh }}
-                thumbColor={C.textPrimary}
               />
             </View>}
             <DetailRow
@@ -634,7 +654,7 @@ function ClassesScreenBody() {
                   subLow={leftLow(a.id)}
                   right={inIt
                     ? <Text style={s.hint}>In this class</Text>
-                    : <Ionicons name={on ? "checkmark-circle" : "ellipse-outline"} size={24} color={on ? C.green : C.textMuted} />}
+                    : <Ionicons name={on ? "checkmark-circle" : "ellipse-outline"} size={24} color={on ? C.ink : C.textMuted} />}
                 />
               </Pressable>
             )
@@ -782,49 +802,54 @@ const clampDay = (d: number) => Math.max(0, Math.min(6, d))
 const s = StyleSheet.create({
   search: {
     flexDirection: "row", alignItems: "center", gap: 8,
-    backgroundColor: C.surfaceHigh, borderRadius: 12, paddingHorizontal: 12, height: 40,
+    borderWidth: 1.5, borderColor: C.outline, borderRadius: 23, paddingHorizontal: 14, height: 46,
   },
-  searchInput: { flex: 1, color: C.textPrimary, fontSize: 14.5, height: 40 },
+  searchInput: { flex: 1, fontFamily: KF.body, color: C.textPrimary, fontSize: 15, height: 46 },
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12, gap: 12 },
   title: { fontSize: 28, fontWeight: "800", color: C.textPrimary, letterSpacing: -0.5 },
   subtitle: { fontSize: 13, fontWeight: "500", color: C.textSecondary, marginTop: 2 },
-  top: { paddingHorizontal: 16, gap: 8, marginBottom: 10 },
+  top: { paddingHorizontal: 24, marginBottom: 6, borderBottomWidth: 1, borderBottomColor: C.border },
   requests: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    backgroundColor: "rgba(138,214,162,0.10)", borderWidth: 1, borderColor: "rgba(138,214,162,0.35)",
-    borderRadius: 12, padding: 12,
+    flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11,
+    borderTopWidth: 1, borderTopColor: C.border,
   },
-  requestsText: { color: C.yellow, fontSize: 14, fontWeight: "700" },
+  requestsText: { fontFamily: KF.bold, color: C.ink, fontSize: 17 },
+  reqCount: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.green, borderWidth: 1.5, borderColor: C.ink, alignItems: "center", justifyContent: "center" },
+  reqCountText: { fontFamily: KF.bold, fontSize: 13, color: C.ink },
   pkgRow: {
-    flexDirection: "row", alignItems: "center", gap: 10,
-    borderWidth: 1, borderColor: C.border, borderRadius: 12, padding: 12,
+    flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 11,
+    borderTopWidth: 1, borderTopColor: C.border,
   },
-  pkgRowText: { color: C.textPrimary, fontSize: 14, fontWeight: "700" },
-  lowBadge: { color: C.red, fontSize: 12, fontWeight: "800" },
-  leftBox: { width: 44, height: 44, borderRadius: 12, backgroundColor: C.surfaceHigh, alignItems: "center", justifyContent: "center" },
-  leftBoxLow: { backgroundColor: "rgba(219,80,74,0.15)" },
+  pkgRowText: { fontFamily: KF.bold, color: C.ink, fontSize: 17 },
+  lowBadge: {
+    fontFamily: KF.mono, fontSize: 9, letterSpacing: 0.8, textTransform: "uppercase", color: C.ink,
+    borderWidth: 1.5, borderColor: C.ink, borderRadius: 12, paddingHorizontal: 9, paddingVertical: 4, overflow: "hidden",
+  },
+  leftBox: { width: 44, height: 44, borderRadius: 22, borderWidth: 1.5, borderColor: C.outline, alignItems: "center", justifyContent: "center" },
+  leftBoxLow: { borderColor: C.ink, backgroundColor: C.ink },
   leftN: { fontSize: 20, fontWeight: "800", color: C.textPrimary, fontVariant: ["tabular-nums"] },
   stepRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   stepper: { flexDirection: "row", alignItems: "center", gap: 12 },
-  step: { borderWidth: 1, borderColor: C.border, borderRadius: 10, paddingVertical: 6, paddingHorizontal: 14 },
-  stepValue: { minWidth: 70, textAlign: "center", fontSize: 15, fontWeight: "800", color: C.textPrimary },
+  step: { borderWidth: 1.5, borderColor: C.outline, borderRadius: 18, height: 36, justifyContent: "center", paddingHorizontal: 14 },
+  stepValue: { minWidth: 70, textAlign: "center", fontFamily: KF.black, fontSize: 20, color: C.ink },
   athlete: { borderTopWidth: 1, borderTopColor: C.border },
   seriesRow: { flexDirection: "row", alignItems: "center", gap: 14 },
-  draftTag: { alignSelf: "center", borderWidth: 1, borderStyle: "dashed", borderColor: C.textMuted, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 3 },
-  draftTagOn: { borderStyle: "solid", borderColor: C.green },
-  draftText: { fontFamily: KF.mono, fontSize: 10, color: C.label },
+  draftTag: { alignSelf: "flex-start", borderWidth: 1.5, borderStyle: "dashed", borderColor: C.dim, borderRadius: 12, paddingHorizontal: 10, height: 24, justifyContent: "center" },
+  draftText: { fontFamily: KF.mono, fontSize: 9, letterSpacing: 0.8, textTransform: "uppercase", color: C.ink },
+  published: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 4 },
+  publishedText: { fontFamily: KF.mono, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase", color: C.greenText },
   side: { width: 360, flexGrow: 0, borderLeftWidth: 1, borderLeftColor: C.border },
-  sideTitle: { fontFamily: KF.mono, fontSize: 11, color: C.label, letterSpacing: 0.8 },
-  footer: { paddingHorizontal: 16, paddingVertical: 10, borderTopWidth: 1, borderTopColor: C.border, backgroundColor: C.bg },
-  names: { fontSize: 14, color: C.textSecondary, lineHeight: 20 },
-  hint: { fontSize: 12, color: C.textSecondary, marginTop: -4 },
-  req: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 10, borderTopWidth: 1, borderTopColor: C.border },
-  reqTitle: { fontSize: 12, fontWeight: "800", color: C.yellow, textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 2 },
-  reqWho: { fontSize: 14, fontWeight: "700", color: C.textPrimary },
-  reqText: { fontSize: 12, color: C.textSecondary, marginTop: 2 },
-  reqBtn: { borderRadius: 10, paddingVertical: 8, paddingHorizontal: 12 },
-  reqNo: { borderWidth: 1, borderColor: C.border },
-  reqYes: { backgroundColor: C.green },
-  reqNoText: { fontSize: 13, fontWeight: "700", color: C.textPrimary },
-  reqYesText: { fontSize: 13, fontWeight: "800", color: C.onMint },
+  sideTitle: { fontFamily: KF.mono, fontSize: 10.5, color: C.ink, letterSpacing: 1.4, paddingBottom: 6, borderBottomWidth: 1.5, borderBottomColor: C.ink },
+  footer: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 10, gap: 10, backgroundColor: C.bg },
+  names: { fontFamily: KF.body, fontSize: 14, color: C.textMuted, lineHeight: 20 },
+  hint: { fontFamily: KF.body, fontSize: 12, color: C.textMuted, marginTop: -4 },
+  req: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 12, borderTopWidth: 1, borderTopColor: C.border },
+  reqTitle: { fontFamily: KF.mono, fontSize: 10.5, color: C.ink, textTransform: "uppercase", letterSpacing: 1.4, marginBottom: 2 },
+  reqWho: { fontFamily: KF.bold, fontSize: 15, color: C.ink },
+  reqText: { fontFamily: KF.body, fontSize: 13, color: C.textMuted, marginTop: 2, lineHeight: 18 },
+  reqBtn: { borderRadius: 17, height: 34, justifyContent: "center", paddingHorizontal: 13 },
+  reqNo: { borderWidth: 1.5, borderColor: C.outline },
+  reqYes: { backgroundColor: C.ink },
+  reqNoText: { fontFamily: KF.bold, fontSize: 13, color: C.ink },
+  reqYesText: { fontFamily: KF.bold, fontSize: 13, color: C.onInk },
 })

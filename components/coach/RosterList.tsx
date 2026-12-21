@@ -1,14 +1,22 @@
 import { paperSheet, useC, usePaperScope, useSheet, onInk } from "@/theme/paper/legacy"
+import { font } from "@/theme/paper/tokens"
 import {
   INACTIVE_STEPS, lastSessionLabel, planStatusLabel,
   type AthleteSummary, type RosterFilter,
 } from "@/utils/coachRoster"
 import { Ionicons } from "@expo/vector-icons"
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native"
+
+// Roster filter boxes on the paper: the gap, and the narrowest a box can be
+// before its label ("Inactive 14d+" and the count) gets cut.
+const CHIP_GAP = 8
+const CHIP_MIN = 96
 
 const ROW_HEIGHT = 64
 const GROUP_HEIGHT = 30
+// Paper (canvas batch 3a): a mono label with room above it.
+const GROUP_HEIGHT_P = 50
 
 // Paper: the list is split under two mono labels (the roster is already
 // sorted homework first). Legacy: one plain list.
@@ -49,6 +57,7 @@ export function RosterList({
   const P = usePaperScope()
   const styles = useSheet(stylesSheet)
   const listRef = useRef<FlatList<Item>>(null)
+  const groupHeight = P ? GROUP_HEIGHT_P : GROUP_HEIGHT
   const items = useMemo<Item[]>(() => {
     const rows = list.map((a): Item => ({ kind: "row", key: a.id, a }))
     if (!P) return rows
@@ -64,9 +73,9 @@ export function RosterList({
   const offsets = useMemo(() => {
     const out: number[] = []
     let y = 0
-    for (const it of items) { out.push(y); y += it.kind === "group" ? GROUP_HEIGHT : ROW_HEIGHT }
+    for (const it of items) { out.push(y); y += it.kind === "group" ? groupHeight : ROW_HEIGHT }
     return out
-  }, [items])
+  }, [items, groupHeight])
   // Bring the remembered / selected athlete into view.
   const selectedIndex = items.findIndex((it) => it.kind === "row" && it.a.id === selectedId)
   useEffect(() => {
@@ -82,6 +91,11 @@ export function RosterList({
     // Accounts the coach turned off — only shown when there are some.
     ...(counts.deactivated > 0 || filter === "deactivated" ? [{ key: "deactivated" as const, label: "Deactivated" }] : []),
   ]
+  // Equal boxes in one row while each has room for its label; else two
+  // columns (the Mac's narrow roster pane, or four filters on a phone).
+  const [chipsWidth, setChipsWidth] = useState(0)
+  const perRow = chipsWidth > 0 && (chipsWidth - CHIP_GAP * (chips.length - 1)) / chips.length < CHIP_MIN ? 2 : chips.length
+  const chipWidth = chipsWidth > 0 ? Math.floor((chipsWidth - CHIP_GAP * (perRow - 1)) / perRow) : undefined
 
   return (
     <FlatList
@@ -89,7 +103,7 @@ export function RosterList({
       data={items}
       keyExtractor={(it) => it.key}
       getItemLayout={(_, index) => ({
-        length: items[index]?.kind === "group" ? GROUP_HEIGHT : ROW_HEIGHT, offset: offsets[index] ?? 0, index,
+        length: items[index]?.kind === "group" ? groupHeight : ROW_HEIGHT, offset: offsets[index] ?? 0, index,
       })}
       onScrollToIndexFailed={() => {}}
       keyboardShouldPersistTaps="handled"
@@ -117,12 +131,18 @@ export function RosterList({
               </Pressable>
             )}
           </View>
-          <View style={styles.chips}>
+          <View style={styles.chips} onLayout={P ? (e) => setChipsWidth(e.nativeEvent.layout.width) : undefined}>
             {chips.map((c) => {
               const on = filter === c.key
               return (
-                <Pressable key={c.key} style={[styles.chip, on && styles.chipOn]} onPress={() => onFilter(c.key)}>
-                  <Text style={[styles.chipText, on && styles.chipTextOn]}>{c.label}</Text>
+                <Pressable
+                  key={c.key}
+                  style={[styles.chip, P && chipWidth ? { flex: 0, width: chipWidth } : null, on && styles.chipOn]}
+                  onPress={() => onFilter(c.key)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                >
+                  <Text numberOfLines={1} style={[styles.chipText, on && styles.chipTextOn]}>{c.label}</Text>
                   <Text style={[styles.chipCount, on && styles.chipTextOn]}>{counts[c.key]}</Text>
                 </Pressable>
               )
@@ -136,12 +156,13 @@ export function RosterList({
         </View>
       }
       ListEmptyComponent={<Text style={styles.empty}>{query || filter ? "No athletes match." : "No athletes yet."}</Text>}
-      renderItem={({ item }) => {
+      renderItem={({ item, index }) => {
         if (item.kind === "group") return <Text style={styles.group}>{item.label}</Text>
         const a = item.a
         const sel = a.id === selectedId
+        const firstOfGroup = index === 0 || items[index - 1]?.kind === "group"
         return (
-          <Pressable style={[styles.row, sel && styles.rowSel]} onPress={() => onSelect(a.id)}>
+          <Pressable style={[styles.row, P && !firstOfGroup && styles.rowRule, sel && styles.rowSel]} onPress={() => onSelect(a.id)}>
             <View style={[styles.avatar, sel && styles.avatarSel]}>
               <Text style={[styles.avatarText, sel && styles.avatarTextSel]}>{a.name[0]?.toUpperCase()}</Text>
             </View>
@@ -153,8 +174,8 @@ export function RosterList({
             </View>
             {a.pendingHomework > 0 && (
               P ? (
-                // Paper Mint: pink = homework only. Urgent (overdue / missed) =
-                // filled, the rest = outline, so it differs by fill, not hue.
+                // Pink = homework only. Urgent (overdue / missed) = filled,
+                // the rest outlined, so it differs by fill, not hue.
                 <View
                   style={[
                     styles.badge,
@@ -174,7 +195,7 @@ export function RosterList({
                 </View>
               )
             )}
-            {showChevron && <Ionicons name="chevron-forward" size={16} color={C.textMuted} />}
+            {showChevron && <Ionicons name="chevron-forward" size={P ? 18 : 16} color={P ? P.muted : C.textMuted} />}
           </Pressable>
         )
       }}
@@ -183,41 +204,58 @@ export function RosterList({
 }
 
 const stylesSheet = paperSheet((C, P) => StyleSheet.create({
-  group: {
-    height: GROUP_HEIGHT, paddingHorizontal: 6, paddingTop: 10,
-    fontSize: 10.5, fontWeight: "600", textTransform: "uppercase", letterSpacing: 1.4, color: C.textSecondary,
-  },
-  content: { paddingHorizontal: 12, paddingBottom: 24 },
-  head: { gap: 10, paddingTop: 4, paddingBottom: 10 },
-  search: {
-    flexDirection: "row", alignItems: "center", gap: 8,
-    backgroundColor: C.surfaceHigh, borderRadius: 12, paddingHorizontal: 12, height: 40,
-    ...(P && { height: 44, borderRadius: 999, paddingHorizontal: 16, backgroundColor: P.card, borderWidth: 1.5, borderColor: P.inputBorder }),
-  },
-  searchInput: { flex: 1, color: C.textPrimary, fontSize: 14.5, height: 40 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  chip: {
-    flexDirection: "row", alignItems: "center", gap: 6,
-    borderWidth: 1, borderColor: C.border, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5,
-  },
+  group: P
+    ? {
+      height: GROUP_HEIGHT_P, paddingTop: 26, fontFamily: font.mono, fontSize: 10.5, letterSpacing: 1.4,
+      textTransform: "uppercase", color: P.muted,
+    }
+    : {
+      height: GROUP_HEIGHT, paddingHorizontal: 6, paddingTop: 10,
+      fontSize: 10.5, fontWeight: "600", textTransform: "uppercase", letterSpacing: 1.4, color: C.textSecondary,
+    },
+  content: P ? { paddingHorizontal: 24, paddingBottom: 110 } : { paddingHorizontal: 12, paddingBottom: 24 },
+  head: P ? { gap: 12, paddingTop: 22, paddingBottom: 4 } : { gap: 10, paddingTop: 4, paddingBottom: 10 },
+  search: P
+    ? { flexDirection: "row", alignItems: "center", gap: 10, height: 46, borderRadius: 23, paddingHorizontal: 16, borderWidth: 1.5, borderColor: P.outline }
+    : { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: C.surfaceHigh, borderRadius: 12, paddingHorizontal: 12, height: 40 },
+  searchInput: P
+    ? { flex: 1, color: P.ink, fontFamily: font.body, fontSize: 15, height: 44, paddingVertical: 0 }
+    : { flex: 1, color: C.textPrimary, fontSize: 14.5, height: 40 },
+  // Paper: the filters as equal boxes in one row (§5 Options), picked = ink.
+  chips: P ? { flexDirection: "row", flexWrap: "wrap", gap: CHIP_GAP } : { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  chip: P
+    ? {
+      flex: 1, minWidth: 0, height: 44, borderRadius: 14, borderWidth: 1.5, borderColor: P.outline,
+      flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 4,
+    }
+    : {
+      flexDirection: "row", alignItems: "center", gap: 6,
+      borderWidth: 1, borderColor: C.border, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5,
+    },
   chipOn: P ? { backgroundColor: P.ink, borderColor: P.ink } : { backgroundColor: C.green, borderColor: C.green },
-  chipText: { fontSize: 12.5, fontWeight: "600", color: C.textSecondary },
-  chipCount: { fontSize: 12, fontWeight: "800", color: C.textMuted },
+  chipText: P ? { flexShrink: 1, fontFamily: font.bold, fontSize: 13, color: P.ink } : { fontSize: 12.5, fontWeight: "600", color: C.textSecondary },
+  chipCount: P ? { fontFamily: font.mono, fontSize: 10, color: P.muted } : { fontSize: 12, fontWeight: "800", color: C.textMuted },
   chipTextOn: { color: P ? onInk(P) : C.bg },
-  hint: { fontSize: 11.5, color: C.textMuted },
+  hint: P ? { fontFamily: font.body, fontSize: 13, color: P.textMuted } : { fontSize: 11.5, color: C.textMuted },
   empty: { fontSize: 13.5, color: C.textMuted, textAlign: "center", paddingVertical: 24 },
-  row: {
-    height: ROW_HEIGHT, flexDirection: "row", alignItems: "center", gap: 10,
-    paddingHorizontal: 10, borderRadius: 12,
-  },
-  rowSel: P ? { backgroundColor: P.card, borderWidth: 1.5, borderColor: P.ink } : { backgroundColor: C.surfaceHigh },
-  avatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: C.surfaceHigh, alignItems: "center", justifyContent: "center", ...(P && { backgroundColor: "transparent", borderWidth: 1.5, borderColor: P.ink }) },
-  avatarSel: P ? { backgroundColor: P.ink } : { backgroundColor: C.green },
-  avatarText: { fontSize: 16, fontWeight: "800", color: P ? P.ink : C.green },
+  row: P
+    ? { height: ROW_HEIGHT, flexDirection: "row", alignItems: "center", gap: 14 }
+    : { height: ROW_HEIGHT, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 10, borderRadius: 12 },
+  rowRule: { borderTopWidth: 1, borderTopColor: P?.hairline ?? C.border },
+  rowSel: P ? {} : { backgroundColor: C.surfaceHigh },
+  avatar: P
+    ? { width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, borderColor: P.outline, alignItems: "center", justifyContent: "center" }
+    : { width: 38, height: 38, borderRadius: 19, backgroundColor: C.surfaceHigh, alignItems: "center", justifyContent: "center" },
+  avatarSel: P ? { backgroundColor: P.ink, borderColor: P.ink } : { backgroundColor: C.green },
+  avatarText: P ? { fontFamily: font.black, fontSize: 16, color: P.ink } : { fontSize: 16, fontWeight: "800", color: C.green },
   avatarTextSel: { color: P ? onInk(P) : C.bg },
-  name: { fontSize: 15, fontWeight: "700", color: C.textPrimary },
+  name: P ? { fontFamily: font.bold, fontSize: 17, color: P.ink } : { fontSize: 15, fontWeight: "700", color: C.textPrimary },
   nameOff: { color: C.textMuted },
-  meta: { fontSize: 12, color: C.textSecondary, marginTop: 1 },
-  badge: { minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, alignItems: "center", justifyContent: "center" },
-  badgeText: { fontSize: 12, fontWeight: "800", color: C.bg },
+  meta: P
+    ? { marginTop: 4, fontFamily: font.mono, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase", color: P.muted }
+    : { fontSize: 12, color: C.textSecondary, marginTop: 1 },
+  badge: P
+    ? { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" }
+    : { minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, alignItems: "center", justifyContent: "center" },
+  badgeText: P ? { fontFamily: font.bold, fontSize: 13, color: C.bg } : { fontSize: 12, fontWeight: "800", color: C.bg },
 }))
