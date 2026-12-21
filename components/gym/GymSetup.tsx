@@ -274,7 +274,7 @@ function SetupPages({ userId, flash, edit, wallOnly, onClose, onSaved }: GymSetu
       {wall?.imageUri && (
         <Image source={{ uri: wall.previewUri || wall.imageUri }} style={{ width: "100%", aspectRatio: wall.width && wall.height ? wall.width / wall.height : 3 / 4, maxHeight: 360, borderRadius: 14, marginTop: 16 }} resizeMode="cover" accessibilityLabel={`${wall.name}'s picture`} />
       )}
-      <SettingHelp style={{ marginTop: 14 }}>A sequence is a boulder you draw on the wall's picture: start, moves, finish. Make one now, or later from Settings › New sequence.</SettingHelp>
+      <SettingHelp style={{ marginTop: 14 }}>{"A sequence is a boulder you draw on the wall's picture: start, moves, finish. Make one now, or later from Settings › New sequence."}</SettingHelp>
     </>
   )
 
