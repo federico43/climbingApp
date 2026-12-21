@@ -115,7 +115,7 @@ export const GYM_INTRO: FeatureIntro = {
       poster: "Why",
       icon: "color-palette",
       title: "Why set it up",
-      text: "Your workouts will talk in your gym's colours, not Soul's, and you can build sequences on your own wall.",
+      text: "Your workouts will talk in your gym's colours, not Trepa's, and you can build sequences on your own wall.",
     },
     {
       poster: "How",
