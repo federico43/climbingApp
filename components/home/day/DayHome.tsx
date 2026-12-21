@@ -1,4 +1,6 @@
 import { VideosScreen } from "@/components/VideosScreen"
+import { dueFeatureIntros, GYM_SETUP_BLOCK, showFeatureIntros } from "@/components/FeatureIntros"
+import { GymSetup } from "@/components/gym/GymSetup"
 import { ConsumeAuth } from "@/components/auth-context"
 import { ConditioningBasics } from "@/components/ConditioningBasics"
 import { LaunchExtras } from "@/components/LaunchExtras"
@@ -23,7 +25,8 @@ import {
 import { takeServerProjects } from "@/services/projects"
 import { dayStatusFor, parseDayStatus, shortVersion, type DayStatusEntry } from "@/utils/dayStatus"
 import { refreshClassSchedule, useClassSchedule } from "@/utils/classScheduleStore"
-import { columnParts, todayModel, todayWithCardio, type WorkoutInfo } from "@/utils/dayHome"
+import { columnParts, todayModel, todayWithCardio, type AlsoRow, type TodayModel, type WorkoutInfo } from "@/utils/dayHome"
+import type { ColumnPart } from "@/utils/timeColumn"
 import { classesOfWeek, dayItems, followsDays, todayView, type DayItem, type PlanWorkout } from "@/utils/dayPlan"
 import { trainingDays } from "@/utils/extraSession"
 import { addDays, localDateStr } from "@/utils/planRotation"
@@ -68,12 +71,30 @@ interface HomeData {
   // "online": the Videos screen is a page, always, left of Today (utils/homeType.ts).
   homeType: HomeType
   defaultClasses: string[]
+  // Their flash level, kept by position when they set up their own gym.
+  flashLevel: string | null
   // Jump rope (on the same users row) and its sessions, read only when it's on.
   // Null until both have been read once.
   cardio: CardioData | null
 }
 
 const NO_SESSIONS: SessionRow[] = []
+// The "Set up your gym" task (docs/own-gym.md, canvas board 2): like a
+// workout on Today, three parts, no session saved.
+const GYM_SETUP_MODEL: TodayModel = {
+  kind: "workout",
+  hero: "Set up your gym",
+  line2: "3 steps · 10 min · once",
+  note: null,
+  start: { label: "Start setup", sub: "3 steps · Your gym" },
+  next: null,
+}
+const GYM_SETUP_PARTS: ColumnPart[] = [
+  { title: "Colours", detail: "Pick or build your gym's grades", minutes: 4, color: "#9D7CD6" },
+  { title: "Spray wall", detail: "Optional · a photo", minutes: 3, color: "#4FA3E0" },
+  { title: "First sequence", detail: "Optional", minutes: 3, color: "#62C99A" },
+]
+const GYM_SETUP_BLOCKS = [{ type: GYM_SETUP_BLOCK }]
 // Room for the page dots under the Videos screen's list.
 const VIDEOS_PAGE: DayPage = { key: "videos", name: "Videos", raw: true, content: <VideosScreen embedded bottomPad={FOOTER_BOTTOM} /> }
 const JUMP_ROPE = { $id: CARDIO_REF, name: CARDIO_NAME }
@@ -139,6 +160,7 @@ export function DayHome() {
       // An unread row (offline) keeps the Home it had.
       homeType: row ? parseHomeType(row.homeType) : prev?.homeType ?? "normal",
       defaultClasses: row?.defaultClasses ?? [],
+      flashLevel: row ? row.flashLevel ?? null : prev?.flashLevel ?? null,
       cardio: cardio ?? prev?.cardio ?? null,
     }))
   }, [userId, takeServerTasks, loadFeedback])
@@ -219,7 +241,7 @@ export function DayHome() {
   })
   const ropeEntry = dayStatusFor(dayEntries, today, CARDIO_REF)
   const rope = cardio.todo && ropeEntry?.status === "short" ? cardio.sessionOn(today, true) : cardio.todo
-  const { model, also: ropeRow } = todayWithCardio(
+  const { model: dayModel, also: ropeRow } = todayWithCardio(
     todayModel(
       view,
       info,
@@ -228,18 +250,31 @@ export function DayHome() {
     rope ? { minutes: cardioMinutes(rope), place: CARDIO_PLACE, status: ropeEntry?.status ?? null } : null,
     cardio.doneToday,
   )
-  const ropeToday = model.kind === "cardio"
-  const main = view.state === "planned" ? (view.main?.workout as ProtocolRow | null) ?? null : null
+  // "Own gym" switched on and not set up yet (docs/own-gym.md): the setup is
+  // Today's main thing, like a workout; today's workout moves under "Also today".
+  const gym = useGym()
+  const [gymSetupOpen, setGymSetupOpen] = useState(false)
+  const gymSetup = role === "athlete" && gym.pending
+  const model: TodayModel = gymSetup ? GYM_SETUP_MODEL : dayModel
+  const ropeToday = !gymSetup && model.kind === "cardio"
+  const plannedMain = view.state === "planned" ? (view.main?.workout as ProtocolRow | null) ?? null : null
+  const main = gymSetup ? null : plannedMain
   const mainBlocks = useMemo(() => (main ? parseBlocks(main) : []), [main])
   const parts = useMemo(
-    () => (ropeToday && rope ? cardioParts(rope, "now") : columnParts(summarizeColumn(mainBlocks, history))),
-    [ropeToday, rope, mainBlocks, history],
+    () => (gymSetup ? GYM_SETUP_PARTS : ropeToday && rope ? cardioParts(rope, "now") : columnParts(summarizeColumn(mainBlocks, history))),
+    [gymSetup, ropeToday, rope, mainBlocks, history],
   )
   const scPart = view.state === "planned" ? (view.main?.scPart as ProtocolRow | null) ?? null : null
   const featureBlocks = useMemo(
-    () => (role === "athlete" && main ? [...mainBlocks, ...(scPart ? parseBlocks(scPart) : [])] : null),
-    [role, main, mainBlocks, scPart],
+    () => (gymSetup ? GYM_SETUP_BLOCKS : role === "athlete" && main ? [...mainBlocks, ...(scPart ? parseBlocks(scPart) : [])] : null),
+    [gymSetup, role, main, mainBlocks, scPart],
   )
+  // The setup opens after its intro the first time (FeatureIntros, in the preview).
+  const startGymSetup = () => {
+    const due = dueFeatureIntros(GYM_SETUP_BLOCKS)
+    if (due.length) showFeatureIntros(due, { finishLabel: "Start setup", onDone: () => setGymSetupOpen(true) })
+    else setGymSetupOpen(true)
+  }
   const inProgress = workoutCtx.workoutActive && workoutCtx.workoutMinimized
   const noWorkouts = !templates.some((w) => w.source !== "library")
 
@@ -299,7 +334,10 @@ export function DayHome() {
     />
   ) : undefined
 
-  const also = todayAlso({ view, info, entries: dayEntries, today, history, ropeRow, extra: cardio.extra })
+  const dayAlso = todayAlso({ view, info, entries: dayEntries, today, history, ropeRow, extra: cardio.extra })
+  const also: AlsoRow[] = gymSetup && plannedMain
+    ? [{ key: `main:${plannedMain.$id}`, workout: plannedMain, name: plannedMain.name, line: "Today's workout" }, ...dayAlso]
+    : dayAlso
 
   // Videos sits left of Today on an "Online focused" Home.
   const todayIndex = data?.homeType === "online" ? 1 : 0
@@ -312,6 +350,7 @@ export function DayHome() {
     actions: todayActions,
     today,
     onStart: () => {
+      if (gymSetup) return startGymSetup()
       if (ropeToday) return cardio.start(ropeEntry?.status === "short")
       if (main) startDay(main)
     },
@@ -368,6 +407,9 @@ export function DayHome() {
       {upcoming.overlays}
       {feedback.overlay}
       {cardio.host}
+      {userId && (
+        <GymSetup visible={gymSetupOpen} userId={userId} flash={data?.flashLevel ?? null} onClose={() => { setGymSetupOpen(false); load() }} />
+      )}
       {plan?.hasSc && <ConditioningBasics gymDays={gymDays} ready={!homeworkPrompt} />}
       <LaunchExtras />
     </PaperBackground>

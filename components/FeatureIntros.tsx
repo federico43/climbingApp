@@ -91,9 +91,44 @@ export const EXPLORATION_INTRO: FeatureIntro = {
   ],
 }
 
+// "Your own gym" (docs/own-gym.md, Federico 2026-12-21): the setup the
+// coach turned on shows on Today like a workout, with this intro first.
+export const GYM_SETUP_BLOCK = "gym_setup"
+export const GYM_INTRO: FeatureIntro = {
+  key: "own-gym",
+  name: "Your gym",
+  applies: (blocks) => blocks.some((b) => b?.type === GYM_SETUP_BLOCK),
+  slides: [
+    {
+      poster: "New",
+      icon: "sparkles",
+      title: "Something new for you",
+      text: "Your coach set the app up for the gym you climb at.",
+    },
+    {
+      poster: "Your gym",
+      icon: "business",
+      title: "Your gym",
+      text: "Its name, its colour grades and its spray wall, all in the app.",
+    },
+    {
+      poster: "Why",
+      icon: "color-palette",
+      title: "Why set it up",
+      text: "Your workouts will talk in your gym's colours, not Soul's, and you can build sequences on your own wall.",
+    },
+    {
+      poster: "How",
+      icon: "list",
+      title: "Three steps, once",
+      text: "1. Your gym's colours: pick it if someone set it up, or build it, and your flash level. 2. A photo of the spray wall (optional). 3. A first sequence on it (optional).",
+    },
+  ],
+}
+
 // The Project bouldering redo has no entry: its strategy slides open the
 // workout's first Project block (Federico's design, 2026-12-08).
-export const FEATURE_INTROS: FeatureIntro[] = [SCALE_INTRO, EXPLORATION_INTRO]
+export const FEATURE_INTROS: FeatureIntro[] = [SCALE_INTRO, EXPLORATION_INTRO, GYM_INTRO]
 
 // ─── Seen flags ───────────────────────────────────────────────────────────────
 
