@@ -6,6 +6,7 @@ import { logRecord, ensureOwnUserRow, type AppUser } from '@/services/BoulderGra
 import { isAccountActive } from '@/utils/coachRoster'
 import { clearPushToken, registerForPushNotificationsAsync, savePushToken } from '@/services/notifications'
 import { useRouter } from 'expo-router'
+import { applyGymFromRow, resetGym, restoreCachedGym } from '@/utils/gymStore'
 //how do you use use context 
 //create the information structure. has to be a type object. Obviously.
 type auth_information = {
@@ -68,6 +69,8 @@ export default function Auth_context({children}:PropsWithChildren) {
         setRole(userInfo.role ?? null)
         setAssignedProtocolId(userInfo.assignedProtocolId ?? null)
         setActive(isAccountActive(userInfo))
+        // Their own gym's colours and walls (docs/own-gym.md).
+        applyGymFromRow(userInfo)
     }
 
     // The user's row (role, active…); a missing one is created. A failure
@@ -81,6 +84,7 @@ export default function Auth_context({children}:PropsWithChildren) {
     }
 
     const getUser = async () => {
+    restoreCachedGym()
     try {
         const session = await account.get()
         setUser(session)
@@ -147,6 +151,7 @@ export default function Auth_context({children}:PropsWithChildren) {
             // Before the session goes away — it's what allows the write.
             if (user) await clearPushToken(user.$id)
             await account.deleteSession("current")
+            resetGym()
             setUser(null)
             setActive(true)
             router.replace("/auth")

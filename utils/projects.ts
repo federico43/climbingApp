@@ -27,11 +27,13 @@ export const WALLS: { id: Wall; label: string }[] = [
   { id: "overhang", label: "Overhang" },
 ]
 
-// The gym's hold colours: the one toned set (utils/boulderColours.ts).
-export const COLOURS: { id: string; label: string; hex: string }[] = BoulderLevelOptions.map((o) => ({ id: o.value, label: o.label, hex: o.color }))
+// The gym's hold colours: the one toned set (utils/boulderColours.ts), or
+// the athlete's own gym's (read each time: the scale can change after login).
+export const colours = (): { id: string; label: string; hex: string }[] =>
+  BoulderLevelOptions.map((o) => ({ id: o.value, label: o.label, hex: o.color }))
 
-export const colourHex = (id: string) => COLOURS.find((c) => c.id === id)?.hex ?? "#625B6C"
-export const colourName = (id: string) => COLOURS.find((c) => c.id === id)?.label ?? (id || "—")
+export const colourHex = (id: string) => colours().find((c) => c.id === id)?.hex ?? "#625B6C"
+export const colourName = (id: string) => colours().find((c) => c.id === id)?.label ?? (id || "—")
 export const wallName = (id: string) => WALLS.find((w) => w.id === id)?.label ?? (id || "—")
 export const isWall = (x: unknown): x is Wall => WALLS.some((w) => w.id === x)
 

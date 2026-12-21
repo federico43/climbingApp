@@ -22,6 +22,8 @@ import { font } from "@/theme/paper/tokens"
 import { NewSequenceButton } from "@/components/NewSequenceButton"
 import { ConditioningBasicsOpener } from "@/components/ConditioningBasics"
 import { useActivePlan } from "@/contexts/ActivePlanContext"
+import { useGym } from "@/utils/gymStore"
+import { SOUL_GYM_NAME } from "@/utils/gymScale"
 
 // Paper Mint screens: follow the phone, or always light / dark.
 const APPEARANCE: { value: PaperPreference; label: string }[] = [
@@ -62,6 +64,10 @@ export default function SettingsScreen() {
   // The project they're on (no new read: the Home loads the list).
   const projects = useProjects(role === "coach" ? null : User?.$id ?? null)
   const current = homeProjects(projects.list)[0] ?? null
+  // "Own gym" (docs/own-gym.md): My gym shows once the coach switched it on;
+  // classes are Soul's, so My week hides for an athlete at another gym.
+  const gym = useGym()
+  const atOwnGym = !!gym.gymId
 
   const [todayCheckin, setTodayCheckin] = useState<CheckinRow | null>(null)
   const [checkinVisible, setCheckinVisible] = useState(false)
@@ -86,7 +92,7 @@ export default function SettingsScreen() {
         <NewSequenceButton>
           {(open) => <PaperRow first name="New sequence" onPress={open} chevron={false} right={<PlusCircle />} />}
         </NewSequenceButton>
-        {TRAINING_ROWS.map((r) => (
+        {TRAINING_ROWS.filter((r) => !(atOwnGym && r.label === "My week")).map((r) => (
           <PaperRow
             key={r.route}
             name={r.label}
@@ -94,6 +100,13 @@ export default function SettingsScreen() {
             onPress={() => router.push(r.route as any)}
           />
         ))}
+        {gym.access && (
+          <PaperRow
+            name="My gym"
+            value={gym.pending ? "Set it up" : gym.gym?.name ?? SOUL_GYM_NAME}
+            onPress={() => router.push("/(tabs)/(buttonTabs)/my-gym" as any)}
+          />
+        )}
         {showSc && (
           <ConditioningBasicsOpener userId={User?.$id ?? null}>
             {(open) => <PaperRow name={"How to train S&C"} onPress={open} />}
@@ -141,6 +154,8 @@ export default function SettingsScreen() {
           <>
             <SectionLabel style={styles.group}>Coach</SectionLabel>
             <PaperRow first name="Notifications sent" onPress={() => router.push("/(tabs)/(buttonTabs)/push-log" as any)} />
+            {/* Every gym athletes built: edit or delete (docs/own-gym.md). */}
+            <PaperRow name="Gyms" onPress={() => router.push("/(tabs)/(buttonTabs)/gyms" as any)} />
           </>
         ) : null}
 

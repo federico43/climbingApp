@@ -1,6 +1,7 @@
 import type { Attempt } from "@/hooks/WorkoutHook"
 import type { SessionRow } from "@/services/BoulderGraphService"
 import type { RouteType } from "@/utils/sequenceVariations"
+import { BoulderLevelOptions, colourIndex, isSoulScale } from "@/utils/boulderColours"
 
 // The spray-wall blocks (coach 2026-11-09): Max bouldering, Base 1, Power
 // boulders and Coordination boulders. Each one trains one route type (the
@@ -118,12 +119,24 @@ export const FLASH_SEQUENCE_LEVEL: Record<string, number> = {
   orange: 1, blue: 2, green: 3, yellow: 4, red: 5, black: 7,
 }
 
+// The level that matches a flash colour: Soul's table, or the colour's
+// place on the athlete's own gym (1st colour = level 1).
+export function flashSequenceLevel(flash: string | null | undefined): number | undefined {
+  if (!flash) return undefined
+  if (isSoulScale()) return FLASH_SEQUENCE_LEVEL[flash]
+  const i = colourIndex(flash)
+  return i < 0 ? undefined : i + 1
+}
+
 // The other way round: the flash colour a sequence level (1–8) belongs to —
 // 1 orange, 2 blue, 3 green, 4 yellow, 5–6 red, 7–8 black. Shown next to the
 // number wherever the level is picked, so the 1–8 scale reads as the gym's
 // colours (coach 2026-11-10). null for a level off the scale.
+// An athlete's own gym (docs/own-gym.md): level N is simply the gym's Nth
+// colour (at most 8 colours, so the 1–8 scale fits).
 export function sequenceLevelColour(level: number | null | undefined): string | null {
   if (level == null || !Number.isFinite(level) || level < 1 || level > 8) return null
+  if (!isSoulScale()) return BoulderLevelOptions[Math.round(level) - 1]?.value ?? null
   let colour: string | null = null
   for (const [c, l] of Object.entries(FLASH_SEQUENCE_LEVEL)) if (l <= level) colour = c
   return colour
@@ -139,7 +152,7 @@ export const SPRAY_LEVEL_OFFSET: Record<RouteType, number> = {
 // The level to suggest sequences at for a block of `routeType`, from the
 // athlete's flash colour. null without a (known) flash colour.
 export function sprayTargetLevel(flash: string | null | undefined, routeType: RouteType): number | null {
-  const base = flash ? FLASH_SEQUENCE_LEVEL[flash] : undefined
+  const base = flashSequenceLevel(flash)
   if (base == null) return null
   return Math.max(1, Math.min(8, base + (SPRAY_LEVEL_OFFSET[routeType] ?? 0)))
 }

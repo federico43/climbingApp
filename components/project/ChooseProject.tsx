@@ -3,7 +3,7 @@ import { SettingHelp, SettingName } from "@/components/paper/PaperRows"
 import { PartHero } from "@/components/workout/WorkoutHero"
 import { font } from "@/theme/paper/tokens"
 import {
-  COLOURS, colourName, exactName, findProject, MAX_NAME, projectRows, wallName, WALLS, type ProjectList, type ProjectPick,
+  colours, colourName, exactName, findProject, MAX_NAME, projectRows, wallName, WALLS, type ProjectList, type ProjectPick,
 } from "@/utils/projects"
 import { useState } from "react"
 import {
@@ -59,7 +59,7 @@ export function ChooseProject({ list, initial, onStart }: {
         <Options
           columns={3}
           label="Colour"
-          options={COLOURS.map((c) => ({ key: c.id, label: c.label, dot: c.hex }))}
+          options={colours().map((c) => ({ key: c.id, label: c.label, dot: c.hex }))}
           value={pick.colour}
           onChange={(id) => setPick((p) => ({ ...p, colour: id }))}
           style={{ marginTop: 10 }}

@@ -12,6 +12,7 @@ import { parseHangLog, withHangMax } from "@/utils/maxHangs"
 import type { SavedPullupTest } from "@/utils/pullupAssessment"
 import { unknownColumn } from "@/utils/appwriteErrors"
 import { cachedRows, filtersOf, type Signature } from "@/utils/readCache"
+import { currentGymId, inCurrentGym } from "@/utils/gymScope"
 
 export const DATABASE_ID   = "68bd9dd7003c15f7147e"
 export const MEDIA_BUCKET_ID = "6a19e3a8002f3a83e640"
@@ -179,6 +180,10 @@ export interface AppUser {
   homeWorkoutId?: string | null
   // Which Home the athlete sees: "normal" (unset) or "online" (utils/homeType.ts).
   homeType?: string | null
+  // An athlete's own gym (docs/own-gym.md, TEXT): the coach's switch ("on"
+  // or empty) and the gym they picked ("soul" = Soul's colours and walls).
+  gymAccess?: string | null
+  gymId?: string | null
   // false → the coach deactivated the account; unset = active.
   active?: boolean | null
   [key: string]: any
@@ -1317,6 +1322,10 @@ export interface SprayWallRow {
   // original, which is what used to spike memory when many routes rendered
   // at once. Falls back to imageUri for walls uploaded before this existed.
   previewUri?: string
+  // An athlete's own gym (docs/own-gym.md): the gym it belongs to and who
+  // photographed it. Empty gymId = one of Soul's walls.
+  gymId?: string | null
+  ownerId?: string | null
 }
 
 export async function getSprayWall(id: string): Promise<SprayWallRow | null> {
@@ -1332,21 +1341,35 @@ export async function getSprayWall(id: string): Promise<SprayWallRow | null> {
   }
 }
 
-export async function getSprayWalls(): Promise<SprayWallRow[]> {
+// Every wall, Soul's and every gym's (one cached read for the library table).
+export async function getAllSprayWalls(): Promise<SprayWallRow[]> {
   return listAllRows<SprayWallRow>(SPRAY_WALLS_TABLE, [Query.orderAsc("$createdAt")])
 }
 
-export async function createSprayWall(name: string, imageUri: string, width?: number, height?: number, previewUri?: string): Promise<SprayWallRow> {
+// The walls this phone shows: Soul's, or the athlete's own gym's
+// (utils/gymScope.ts). Filtered here, so it costs no extra read.
+export async function getSprayWalls(): Promise<SprayWallRow[]> {
+  return (await getAllSprayWalls()).filter((w) => inCurrentGym(w.gymId))
+}
+
+export async function createSprayWall(
+  name: string, imageUri: string, width?: number, height?: number, previewUri?: string,
+  gym?: { gymId: string; ownerId: string },
+): Promise<SprayWallRow> {
   const data: any = { name, imageUri }
   if (width) data.width = width
   if (height) data.height = height
   if (previewUri) data.previewUri = previewUri
+  if (gym) Object.assign(data, gym)
   try {
     const response = await tablesDB.createRow({
       databaseId: DATABASE_ID, tableId: SPRAY_WALLS_TABLE, rowId: ID.unique(), data,
     })
     return response as unknown as SprayWallRow
   } catch (e) {
+    // A gym's wall never saves without its gym: it would turn into one of
+    // Soul's (scripts/gym/create-tables.mjs adds the columns).
+    if (gym) throw e
     // Table may not have width/height columns yet — retry with the core fields.
     const response = await tablesDB.createRow({
       databaseId: DATABASE_ID, tableId: SPRAY_WALLS_TABLE, rowId: ID.unique(), data: { name, imageUri },
@@ -1382,6 +1405,7 @@ export interface SprayRouteRow {
   variations?: string // JSON { easy?, original, hard? } of PlacedHold[]
   athleteId?: string // owner athlete — a self-built sequence belongs to one athlete.
                       // Missing/undefined → a coach/shared route (visible in Spray Wall).
+  gymId?: string | null // an athlete's own gym (docs/own-gym.md); empty = Soul's
 }
 
 export interface SprayRouteExtras {
@@ -1398,6 +1422,9 @@ function buildRouteData(name: string, holds: any[], wallId?: string, extras?: Sp
   if (extras?.type) data.type = extras.type
   if (extras?.variations) data.variations = JSON.stringify(extras.variations)
   if (extras?.athleteId) data.athleteId = extras.athleteId
+  // New sequences on an athlete's own gym carry it, so Soul's lists skip them.
+  const gymId = currentGymId()
+  if (gymId && wallId) data.gymId = gymId
   return data
 }
 
@@ -1435,19 +1462,44 @@ export async function getSprayRoute(id: string): Promise<SprayRouteRow> {
   return response as unknown as SprayRouteRow
 }
 
+// The sequences this phone shows: Soul's, or the athlete's own gym's
+// (utils/gymScope.ts). The gym filter runs on the server when the gymId
+// column exists (so Soul's list never reads other gyms' rows), and again
+// here by wall: a sequence shows only when its wall does.
 export async function getSprayRoutes(wallId?: string): Promise<SprayRouteRow[]> {
   const base = [Query.orderDesc("$createdAt")]
   if (wallId) base.push(Query.equal("wallId", wallId))
-  return listAllRows<SprayRouteRow>(SPRAY_ROUTES_TABLE, base)
+  const gymId = currentGymId()
+  let rows: SprayRouteRow[]
+  try {
+    rows = await listAllRows<SprayRouteRow>(SPRAY_ROUTES_TABLE, [...base, gymId ? Query.equal("gymId", gymId) : Query.isNull("gymId")])
+  } catch {
+    // No gymId column yet (scripts/gym/create-tables.mjs).
+    rows = await listAllRows<SprayRouteRow>(SPRAY_ROUTES_TABLE, base)
+  }
+  return inScope(rows)
+}
+
+async function inScope(rows: SprayRouteRow[]): Promise<SprayRouteRow[]> {
+  const walls = await getAllSprayWalls().catch(() => null)
+  if (!walls) return currentGymId() ? rows.filter((r) => r.gymId === currentGymId()) : rows.filter((r) => !r.gymId)
+  const wallGym = new Map(walls.map((w) => [w.$id, w.gymId || null]))
+  return rows.filter((r) => {
+    // No wall: one of Soul's ("All").
+    if (!r.wallId) return !currentGymId()
+    // A wall that's gone: keep Soul's old ones as they were.
+    if (!wallGym.has(r.wallId)) return !currentGymId() && !r.gymId
+    return inCurrentGym(wallGym.get(r.wallId))
+  })
 }
 
 // Sequences an athlete built themselves (tagged with their id), newest first.
 export async function getMySprayRoutes(athleteId: string): Promise<SprayRouteRow[]> {
   try {
-    return await listAllRows<SprayRouteRow>(SPRAY_ROUTES_TABLE, [
+    return await inScope(await listAllRows<SprayRouteRow>(SPRAY_ROUTES_TABLE, [
       Query.equal("athleteId", athleteId),
       Query.orderDesc("$createdAt"),
-    ])
+    ]))
   } catch {
     // athleteId column not present yet — filter client-side.
     const all = await getSprayRoutes()

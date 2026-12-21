@@ -1,4 +1,4 @@
-import { BoulderLevelOptions, colourIndex, colourLabel, shiftColour } from "@/utils/boulderColours"
+import { colourIndex, colourLabel, hardestColour, lowestColour, shiftColour } from "@/utils/boulderColours"
 import type { Attempt } from "@/hooks/WorkoutHook"
 import type { BlockRun } from "@/utils/blockHistory"
 import { FOUR_BY_FOUR_RULES } from "@/utils/progression/profiles"
@@ -21,8 +21,9 @@ import type { Direction } from "@/utils/scProgression"
 // athlete's flash level, unless the coach set the colours on the block.
 // No fetching or UI here — the athlete runtime and coach editor share it.
 
-const TOP = BoulderLevelOptions[BoulderLevelOptions.length - 1].value
-const FLOOR = BoulderLevelOptions[0].value
+// The athlete's scale (Soul's or their own gym's, utils/boulderColours.ts).
+const TOP = () => hardestColour()
+const FLOOR = () => lowestColour()
 
 // Fit a colour list to `n` slots: extra slots copy the last colour, surplus
 // ones are dropped. Null when there's nothing usable to fit.
@@ -93,7 +94,7 @@ export function summarizeFourByFourRun(run: BlockRun): FourByFourRunSummary {
 export function liveStepDown(grades: string[]): { grades: string[]; slot: number } | null {
   let slot = grades.length - 1
   for (let i = grades.length - 1; i >= 0; i--) if (colourIndex(grades[i]) > colourIndex(grades[slot])) slot = i
-  if (grades[slot] === FLOOR) return null
+  if (grades[slot] === FLOOR()) return null
   return { grades: withSlot(grades, slot, shiftColour(grades[slot], -FOUR_BY_FOUR_RULES.colourStep)), slot }
 }
 
@@ -170,9 +171,9 @@ export function suggestNextFourByFour(
   const lastTime = lastTimeText(s)
 
   if (s.fellInSets.length === 0) {
-    if (finished.every((g) => g === TOP)) {
+    if (finished.every((g) => g === TOP())) {
       return { direction: "hold", grades: finished, lastTime,
-        note: `Every boulder is already ${colourLabel(TOP)}, the top colour — next: the same boulders.` }
+        note: `Every boulder is already ${colourLabel(TOP())}, the top colour — next: the same boulders.` }
     }
     const i = nextSlotToRaise(finished)
     const up = shiftColour(finished[i], colourStep)
@@ -202,6 +203,6 @@ export function suggestNextFourByFour(
   }
   return { direction: "hold", grades, lastTime,
     note: grades.join() === start.join()
-      ? `Fell in set ${early}, but every boulder is already ${colourLabel(FLOOR)} — next: the same boulders.`
+      ? `Fell in set ${early}, but every boulder is already ${colourLabel(FLOOR())} — next: the same boulders.`
       : "Boulders were lowered during the session — next: start on the colours finished on." }
 }
