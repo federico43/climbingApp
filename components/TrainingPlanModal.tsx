@@ -1,9 +1,10 @@
 import { GhostButton, Mono, NavBar, Options, PaperBackground, PaperSwitch, SectionHeader, TextField, usePaper, type Option } from "@/components/paper"
+import { SessionStructureEditor } from "@/components/coach/SessionStructureEditor"
 import { paperSheet, useSheet } from "@/theme/paper/legacy"
 import { font } from "@/theme/paper/tokens"
 import { MOVEMENT_TYPES, MOVEMENT_TYPE_COLOR, MOVEMENT_TYPE_LABEL, MovementType, isJointPattern } from "@/utils/movementTypes"
 import {
-  CONSTRAINT_LISTS, CONSTRAINT_LIST_LABEL, CYCLE_MAX, CYCLE_MIN, CYCLE_PRESETS, DEFAULT_TRAITS, MAIN_BLOCKS_LABEL, SC_POSITION_LABEL,
+  CONSTRAINT_LISTS, CONSTRAINT_LIST_LABEL, CYCLE_MAX, CYCLE_MIN, CYCLE_PRESETS, DEFAULT_TRAITS, MAIN_BLOCKS_LABEL, SC_POSITION_LABEL, SESSION_LABEL,
   SESSION_TYPES, TECHNIQUE_DRILLS, TECHNIQUE_LABEL, planTraits, presetFor,
   type ConstraintList, type MainBlocksMode, type PlanTraits, type ScPosition,
 } from "@/utils/planTraits"
@@ -11,14 +12,17 @@ import {
   EXERCISES_PER_PATTERN, SC_PATTERN_MAX, SC_PATTERN_MIN, scPatternMax,
   localDateStr, mainTypeLabel, planEndFor, type MainType, type PlanKind, type ScPattern,
 } from "@/utils/planRotation"
+import { defaultStructure, structureBlocks, structureMinutes, withStructure, type SessionStructures } from "@/utils/sessionStructure"
 import { SPECIAL_CASE_EXERCISES } from "@/utils/scPlanBuilder"
 import { barTone } from "@/utils/timeColumn"
 import { FOCUS_LABEL, FOCUSES, type Focus } from "@/utils/scProgression"
 import {
+  BlockRow,
   ExerciseRow,
   TrainingPlanRow,
   createTrainingPlan,
   deleteTrainingPlan,
+  listBlocks,
   listExercises,
   updateTrainingPlan,
 } from "@/services/BoulderGraphService"
@@ -32,7 +36,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-cont
 // "Conditioning only" for athletes who can't climb (S&C only, no climbing
 // focus — docs/conditioning-plan.md), the plan's traits instead of a focus
 // (coach 2026-12-10, utils/planTraits.ts: the session cycle from a preset or
-// by hand, main blocks, Technique drill, warm-up constraints, route
+// by hand, main blocks, the coach's own structure per session type, Technique drill, warm-up constraints, route
 // exploration, Mental, where S&C goes), and optional S&C — mobility yes/no, 1–4 movement patterns
 // (none for mobility only), and 1–2 library exercises per pattern (with one,
 // both weekly workouts use it; with a single pattern, both go in every
@@ -76,6 +80,11 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
   // read from its focus (planTraits) and saved as traits.
   const [traits, setTraits] = useState<PlanTraits>(DEFAULT_TRAITS)
   const setTrait = (patch: Partial<PlanTraits>) => setTraits((prev) => ({ ...prev, ...patch }))
+  // The session types the coach structured (utils/sessionStructure.ts), and
+  // the one open in its editor.
+  const [structures, setStructures] = useState<SessionStructures>({})
+  const [structuring, setStructuring] = useState<MainType | null>(null)
+  const [blockLibrary, setBlockLibrary] = useState<BlockRow[] | null>(null)
   const [hasSc, setHasSc] = useState(false)
   const [hasMobility, setHasMobility] = useState(false)
   // Mobility exercises the coach chose; none = the app picks.
@@ -93,11 +102,14 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
   useEffect(() => {
     if (!visible) return
     listExercises().then(setExercises).catch(console.error)
+    listBlocks().then(setBlockLibrary).catch(console.error)
+    setStructuring(null)
     if (mode === "edit" && current) {
       setName(current.name ?? "")
       setWindowStart(current.windowStart)
       setKind(current.kind)
       setTraits(planTraits(current))
+      setStructures(current.structures)
       setHasSc(current.hasSc)
       setHasMobility(current.hasMobility)
       setMobilityIds(current.mobilityIds)
@@ -108,6 +120,8 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
       setWindowStart(localDateStr(new Date()))
       setKind("climbing")
       setTraits(DEFAULT_TRAITS)
+      // Per plan: a new one starts from the app's own sessions.
+      setStructures({})
       setHasSc(false)
       setHasMobility(false)
       // A new plan starts from the athlete's current mobility picks.
@@ -177,6 +191,7 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
   const conditioning = kind === "conditioning"
   // A conditioning plan is all S&C.
   const withSc = conditioning || hasSc
+  const hasOwnStructure = traits.mainBlocks === "fixed" && traits.cycle.some((x) => !!structures[x])
   const problems: string[] = []
   if (withSc) {
     if (patterns.length < SC_PATTERN_MIN && !hasMobility) problems.push("Pick at least 1 movement pattern, or turn on mobility")
@@ -201,6 +216,7 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
         // No focus any more: the traits say how the plan runs.
         focus: null,
         traits,
+        structures,
         hasSc: withSc,
         hasMobility: withSc && hasMobility,
         // Only ids still in the library; kept when mobility is off, for next time.
@@ -282,7 +298,7 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
 
   return (
     // A page of its own (a sheet's native window needs its own safe area).
-    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={structuring ? () => setStructuring(null) : onClose}>
       <SafeAreaProvider>
         <FormPage>
           <NavBar
@@ -399,7 +415,7 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
               )}
               {!conditioning && setting(
                 "Main blocks",
-                traits.mainBlocks === "fixed" ? "Each session's 3 blocks, once each, always in the same order." : "One main block a day, done twice, as before.",
+                traits.mainBlocks === "fixed" ? "Each session's own blocks, always in the same order." : "One main block a day, done twice, as before. To choose each session's blocks yourself, pick Fixed order.",
                 (
                   <Options
                     label="Main blocks"
@@ -407,6 +423,39 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
                     value={traits.mainBlocks}
                     onChange={(m) => setTrait({ mainBlocks: m })}
                   />
+                ),
+              )}
+
+              {!conditioning && traits.mainBlocks === "fixed" && setting(
+                "Session structure",
+                `Which blocks each session has, how many and for how long.${mode === "edit" ? " Changes only workouts not built yet." : ""}`,
+                (
+                  <View>
+                    {SESSION_TYPES.filter((x) => traits.cycle.includes(x)).map((x) => {
+                      const own = structures[x]
+                      const st = own ?? defaultStructure(x)
+                      const n = structureBlocks(st)
+                      const detail = `${n} block${n === 1 ? "" : "s"}${blockLibrary ? ` · about ${structureMinutes(st, blockLibrary)} min` : ""}`
+                      return (
+                        <Pressable
+                          key={x}
+                          onPress={() => setStructuring(x)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${SESSION_LABEL[x]} structure, ${own ? "custom" : "default"}, ${detail}`}
+                          style={({ pressed }) => [s.structureRow, pressed && { opacity: 0.6 }]}
+                        >
+                          <View style={s.structureText}>
+                            <Text style={s.structureName}>{SESSION_LABEL[x]}</Text>
+                            <Mono>{detail}</Mono>
+                          </View>
+                          <View style={[s.structureChip, own && s.structureChipOn]}>
+                            <Mono color={own ? t.onMint : undefined}>{own ? "Custom" : "Default"}</Mono>
+                          </View>
+                          <Ionicons name="chevron-forward" size={18} color={t.muted} />
+                        </Pressable>
+                      )
+                    })}
+                  </View>
                 ),
               )}
 
@@ -478,7 +527,7 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
                 <>
                   {!conditioning && setting(
                     "Where",
-                    traits.scPosition === "after_first" ? "Right after the session's first block." : "First, before the warm-up, as before.",
+                    traits.scPosition === "after_first" ? hasOwnStructure ? "Right after the session's first block, or where you put it in a custom session." : "Right after the session's first block." : "First, before the warm-up, as before.",
                     (
                       <Options
                         label="Where S&C goes"
@@ -580,6 +629,21 @@ export function TrainingPlanModal({ visible, athleteId, mode, current, onClose, 
               )}
             </View>
           </ScrollView>
+          {/* Over the form, which stays where it was scrolled to. */}
+          {structuring && (
+            <SessionStructureEditor
+              key={structuring}
+              type={structuring}
+              value={structures[structuring] ?? defaultStructure(structuring)}
+              library={blockLibrary}
+              showSc={hasSc && traits.scPosition === "after_first"}
+              onCancel={() => setStructuring(null)}
+              onDone={(st) => {
+                setStructures((prev) => withStructure(prev, structuring, st))
+                setStructuring(null)
+              }}
+            />
+          )}
         </FormPage>
       </SafeAreaProvider>
     </Modal>
@@ -636,6 +700,14 @@ const sSheet = paperSheet((C, P) => StyleSheet.create({
     width: 32, height: 32, borderRadius: 16, borderWidth: 1.5, borderColor: P?.outline ?? C.border,
     alignItems: "center", justifyContent: "center",
   },
+  structureRow: {
+    flexDirection: "row", alignItems: "center", gap: 12, minHeight: 58, paddingVertical: 8,
+    borderBottomWidth: 1, borderBottomColor: P?.hairline ?? C.border,
+  },
+  structureText: { flex: 1, gap: 3 },
+  structureName: { fontFamily: font.bold, fontSize: 13, color: P?.ink ?? C.textPrimary },
+  structureChip: { borderRadius: 999, borderWidth: 1.5, borderColor: P?.outline ?? C.border, paddingHorizontal: 9, paddingVertical: 4 },
+  structureChipOn: { backgroundColor: P?.mint ?? C.green, borderColor: P?.mint ?? C.green },
   addRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   addLabel: { width: CYCLE_GUTTER },
   addOptions: { flex: 1 },

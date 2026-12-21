@@ -13,7 +13,7 @@ import { donePlanWorkouts, doneThisWeek } from "@/utils/planProgress"
 import { pauseOn } from "@/utils/planPauses"
 import {
   alternateMainBlock, isConditioningOnly, localDateStr, MAIN_CYCLE, mainTypeLabel, nextPlanIndex, planIsOver, planWeek, sessionSteps,
-  specWithType, specWithWarmup, warmupKindsFor, workoutParts, workoutSpec,
+  specWithType, specWithWarmup, structureFor, warmupKindsFor, workoutParts, workoutSpec,
   PLAN_WEEKS, PLAN_WORKOUTS, WORKOUTS_PER_WEEK,
   type BuiltPlanWorkout, type MainType, type PlanShape, type WarmupKind, type WorkoutSpec,
 } from "@/utils/planRotation"
@@ -56,7 +56,7 @@ type GeneratedWorkout = PlanWorkout & { name: string; slot: { planId: string; pl
 
 // What the coach can change on the next workout (its session type, and a ⇄
 // Swap on each line), and which workout it's for.
-type SpecChange = Partial<Pick<WorkoutSpec, "mainType" | "mainBlock" | "warmup" | "scFocus" | "constraints" | "drill" | "fallPractice">>
+type SpecChange = Partial<Pick<WorkoutSpec, "mainType" | "mainBlock" | "structure" | "warmup" | "scFocus" | "constraints" | "drill" | "fallPractice">>
 type SpecSwaps = { index: number } & SpecChange
 // A change from the card or from the builder; the parts of the workout it
 // rebuilds there.
@@ -154,7 +154,8 @@ export function PlanCard({
     ? workoutSpec(planShape, nextIndex, builtWorkouts, today)
     : null
   const nextSpec: WorkoutSpec | null = rotationSpec && swaps.index === rotationSpec.index
-    ? { ...rotationSpec, ...swaps, index: rotationSpec.index }
+    // The structure from the plan as it is now: it may have been edited since the swap.
+    ? { ...rotationSpec, ...swaps, index: rotationSpec.index, structure: planShape ? structureFor(planShape, swaps.mainType ?? rotationSpec.mainType) : null }
     : rotationSpec
   // The main block's ⇄: Alternate plans only (Fixed order runs the
   // session's blocks, each once).
@@ -353,7 +354,7 @@ export function PlanCard({
           {/* What the plan is (plan doc 2026-12-10): "Endurance · Feet use · Mental · Exploration". */}
           {conditioning
             ? <Text style={{ color: P ? undefined : ADAPTATION_COLOR.conditioning }}>Conditioning only</Text>
-            : <Text style={{ color: P ? undefined : ADAPTATION_COLOR[planTraits(plan).cycle[0]] }}>{traitsSummary(planTraits(plan), plan.hasSc)}</Text>}
+            : <Text style={{ color: P ? undefined : ADAPTATION_COLOR[planTraits(plan).cycle[0]] }}>{traitsSummary(planTraits(plan), plan.hasSc)}{planTraits(plan).cycle.some((x) => structureFor(plan, x)) ? " · Custom sessions" : ""}</Text>}
         </Text>
       </View>
       {plan.hasSc && (
@@ -682,6 +683,7 @@ export function PlanCard({
             <Text style={styles.nextHeadline}>
               Workout {nextSpec.index} · {conditioning && nextSpec.scFocus ? FOCUS_LABEL[nextSpec.scFocus] : mainTypeLabel(nextSpec.mainType)}
             </Text>
+            {!!nextSpec.structure && <Mono color={P.violet}>Custom structure</Mono>}
             {nextStatus(look)}
             <View>{nextRows(look, changeOnCard)}</View>
             <Text style={[styles.note, styles.noteRule]}>Session and Swap only change this workout. Create sends it to {athlete.username || "the athlete"} as it is; Add to a class puts it on a day.</Text>

@@ -3,7 +3,7 @@ import type { BlockRow, ExerciseRow, SessionRow } from "@/services/BoulderGraphS
 import { suggestWarmup, warmupCandidates, warmupUsage, type WarmupPick } from "@/utils/progression/constraintWarmup"
 import { INTERVALS_RULES } from "@/utils/progression/profiles"
 import { EXPLORATION_BREATHING_MIN, EXPLORATION_DEFAULT_DESCRIPTION, EXPLORATION_PART_MIN, EXPLORATION_WARMUP_MIN, explorationStartColour } from "@/utils/routeExploration"
-import { EXPLORATION_BLOCK, MAIN_BLOCKS, MAIN_COMPANION_BLOCK, TEST_BLOCK, WARMUP_INTERVALS_BLOCK, workoutParts, type LibraryBlockRef, type PlanShape, type WorkoutSpec } from "@/utils/planRotation"
+import { EXPLORATION_BLOCK, MAIN_BLOCKS, MAIN_COMPANION_BLOCK, TEST_BLOCK, WARMUP_INTERVALS_BLOCK, planSessionOf, workoutParts, type LibraryBlockRef, type MainType, type PlanShape, type WorkoutSpec } from "@/utils/planRotation"
 import { PLAN_BLOCK_MINUTES, PLAN_BLOCK_TEXT, planBlockKeyOf, type PlanBlockKey } from "@/utils/planDrills"
 import { buildScBlocks, type ScBlockDraft } from "@/utils/scPlanBuilder"
 import { benchmarkBlockDraft, benchmarkComparison } from "@/utils/benchmark"
@@ -21,6 +21,8 @@ import type { SavedPullupTest } from "@/utils/pullupAssessment"
 //   × 3 of 15 min, see mainBlockRun; Power days + Coordination boulders × 2)
 // or, on the week's route exploration day: the exploration first, as the
 //   whole warm-up, in place of the first Project bouldering;
+// or, for a session type the coach structured (utils/sessionStructure.ts):
+//   the same, with the coach's own blocks and S&C where they put it;
 // or, on a conditioning plan (no climbing): S&C only.
 // On a test day (first workout, and the first one of the last week) the
 // tests come back separately in `homework` — the athlete does them on a day
@@ -44,7 +46,8 @@ export interface PlanWorkout {
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 export function findLibraryBlock(ref: LibraryBlockRef, library: BlockRow[]): BlockRow | undefined {
-  return library.find((r) => r.type === ref.type && sameName(r.name, ref.name))
+  return (ref.id ? library.find((r) => r.$id === ref.id) : undefined)
+    ?? library.find((r) => r.type === ref.type && sameName(r.name, ref.name))
 }
 
 // A library block as it goes into a workout, still pointing at its library
@@ -163,15 +166,14 @@ export function buildPlanWorkout(
   const blocks: PlanBlockDraft[] = []
   const homework: PlanBlockDraft[] = []
 
-  const libraryBlock = (ref: LibraryBlockRef, copies = 1, into = blocks, timeLimit?: number) => {
+  const libraryBlock = (ref: LibraryBlockRef, copies = 1, into = blocks, extra: { timeLimit?: number; planSession?: MainType } = {}) => {
     const row = findLibraryBlock(ref, library)
     if (!row) {
       warnings.push(`No "${ref.name}" (${ref.type}) block in the library — left out.`)
       return
     }
     for (let i = 0; i < copies; i++) {
-      const b = cloneLibraryBlock(row)
-      into.push(timeLimit ? { ...b, timeLimit } as PlanBlockDraft : b)
+      into.push({ ...cloneLibraryBlock(row), ...extra } as PlanBlockDraft)
     }
   }
 
@@ -189,7 +191,10 @@ export function buildPlanWorkout(
     else if (part.part === "sc") blocks.push(...sc.blocks)
     else if (part.part === "warmup") blocks.push(...warmupDrafts(spec, library, sessions, flash, warnings))
     else if (part.part === "fall_practice") blocks.push(planBlockDraft("fall_practice", library))
-    else libraryBlock(part.ref, part.copies, blocks, part.timeLimit)
+    else libraryBlock(part.ref, part.copies, blocks, {
+      ...(part.timeLimit ? { timeLimit: part.timeLimit } : {}),
+      ...(spec.structure ? { planSession: spec.mainType } : {}),
+    })
   }
 
   return { blocks, homework, warnings }
@@ -202,7 +207,7 @@ export function buildPlanWorkout(
 // parts, from its blocks (the drill and Fall practice go with the warm-up):
 export type PlanPart = "sc" | "warmup" | "main"
 
-type PartBlock = { type: string; blockName?: string; kind?: string; planBlock?: string }
+type PartBlock = { type: string; blockName?: string; kind?: string; planBlock?: string; planSession?: string }
 
 const isLibraryRef = (b: PartBlock, ref: LibraryBlockRef) => b.type === ref.type && !!b.blockName && sameName(b.blockName, ref.name)
 const MAIN_PART_REFS: LibraryBlockRef[] = [
@@ -211,6 +216,7 @@ const MAIN_PART_REFS: LibraryBlockRef[] = [
 ]
 
 export function planPartOf(b: PartBlock): PlanPart | null {
+  if (planSessionOf(b)) return "main"
   if (b.type === "strength_conditioning") return "sc"
   if (b.type === "constraint_warmup" || b.type === "route_exploration" || planBlockKeyOf(b)) return "warmup"
   if (b.type === "intervals" && (b.kind === "warmup" || isLibraryRef(b, WARMUP_INTERVALS_BLOCK))) return "warmup"
@@ -354,6 +360,7 @@ export function workoutPreview(blocks: PlanBlockDraft[]): { sc: string[][]; warm
   const sc: string[][] = []
   const warmup: string[] = []
   for (const b of blocks) {
+    if (planSessionOf(b)) continue // the session's own blocks have their own lines
     if (b.type === "strength_conditioning") {
       const names = b.exercises.map((e) => e.name).filter(Boolean)
       if (names.length > 0) sc.push(names)

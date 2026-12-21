@@ -6,6 +6,7 @@ import { explorationAllowed, hasExplorationBlock } from "@/utils/routeExploratio
 import type { WarmupPillar } from "@/utils/progression/profiles"
 import { constraintPillarFor, planTraits, SESSION_LABEL, type MainBlocksMode, type PlanTraits, type ScPosition } from "@/utils/planTraits"
 import { builtDrill, drillKeyFor, type DrillKey } from "@/utils/planDrills"
+import type { SessionStructure, SessionStructures } from "@/utils/sessionStructure"
 
 // The training plan's rotation (docs/training-plan.md §9): what workout n
 // of a plan is — session type, its blocks and their order, warm-up kind,
@@ -70,6 +71,9 @@ export interface PlanShape {
   // The cycle and switches (utils/planTraits.ts). Missing / null on plans
   // saved before them: read from focus and startType.
   traits?: PlanTraits | null
+  // The coach's own structure per session type (utils/sessionStructure.ts);
+  // a type without one runs the app's own session. Fixed order only.
+  structures?: SessionStructures | null
   // Old plans only: the single focus (null on conditioning plans and plans
   // made before v2).
   focus?: PlanFocus | null
@@ -96,7 +100,9 @@ export interface BuiltPlanWorkout {
   blocks?: string   // the row's blocks JSON — which main block it really uses
 }
 
-export interface LibraryBlockRef { name: string; type: BlockType }
+// `id`: the library row, on blocks the coach picked for a session
+// structure; found by it first, else by name and type.
+export interface LibraryBlockRef { name: string; type: BlockType; id?: string }
 
 export interface WorkoutSpec {
   index: number // 1-based position in the plan
@@ -111,6 +117,9 @@ export interface WorkoutSpec {
   // (Max bouldering, 4x4, Power boulders). null on conditioning plans (no
   // climbing).
   mainBlock: LibraryBlockRef | null
+  // The coach's own structure for this session type; null = the app's own
+  // (FIXED_SESSIONS).
+  structure: SessionStructure | null
   // "exploration": the week's route exploration — the whole warm-up, first
   // in the workout (utils/routeExploration.ts). "drill": the plan's
   // Technique drill. "none": conditioning plans (the warm-ups are climbing).
@@ -200,7 +209,10 @@ export const FIXED_MAIN_BLOCK: Record<MainType, LibraryBlockRef> = {
 // Project bouldering's place (Federico 2026-12-10, option A), and when that
 // was the session's first block S&C goes right after the exploration.
 // Alternate: the main block's copies, then the companion's.
-export function sessionSteps(spec: Pick<WorkoutSpec, "mainType" | "mainBlocks" | "mainBlock" | "warmup">): { steps: SessionStep[]; scAfter: number } {
+// A session type the coach structured (Federico 2026-12-21) runs its own
+// blocks, with S&C where the coach put it; the exploration day takes one
+// Project bouldering from it too, if it has any.
+export function sessionSteps(spec: Pick<WorkoutSpec, "mainType" | "mainBlocks" | "mainBlock" | "warmup"> & Partial<Pick<WorkoutSpec, "structure">>): { steps: SessionStep[]; scAfter: number } {
   if (!spec.mainBlock) return { steps: [], scAfter: 0 }
   if (spec.mainBlocks === "alternate") {
     const steps: SessionStep[] = [{ ref: spec.mainBlock, ...mainBlockRun(spec.mainBlock) }]
@@ -208,10 +220,21 @@ export function sessionSteps(spec: Pick<WorkoutSpec, "mainType" | "mainBlocks" |
     if (companion) steps.push({ ref: companion, ...mainBlockRun(companion) })
     return { steps, scAfter: 1 }
   }
-  const all = FIXED_SESSIONS[spec.mainType]
-  const project = spec.warmup === "exploration" ? all.findIndex((s) => sameRef(s.ref, PROJECT_BOULDERING)) : -1
-  if (project < 0) return { steps: all, scAfter: 1 }
-  return { steps: [...all.slice(0, project), ...all.slice(project + 1)], scAfter: project === 0 ? 0 : 1 }
+  const all: SessionStep[] = spec.structure
+    ? spec.structure.steps.map((s) => ({
+      ref: { name: s.name, type: s.type, ...(s.blockId ? { id: s.blockId } : {}) },
+      copies: s.copies,
+      ...(s.timeLimit ? { timeLimit: s.timeLimit } : {}),
+    }))
+    : FIXED_SESSIONS[spec.mainType]
+  const scAfter = spec.structure?.scAfter ?? 1
+  const project = spec.warmup === "exploration" ? all.findIndex((s) => s.ref.type === PROJECT_BOULDERING.type) : -1
+  if (project < 0) return { steps: all, scAfter }
+  // Run more than once: the exploration takes one of them.
+  if (all[project].copies > 1) {
+    return { steps: all.map((s, i) => (i === project ? { ...s, copies: s.copies - 1 } : s)), scAfter }
+  }
+  return { steps: [...all.slice(0, project), ...all.slice(project + 1)], scAfter: project < scAfter ? scAfter - 1 : scAfter }
 }
 
 // A workout's parts in order (plan doc 2026-12-10): warm-up → Fall practice
@@ -225,6 +248,13 @@ export type WorkoutPart =
   | { part: "fall_practice" }
   | { part: "sc" }
   | ({ part: "block" } & SessionStep)
+
+// The coach's structure for a session type of this plan, or null for the
+// app's own. Alternate and conditioning plans don't use them.
+export function structureFor(plan: Pick<PlanShape, "kind" | "traits" | "focus" | "startType" | "structures">, mainType: MainType): SessionStructure | null {
+  if (isConditioningOnly(plan) || planTraits(plan).mainBlocks !== "fixed") return null
+  return plan.structures?.[mainType] ?? null
+}
 
 export function workoutParts(spec: WorkoutSpec): WorkoutPart[] {
   const sc: WorkoutPart[] = spec.scFocus ? [{ part: "sc" }] : []
@@ -362,6 +392,14 @@ function parseBlocks(blocksJson: string | undefined): any[] {
   }
 }
 
+// Blocks built from the coach's own session structure carry their session
+// type (planSession): any library block can be in one, so their names say
+// nothing about it, and none of them is the workout's warm-up.
+export function planSessionOf(b: unknown): MainType | null {
+  const type = (b as { planSession?: unknown } | null | undefined)?.planSession
+  return MAIN_CYCLE.includes(type as MainType) ? (type as MainType) : null
+}
+
 const hasRef = (blocks: any[], refs: LibraryBlockRef[]) => blocks.some((b) =>
   typeof b?.blockName === "string" && typeof b?.type === "string" && refs.some((r) => sameRef(r, { name: b.blockName, type: b.type })))
 
@@ -380,6 +418,8 @@ const SESSION_MARKERS: { type: MainType; refs: LibraryBlockRef[] }[] = [
 
 export function builtSessionType(blocksJson: string | undefined): MainType | null {
   const blocks = parseBlocks(blocksJson)
+  const own = blocks.map(planSessionOf).find((t) => t !== null)
+  if (own) return own
   return SESSION_MARKERS.find((m) => hasRef(blocks, m.refs))?.type ?? null
 }
 
@@ -497,11 +537,11 @@ export function mainBlockForType(mainType: MainType, built: BuiltPlanWorkout[]):
 export function specWithType(
   rotation: WorkoutSpec,
   mainType: MainType,
-  plan: Pick<PlanShape, "scFocuses" | "traits" | "focus" | "startType">,
+  plan: Pick<PlanShape, "kind" | "scFocuses" | "traits" | "focus" | "startType" | "structures">,
   built: BuiltPlanWorkout[],
-): Pick<WorkoutSpec, "mainType" | "mainBlock" | "scFocus" | "constraints"> {
+): Pick<WorkoutSpec, "mainType" | "mainBlock" | "structure" | "scFocus" | "constraints"> {
   if (mainType === rotation.mainType) {
-    return { mainType, mainBlock: rotation.mainBlock, scFocus: rotation.scFocus, constraints: rotation.constraints }
+    return { mainType, mainBlock: rotation.mainBlock, structure: rotation.structure, scFocus: rotation.scFocus, constraints: rotation.constraints }
   }
   // Conditioning plans have no climbing block.
   const mainBlock = !rotation.mainBlock ? null
@@ -509,6 +549,7 @@ export function specWithType(
   return {
     mainType,
     mainBlock,
+    structure: mainBlock ? structureFor(plan, mainType) : null,
     scFocus: rotation.scFocus ? effectiveFocus(SC_FOCUS_FOR[mainType], plan.scFocuses) : null,
     constraints: rotation.constraints ? constraintPillarFor(planTraits(plan), mainType) : null,
   }
@@ -517,7 +558,7 @@ export function specWithType(
 // The warm-up kind a built workout ran: route exploration, the Technique
 // drill, constraints or 1 on 1 off. null when none of them.
 export function builtWarmupKind(blocksJson: string | undefined): WarmupKind | null {
-  const blocks = parseBlocks(blocksJson)
+  const blocks = parseBlocks(blocksJson).filter((b) => !planSessionOf(b))
   if (blocks.some((b) => b?.type === "route_exploration")) return "exploration"
   if (builtDrill(blocksJson)) return "drill"
   if (blocks.some((b) => b?.type === "constraint_warmup")) return "constraints"
@@ -603,6 +644,7 @@ export function workoutSpec(plan: PlanShape, index: number, built: BuiltPlanWork
     return {
       ...base,
       mainBlock: null,
+      structure: null,
       warmup: "none",
       constraints: null,
       drill: null,
@@ -623,6 +665,7 @@ export function workoutSpec(plan: PlanShape, index: number, built: BuiltPlanWork
   return {
     ...base,
     mainBlock: traits.mainBlocks === "fixed" ? FIXED_MAIN_BLOCK[mainType] : mainBlockFor(index, built, traits.cycle),
+    structure: structureFor(plan, mainType),
     warmup,
     constraints: constraintPillarFor(traits, mainType),
     drill: warmup === "drill" && traits.technique ? drillKeyFor(traits.technique, earlierBlocks(index, built)) : null,
