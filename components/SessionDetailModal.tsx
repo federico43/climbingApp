@@ -30,6 +30,7 @@ import {
   View,
 } from "react-native"
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context"
+import { clipsOf } from "@/utils/freeSession"
 import { isSprayBlock } from "@/utils/sprayBlocks"
 import { reviewLogLine, type ScReviewLog } from "@/utils/scReview"
 import { withoutRedoneRounds } from "@/utils/scRedo"
@@ -552,20 +553,58 @@ function ScBlockView({ block, attempts, onOpenExercise }: { block: any; attempts
 
 // ─── Free session block view ───────────────────────────────────────────────────
 
-function FreeSessionBlockView({ block, attempts }: { block: any; attempts: any[] }) {
+// The clips filmed in the block (the coach's "Record video"), then the note.
+function FreeSessionBlockView({ block, attempts, canGiveFeedback }: { block: any; attempts: any[]; canGiveFeedback?: boolean }) {
+  const C = useC()
   const styles = useSheet(stylesSheet)
+  const [video, setVideo] = useState<VideoRow | null>(null)
+  const [loadingId, setLoadingId] = useState<string | null>(null)
+  const clips = clipsOf(attempts)
   const notedAttempts = attempts.filter((a) => !!a.notes)
-  if (notedAttempts.length === 0) {
-    return <Text style={styles.blockStats}>No note added</Text>
+
+  async function openClip(id: string) {
+    setLoadingId(id)
+    const row = await getVideoById(id)
+    setLoadingId(null)
+    if (row) setVideo(row)
+    else Alert.alert("Clip not available", "This clip hasn't finished uploading, or it was deleted.")
   }
+
   return (
     <View style={{ gap: 10 }}>
+      {clips.length > 0 && (
+        <View style={styles.attemptList}>
+          {clips.map((a, i) => (
+            <View key={a.videoId} style={[styles.attemptRow, i === clips.length - 1 && { borderBottomWidth: 0 }]}>
+              <View style={[styles.attemptBody, { flexDirection: "row", alignItems: "center", gap: 8 }]}>
+                <Text style={[styles.attemptLabel, { flex: 1 }]}>{`Clip ${i + 1}`}</Text>
+                {!!a.timestamp && <Text style={styles.attemptTimestamp}>{formatTime(a.timestamp)}</Text>}
+                <Pressable onPress={() => openClip(a.videoId)} hitSlop={8} disabled={loadingId === a.videoId} accessibilityRole="button" accessibilityLabel={`Play clip ${i + 1}`}>
+                  <Ionicons name={loadingId === a.videoId ? "hourglass-outline" : "play-circle"} size={22} color={C.green} />
+                </Pressable>
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
+      {notedAttempts.length === 0 && <Text style={styles.blockStats}>No note added</Text>}
       {notedAttempts.map((a, i) => (
         <View key={i} style={styles.scLogRow}>
           <Text style={styles.scRoundLabel}>{block?.notePrompt || "Note"}</Text>
           <Text style={styles.attemptNotes}>{a.notes}</Text>
         </View>
       ))}
+      {video && (
+        <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setVideo(null)} statusBarTranslucent>
+          <VideoPlayerModal
+            uri={video.url}
+            title={video.projectName || "Free session"}
+            onClose={() => setVideo(null)}
+            video={video}
+            canGiveFeedback={canGiveFeedback}
+          />
+        </Modal>
+      )}
     </View>
   )
 }
@@ -650,9 +689,10 @@ function AttemptStatusRow({
   }
 
   if (isFreeSession) {
-    // A free-session note isn't a send/fail attempt — just show when it was logged.
+    // A free-session note or clip isn't a send/fail attempt — just show when it was logged.
     return (
       <View style={styles.attemptStatusRow}>
+        {!!attempt.videoId && <Text style={styles.attemptLabel}>Clip</Text>}
         {attempt.timestamp && <Text style={styles.attemptTimestamp}>{formatTime(attempt.timestamp)}</Text>}
       </View>
     )
@@ -1021,7 +1061,7 @@ export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdat
                         ) : block.blockType === "strength_conditioning" ? (
                           <ScBlockView block={block.block} attempts={blockAttempts} onOpenExercise={onOpenExercise} />
                         ) : block.blockType === "free_session" ? (
-                          <FreeSessionBlockView block={block.block} attempts={blockAttempts} />
+                          <FreeSessionBlockView block={block.block} attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
                         ) : block.blockType === "route_exploration" ? (
                           <ExplorationBlockView attempts={blockAttempts} />
                         ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => isCoachEvent(a.pe)) ? (
