@@ -231,6 +231,8 @@ interface FreeSessionBlock extends BaseBlock {
   // A plan's Technique drill or Fall practice (utils/planDrills.ts), so the
   // rotation can tell them apart whatever their text says.
   planBlock?: PlanBlockKey
+  // The athlete gets a green Film button while the block runs (off by default).
+  recordVideo?: boolean
   // The athlete can skip it from its first screen ("Not today", Fall
   // practice). A skip logs nothing.
   skippable?: boolean
@@ -3270,6 +3272,36 @@ function SequenceFields({ block, onUpdate }: { block: SequenceBlock; onUpdate: (
   )
 }
 
+// "Record video" (Federico 2026-12-23): the coach decides per block whether
+// the athlete can film. The phone sheet's row, or the editor's toggle row.
+function RecordVideoField({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  const t = usePaper()
+  const styles = useSheet(stylesSheet)
+  const rows = useContext(SheetRowsContext)
+  const help = value ? "The athlete gets a green Film button while the block runs." : "No filming in this block."
+  const control = <PaperSwitch value={value} onValueChange={onChange} label="Record video" />
+  if (rows) {
+    return (
+      <View style={[sheetRowStyles.row, { borderBottomColor: t.hairline, paddingVertical: 10 }]}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={{ fontFamily: paperFont.bold, fontSize: 16, color: t.ink }}>Record video</Text>
+          <Text style={{ fontFamily: paperFont.body, fontSize: 13, lineHeight: 18, color: t.textMuted }}>{help}</Text>
+        </View>
+        {control}
+      </View>
+    )
+  }
+  return (
+    <View style={[styles.timeLimitToggleRow, { gap: 12, marginTop: 6 }]}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.timeLimitToggleLabel}>Record video</Text>
+        <Text style={styles.fieldLabelHint}>{help}</Text>
+      </View>
+      {control}
+    </View>
+  )
+}
+
 // Free session's optional attached sequence: the same route picker/creator as
 // a Sequence block, but with no attempts/rest/variation fields — the route is
 // just shown to the athlete for reference while they climb freely.
@@ -3294,6 +3326,8 @@ function FreeSessionFields({ block, onUpdate }: { block: FreeSessionBlock; onUpd
 
   return (
     <>
+      {/* The spray-wall blocks have their own screen, with its own Film button. */}
+      {!isSprayBlock(block) && <RecordVideoField value={!!block.recordVideo} onChange={(v) => update({ recordVideo: v })} />}
       <DescField value={block.description} onChange={(v) => update({ description: v })} placeholder="What will athletes do during this session?" />
 
       <Text style={styles.fieldLabel}>

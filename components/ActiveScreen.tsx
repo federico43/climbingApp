@@ -1,13 +1,16 @@
 import { TimerRing } from "@/components/IntervalVisuals"
-import { StartBar } from "@/components/paper"
+import { StartBar, usePaper } from "@/components/paper"
+import { BigCircle, StrokeIcon } from "@/components/project/CoachParts"
 import { PartHero } from "@/components/workout/WorkoutHero"
-import { StepList } from "@/components/workout/Steps"
+import { StepScroll } from "@/components/workout/Steps"
+import { font } from "@/theme/paper/tokens"
 import { noteSteps, type NoteChip } from "@/utils/blockNotes"
 import { useHeaderBack } from "@/utils/blockTimer"
+import { clipsLabel, filmLine, filmSize } from "@/utils/freeSession"
 import { fitDialSize } from "@/utils/timerDial"
 import { Ionicons } from "@expo/vector-icons"
 import React, { useState } from "react"
-import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native"
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native"
 
 type IconName = React.ComponentProps<typeof Ionicons>["name"]
 type RingProps = React.ComponentProps<typeof TimerRing>
@@ -20,7 +23,12 @@ type RingProps = React.ComponentProps<typeof TimerRing>
 // bar that ends the part, with what comes next on its mono line.
 // With `children` (e.g. the spray wall viewer) they take the room and the
 // dial, if any, sits small under them.
-export function ActiveScreen({ title, meta, onBack, notes, words, chips, ring, action, children }: {
+// With `film` (a Free session the coach set to record video, Federico
+// 2026-12-23) Project bouldering's green Film circle sits over the bar, as
+// big as the room allows, with the clips saved so far under it; beside the
+// dial when there is one, and small at the bar's left with `children`, so
+// the wall keeps its size.
+export function ActiveScreen({ title, meta, onBack, notes, words, chips, ring, film, action, children }: {
   title: string
   /** Level 2 under the name, e.g. "8:00 total". */
   meta?: string | null
@@ -33,12 +41,15 @@ export function ActiveScreen({ title, meta, onBack, notes, words, chips, ring, a
   chips?: Record<number, NoteChip[]>
   /** The dial; ActiveScreen sizes it. What comes next goes on the bar, not under the dial. */
   ring?: Omit<RingProps, "size" | "next">
+  /** The green Film circle: opens the camera. `saved`: clips filmed so far. */
+  film?: { saved: number; onPress: () => void }
   /** The ink bar at the bottom. `next`: what comes after it, e.g. "one question". */
   action: { label: string; next?: string; icon?: IconName; onPress: () => void }
   children?: React.ReactNode
 }) {
   const { height: windowH } = useWindowDimensions()
-  const [size, setSize] = useState(0)
+  const t = usePaper()
+  const [area, setArea] = useState({ w: 0, h: 0 })
   useHeaderBack(onBack)
   const steps = noteSteps(notes)
 
@@ -47,18 +58,15 @@ export function ActiveScreen({ title, meta, onBack, notes, words, chips, ring, a
       <PartHero title={title} l2={meta} />
       {steps.length > 0 && (
         // Long steps scroll inside the top third, so the dial keeps its room
-        // (with no dial they take it).
-        <ScrollView
-          style={ring || children ? { flexGrow: 0, maxHeight: Math.round(windowH * 0.3) } : { flex: 1 }}
-          contentContainerStyle={{ paddingTop: 12 }}
-          showsVerticalScrollIndicator={false}
-        >
-          <StepList steps={steps} words={words} chips={chips} />
-        </ScrollView>
+        // (with no dial they take it). A short phone gives the Film circle more.
+        <StepScroll
+          steps={steps}
+          words={words}
+          chips={chips}
+          maxHeight={ring || children || film ? Math.round(windowH * (film && windowH < 700 ? 0.24 : 0.3)) : undefined}
+        />
       )}
-      {!ring && !children ? (
-        steps.length === 0 && <View style={{ flex: 1 }} />
-      ) : children ? (
+      {children ? (
         <>
           <View style={styles.children}>{children}</View>
           {ring && (
@@ -67,33 +75,52 @@ export function ActiveScreen({ title, meta, onBack, notes, words, chips, ring, a
             </View>
           )}
         </>
-      ) : (
+      ) : ring || film ? (
         <View
           style={styles.ringArea}
           onLayout={(e) => {
-            const { width, height } = e.nativeEvent.layout
-            setSize(fitDialSize(width - 32, height - 16))
+            const { width: w, height: h } = e.nativeEvent.layout
+            setArea((a) => (Math.abs(a.w - w) < 1 && Math.abs(a.h - h) < 1 ? a : { w, h }))
           }}
         >
-          {ring && size > 0 && <TimerRing {...ring} size={size} />}
+          {area.h > 0 && (film ? (
+            <>
+              <View style={styles.filmRow}>
+                {ring && <TimerRing {...ring} size={FILM_DIAL} />}
+                <BigCircle size={filmSize(area.w, area.h, ring ? FILM_DIAL_W : 0)} label="Film" film onPress={film.onPress} />
+              </View>
+              <View style={styles.filmLine}>
+                {film.saved > 0 && <StrokeIcon name="check" size={17} color={t.mintText} width={2.8} />}
+                <Text style={{ fontFamily: font.body, fontSize: 15, lineHeight: 20, color: t.ink }} numberOfLines={1}>{filmLine(film.saved)}</Text>
+              </View>
+            </>
+          ) : ring && <TimerRing {...ring} size={fitDialSize(area.w - 32, area.h - 16)} />)}
         </View>
-      )}
+      ) : steps.length === 0 && <View style={{ flex: 1 }} />}
       <View style={styles.footer}>
+        {film && !!children && <BigCircle size={72} label="Film" film onPress={film.onPress} />}
         <StartBar
           label={action.label}
-          sub={action.next ? `Next · ${action.next}` : undefined}
+          sub={film && children && film.saved > 0 ? `${clipsLabel(film.saved)} saved` : action.next ? `Next · ${action.next}` : undefined}
           icon={action.icon ?? "checkmark"}
           onPress={action.onPress}
+          style={{ flex: 1 }}
         />
       </View>
     </View>
   )
 }
 
+// The count-up dial beside the Film circle (the dial look starts at 120).
+const FILM_DIAL = 150
+const FILM_DIAL_W = 172 // with its ticks
+
 const styles = StyleSheet.create({
   root: { flex: 1 },
   children: { flex: 1, marginTop: 12 },
   ringSmall: { alignItems: "center", paddingTop: 8 },
   ringArea: { flex: 1, alignItems: "center", justifyContent: "center" },
-  footer: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 },
+  filmRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 20 },
+  filmLine: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 10 },
+  footer: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 },
 })

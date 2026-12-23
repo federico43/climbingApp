@@ -143,6 +143,40 @@ export function MintBar({ label, onPress, style }: { label: string; onPress: () 
   )
 }
 
+// The green circle with a hard offset: Film, Step back, End now. Also a Free
+// session's Film button (components/ActiveScreen.tsx), at the size its screen
+// has room for; the icon and the word scale with it.
+export function BigCircle({ size, label, caption, film, onPress }: { size: number; label: string; caption?: string | null; film: boolean; onPress: () => void }) {
+  const t = usePaper()
+  const dark = t.mode === "dark"
+  const small = size < 100
+  const word = size >= 180 ? 40 : small ? 18 : 34
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={caption ? `${label}, ${caption}` : label} style={{ width: size, height: size + 6 }}>
+      {({ pressed }) => (
+        <>
+          <View style={{ position: "absolute", top: 6, width: size, height: size, borderRadius: size / 2, backgroundColor: dark ? "#2F9E63" : t.ink }} />
+          <View
+            style={{
+              width: size, height: size, borderRadius: size / 2, backgroundColor: t.mint, alignItems: "center", justifyContent: "center",
+              gap: size >= 180 ? 10 : small ? 1 : 6, transform: [{ translateY: pressed ? 4 : 0 }],
+            }}
+          >
+            {film && <StrokeIcon name="camera" size={size >= 180 ? 40 : small ? 24 : 34} color="#121014" />}
+            <Text
+              maxFontSizeMultiplier={small ? 1.1 : undefined}
+              style={{ fontFamily: font.poster, fontSize: word, lineHeight: word * 0.95, color: "#121014", textTransform: "uppercase", textAlign: "center", paddingTop: small ? 2 : 4 }}
+            >
+              {label}
+            </Text>
+            {!!caption && <Text style={{ maxWidth: 150, fontFamily: font.body, fontSize: 15, lineHeight: 19, color: "#121014", textAlign: "center" }}>{caption}</Text>}
+          </View>
+        </>
+      )}
+    </Pressable>
+  )
+}
+
 // Slab / vertical / overhang, as on the design's wall-angle tiles.
 const WALL_PATH: Record<Wall, { d: string; cx: number; cy: number }> = {
   slab: { d: "M38 44L22 6", cx: 40, cy: 26 },

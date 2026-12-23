@@ -9,6 +9,7 @@ import { coachLine, isCoachEvent } from "@/utils/projectCoach"
 import { Ionicons } from "@expo/vector-icons"
 import { useEffect, useState } from "react"
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import { clipsLabel, clipsOf } from "@/utils/freeSession"
 import { isSprayBlock } from "@/utils/sprayBlocks"
 import { withoutRedoneRounds } from "@/utils/scRedo"
 
@@ -145,7 +146,10 @@ function summarizeSession(session: SessionRow, attempts: any[]): SessionSummary 
         ? coachLine(blockAttempts.map((a: any) => a.pe), blockAttempts.filter((a: any) => a.videoId).length)
         : block.type === "project_bouldering" && !block.coached && blockAttempts.some((a: any) => a.pbv === PROJECT_V2)
           ? projectLine(blockAttempts)
-          : undefined,
+          // A free session's clips aren't sends: say how many there are.
+          : block.type === "free_session" && clipsOf(blockAttempts).length > 0
+            ? clipsLabel(clipsOf(blockAttempts).length)
+            : undefined,
       sends: blockAttempts.filter((a: any) => a.success).length,
       total: blockAttempts.length,
     }
