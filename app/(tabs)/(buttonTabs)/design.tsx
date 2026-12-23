@@ -7,8 +7,9 @@ import { ScalePressable } from "@/components/ScalePressable"
 import { ScreenEntry } from "@/components/ScreenEntry"
 import { ScreenGradient } from "@/components/ScreenGradient"
 import { SettingsButton } from "@/components/SettingsButton"
-import { AthleteDetail } from "@/components/coach/AthleteDetail"
+import { AthleteDetail, type AthleteTab } from "@/components/coach/AthleteDetail"
 import { RosterList } from "@/components/coach/RosterList"
+import { useAthleteScale } from "@/hooks/useAthleteScale"
 import { useCoachRoster } from "@/hooks/useCoachRoster"
 import { filterRoster, INACTIVE_STEPS, type RosterFilter } from "@/utils/coachRoster"
 import AsyncStorage from "@react-native-async-storage/async-storage"
@@ -71,6 +72,7 @@ export default function DesignScreen() {
   function select(id: string) {
     setSelectedId(id)
     setDetailOpen(true)
+    setOpenTab(null)
     AsyncStorage.setItem(LAST_ATHLETE_KEY, id).catch(() => {})
   }
 
@@ -78,7 +80,7 @@ export default function DesignScreen() {
   const phoneDetail = !isWide && detailOpen && !!selectedId
   useEffect(() => {
     if (!phoneDetail) return
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => { setDetailOpen(false); return true })
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => { setDetailOpen(false); setOpenTab(null); return true })
     return () => sub.remove()
   }, [phoneDetail])
 
@@ -105,6 +107,11 @@ export default function DesignScreen() {
     [roster.summaries, query, filter, inactiveDays],
   )
   const selected = roster.athletes.find((a) => a.$id === selectedId) ?? null
+  // Their page shows their gym's colours, not the coach's (docs/own-gym.md).
+  // It mounts again when those change, so nothing keeps the old names.
+  const scaleKey = useAthleteScale(isWide || phoneDetail ? selected : null)
+  // The section they were on, kept through that.
+  const [openTab, setOpenTab] = useState<{ id: string; tab: AthleteTab } | null>(null)
 
   // Pull-to-refresh on an athlete: their page loads again from the server.
   const [detailReloads, setDetailReloads] = useState(0)
@@ -172,20 +179,24 @@ export default function DesignScreen() {
   // poster is the page headline.
   const paperWide = !!P && isWide
 
-  const detail = selected && (
+  const detail = selected && (scaleKey === null ? (
+    <View style={styles.center}><ActivityIndicator color={C.green} /></View>
+  ) : (
     <AthleteDetail
-      key={`${selected.$id}:${detailReloads}`}
+      key={`${selected.$id}:${detailReloads}:${scaleKey}`}
+      initialTab={openTab?.id === selected.$id ? openTab.tab : undefined}
+      onTab={(tab) => setOpenTab({ id: selected.$id, tab })}
       athlete={selected}
       roster={roster.athletes}
       split={split}
       wide={isWide}
-      onBack={isWide ? undefined : () => setDetailOpen(false)}
+      onBack={isWide ? undefined : () => { setDetailOpen(false); setOpenTab(null) }}
       onChanged={refresh}
-      onRefresh={() => { freshReads(); setDetailReloads((n) => n + 1); refresh() }}
+      onRefresh={() => { freshReads(); setOpenTab(null); setDetailReloads((n) => n + 1); refresh() }}
       toolbar={paperWide ? toolButtons : undefined}
       underStatusBar={!!P && !isWide}
     />
-  )
+  ))
 
   const activeCount = roster.summaries.filter((a) => a.active).length
   return (

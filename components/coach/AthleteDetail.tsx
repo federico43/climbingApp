@@ -45,7 +45,8 @@ import { useCallback, useEffect, useState } from "react"
 import { ActivityIndicator, Animated, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
-type Tab = "overview" | "stats" | "templates" | "videos" | "home"
+export type AthleteTab = "overview" | "stats" | "templates" | "videos" | "home"
+type Tab = AthleteTab
 const TABS: { key: Tab; label: string }[] = [
   { key: "overview", label: "Overview" },
   { key: "stats", label: "Stats" },
@@ -76,6 +77,8 @@ export function AthleteDetail({
   onRefresh,
   toolbar,
   underStatusBar,
+  initialTab = "overview",
+  onTab,
 }: {
   athlete: AppUser
   roster: AppUser[]
@@ -91,6 +94,10 @@ export function AthleteDetail({
   // Paper, phone: the page runs under the status bar (its melt starts at
   // the top edge) and keeps the inset itself.
   underStatusBar?: boolean
+  // The section to open on, and which one the coach opens (kept by the
+  // parent when the page mounts again for the athlete's new colours).
+  initialTab?: AthleteTab
+  onTab?: (tab: AthleteTab) => void
 }) {
   const C = useC()
   const P = usePaperScope()
@@ -112,10 +119,11 @@ export function AthleteDetail({
   // Paper: the page's sections (design chat 2026-11-22). A section mounts
   // the first time it's opened, so Templates and Videos only read Appwrite
   // when the coach looks at them, then stay mounted.
-  const [tab, setTab] = useState<Tab>("overview")
-  const [seen, setSeen] = useState<Set<Tab>>(() => new Set<Tab>(["overview"]))
+  const [tab, setTab] = useState<Tab>(initialTab)
+  const [seen, setSeen] = useState<Set<Tab>>(() => new Set<Tab>(["overview", initialTab]))
   function openTab(t: Tab) {
     setTab(t)
+    onTab?.(t)
     setSeen((prev) => (prev.has(t) ? prev : new Set(prev).add(t)))
   }
 
