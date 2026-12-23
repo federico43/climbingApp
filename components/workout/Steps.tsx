@@ -1,6 +1,9 @@
 import { usePaper } from "@/theme/paper/PaperThemeProvider"
 import { font } from "@/theme/paper/tokens"
 import { noteParts, slideAt, type NoteChip } from "@/utils/blockNotes"
+import { moreBelow } from "@/utils/freeSession"
+import { Ionicons } from "@expo/vector-icons"
+import { LinearGradient } from "expo-linear-gradient"
 import React, { useState } from "react"
 import { NativeScrollEvent, NativeSyntheticEvent, ScrollView, Text, useWindowDimensions, View } from "react-native"
 
@@ -49,6 +52,52 @@ export function StepList({ steps, words, chips, style }: {
           </View>
         </View>
       ))}
+    </View>
+  )
+}
+
+// How tall the fade over cut-off steps is (Federico 2026-12-23: "larger,
+// more visible"): about three lines, solid paper at its foot, with an arrow.
+const FADE = 96
+
+// The StepList of a running part, scrolling when it's longer than its room:
+// while there's more to read, the steps fade into the paper with an arrow
+// down; at the end the fade goes. With no `maxHeight` it takes the room left.
+export function StepScroll({ maxHeight, ...list }: {
+  steps: string[]
+  words?: string[]
+  chips?: Record<number, NoteChip[]>
+  maxHeight?: number
+}) {
+  const t = usePaper()
+  const [content, setContent] = useState(0)
+  const [viewport, setViewport] = useState(0)
+  const [y, setY] = useState(0)
+  const more = moreBelow(content, viewport, y)
+  const clear = `${t.paper}00`
+  return (
+    <View style={maxHeight ? { maxHeight } : { flex: 1 }}>
+      <ScrollView
+        style={maxHeight ? { flexGrow: 0 } : { flex: 1 }}
+        contentContainerStyle={{ paddingTop: 12 }}
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={32}
+        onLayout={(e) => setViewport(e.nativeEvent.layout.height)}
+        onContentSizeChange={(_, h) => setContent(h)}
+        onScroll={(e) => setY(e.nativeEvent.contentOffset.y)}
+      >
+        <StepList {...list} />
+      </ScrollView>
+      {more && (
+        <LinearGradient
+          pointerEvents="none"
+          colors={[clear, `${t.paper}D9`, t.paper]}
+          locations={[0, 0.55, 0.8]}
+          style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: FADE, alignItems: "center", justifyContent: "flex-end" }}
+        >
+          <Ionicons name="chevron-down" size={22} color={t.ink} />
+        </LinearGradient>
+      )}
     </View>
   )
 }

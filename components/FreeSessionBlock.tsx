@@ -5,16 +5,21 @@ import { useC, useSheet } from "@/theme/paper/legacy"
 import { StartBar, usePaper } from "@/components/paper"
 import { SettingName } from "@/components/paper/PaperRows"
 import { font } from "@/theme/paper/tokens"
+import VideoRecorder from "@/components/VideoRecorder"
 import { SprayWallViewer } from "@/components/SprayWallViewer"
 import { shared_stylesSheet, TopBar } from "@/utils/BlockStyles"
 import type { Attempt } from "@/hooks/WorkoutHook"
 import React, { useEffect, useMemo, useRef, useState } from "react"
-import { ScrollView, TextInput, View } from "react-native"
+import { ScrollView, StyleSheet, TextInput, View } from "react-native"
 import { useNextBlockLabel, useNextBlockSub } from "@/utils/blockNav"
 import { usePauseClock } from "@/hooks/usePauseClock"
 import { useBlockSecondsLeft, useBlockTimer } from "@/utils/blockTimer"
 import { timerColor } from "@/components/IntervalVisuals"
 import { clockText } from "@/utils/timerDial"
+import { clipsOf } from "@/utils/freeSession"
+import { saveVideoLocally } from "@/utils/saveVideo"
+import { ID } from "appwrite"
+import * as Haptics from "expo-haptics"
 
 const WALL_IMAGE = require("@/assets/images/spraywall.jpg")
 
@@ -41,10 +46,13 @@ interface Block {
   // A plan block the athlete may leave out today (Mental's Fall practice,
   // utils/planDrills.ts): "Not today" on its first screen skips it.
   skippable?: boolean
+  // The coach's "Record video": a green Film button while the block runs.
+  recordVideo?: boolean
 }
 
 interface Props {
   block: Block
+  attempts?: Attempt[]   // this block's
   goToNextBlock?: () => void
   goToPreviousBlock?: () => void
   skipBlock?: () => void
@@ -67,7 +75,7 @@ function formatElapsed(seconds: number): string {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, skipBlock, logAttempt }: Props) {
+export function FreeSessionBlock({ block, attempts = [], goToNextBlock, goToPreviousBlock, skipBlock, logAttempt }: Props) {
   const C = useC()
   const shared_styles = useSheet(shared_stylesSheet)
   const t = usePaper()
@@ -78,6 +86,8 @@ export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, skip
   const startTimeRef = useRef<number | null>(null)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [note, setNote] = useState("")
+  const [filming, setFilming] = useState(false)
+  const saved = clipsOf(attempts).length
   // With a time limit the clock is the workout header's timer pill (it beeps
   // at 0:00); with none, the dial here counts up (pausable).
   const limitSec = (block.timeLimit ?? 0) * 60
@@ -128,6 +138,16 @@ export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, skip
     setPhase(next)
   }
 
+  // A clip: saved (and sent to the coach) when the camera closes, and logged
+  // as an attempt with its videoId, like Project bouldering's.
+  function onVideo(uri: string) {
+    setFilming(false)
+    const rowId = ID.unique()
+    saveVideoLocally(uri, "free_session", { projectName: `${block.blockName || "Free session"} · clip ${saved + 1}`, rowId })
+    logAttempt?.({ success: true, videoId: rowId })
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
+  }
+
   function finish() {
     if (note.trim()) {
       logAttempt?.({ success: true, notes: note.trim() })
@@ -159,15 +179,17 @@ export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, skip
     // timer ring counts up, one lap a minute. Back goes to the intro and
     // drops the timer, like route exploration's.
     return (
+      <View style={{ flex: 1 }}>
       <ActiveScreen
         title={block.blockName || "Free session"}
         meta={hasLimit ? `${clockText(limitSec)} total` : null}
-        onBack={() => { stop("intro"); setElapsed(0) }}
+        onBack={filming ? () => setFilming(false) : () => { stop("intro"); setElapsed(0) }}
+        film={block.recordVideo ? { saved, onPress: () => setFilming(true) } : undefined}
         notes={block.description}
         ring={hasLimit ? undefined : {
           fill: ((elapsed % 60) / 60) * 100,
           color: timerColor(C, "work"),
-          title: "Session · so far",
+          title: block.recordVideo ? "So far" : "Session · so far",
           seconds: elapsed,
           text: clockText(elapsed),
           glow: true,
@@ -186,6 +208,13 @@ export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, skip
           />
         ) : null}
       </ActiveScreen>
+      {/* Under the workout header, like Project bouldering's: the block's clock stays in view. */}
+      {filming && (
+        <View style={styles.camera}>
+          <VideoRecorder onFinish={onVideo} onClose={() => setFilming(false)} />
+        </View>
+      )}
+      </View>
     )
   }
 
@@ -221,3 +250,7 @@ export function FreeSessionBlock({ block, goToNextBlock, goToPreviousBlock, skip
     </View>
   )
 }
+
+const styles = StyleSheet.create({
+  camera: { ...StyleSheet.absoluteFillObject, zIndex: 10, backgroundColor: "#000" },
+})

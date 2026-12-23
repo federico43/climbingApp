@@ -173,6 +173,7 @@ export function BlockRenderer({
       return (
         <FreeSessionBlock
           block={block as any}
+          attempts={blockAttempts}
           logAttempt={logAttempt}
           goToNextBlock={goToNextBlock}
           goToPreviousBlock={onPrevBlock}

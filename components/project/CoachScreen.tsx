@@ -6,7 +6,7 @@ import { NOTHING_YET, type Choice, type CoachEvent, type Screen } from "@/utils/
 import { useState } from "react"
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native"
 import { artTint, CardArt } from "./CardArt"
-import { HiSentence, MintBar, StrokeIcon } from "./CoachParts"
+import { BigCircle, HiSentence, MintBar, StrokeIcon } from "./CoachParts"
 
 // One screen of the coach (Federico's design 2026-12-08, Player.dc.html):
 // big type, one idea per screen, no subtitles on the options. A circle to
@@ -97,30 +97,6 @@ export function CoachScreen({ screen, onEvent, onFilm }: {
       {s.kind === "chips" && <Chips key={`${s.title}|${s.eyebrow}`} screen={s} top={top} onEvent={onEvent} />}
     </ScrollView>
     </View>
-  )
-}
-
-function BigCircle({ size, label, caption, film, onPress }: { size: number; label: string; caption: string | null; film: boolean; onPress: () => void }) {
-  const t = usePaper()
-  const dark = t.mode === "dark"
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={caption ? `${label}, ${caption}` : label} style={{ width: size, height: size + 6 }}>
-      {({ pressed }) => (
-        <>
-          <View style={{ position: "absolute", top: 6, width: size, height: size, borderRadius: size / 2, backgroundColor: dark ? "#2F9E63" : t.ink }} />
-          <View
-            style={{
-              width: size, height: size, borderRadius: size / 2, backgroundColor: t.mint, alignItems: "center", justifyContent: "center", gap: 10,
-              transform: [{ translateY: pressed ? 4 : 0 }],
-            }}
-          >
-            {film && <StrokeIcon name="camera" size={40} color="#121014" />}
-            <Text style={{ fontFamily: font.poster, fontSize: 40, lineHeight: 38, color: "#121014", textTransform: "uppercase", textAlign: "center", paddingTop: 4 }}>{label}</Text>
-            {!!caption && <Text style={{ maxWidth: 150, fontFamily: font.body, fontSize: 15, lineHeight: 19, color: "#121014", textAlign: "center" }}>{caption}</Text>}
-          </View>
-        </>
-      )}
-    </Pressable>
   )
 }
 
