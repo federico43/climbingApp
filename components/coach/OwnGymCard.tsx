@@ -98,7 +98,7 @@ export function OwnGymCard({ athlete, onChanged }: { athlete: AppUser; onChanged
           )}
           {status?.gym && (
             <SettingHelp style={{ marginTop: 0 }}>
-              {`Grades you pick for ${name} are their colours by position: Orange is their 1st (${status.gym.colours[0]?.name}), Blue their 2nd (${status.gym.colours[1]?.name}), and so on.`}
+              {`Grades on ${name}'s page show in these colours.`}
             </SettingHelp>
           )}
           {!picked && (

@@ -2,12 +2,13 @@
 // the coach switched it on, the gym they picked, and its colours. Applying
 // it swaps the app's colour scale (utils/boulderColours.ts) and the walls /
 // sequences shown (utils/gymScope.ts). A coach's phone stays on Soul unless
-// their own row has the switch on.
+// their own row has the switch on. While the coach has an athlete's page open,
+// that athlete's colours are used instead (viewAthleteScale).
 // The last gym is kept on the phone, so colours are right before (or
 // without) a connection.
 
 import { getGym, type Gym } from "@/services/gyms"
-import { setActiveScale } from "@/utils/boulderColours"
+import { setActiveScale, type BoulderLevelOption } from "@/utils/boulderColours"
 import { effectiveGymId, gymAccessOn, gymScaleOptions, gymSetupPending, type GymFields } from "@/utils/gymScale"
 import { setCurrentGymId } from "@/utils/gymScope"
 import AsyncStorage from "@react-native-async-storage/async-storage"
@@ -25,10 +26,39 @@ const CACHE_KEY = "own-gym:last"
 let state: GymState = { access: false, pending: false, gymId: null, gym: null, version: 0 }
 const listeners = new Set<() => void>()
 
+// The athlete whose page the coach has open: their colours (null = Trepa's
+// defaults), or undefined when no athlete's page is open.
+let viewed: { scale: BoulderLevelOption[] | null } | undefined
+
+// The open athlete's colours win over the signed-in user's own. The coach
+// picks sequences from Soul's walls only (docs/own-gym.md), so the coach's
+// own gym's walls stay out of an athlete's workout too.
+function applyScale() {
+  if (viewed) {
+    setCurrentGymId(null)
+    setActiveScale(viewed.scale)
+    return
+  }
+  setCurrentGymId(state.gymId)
+  setActiveScale(state.gym ? gymScaleOptions(state.gym.colours) : null)
+}
+
+// The coach opened an athlete's page (hooks/useAthleteScale.ts). No gym, or
+// none set up yet → the default colours, whatever the coach's own gym is.
+export function viewAthleteScale(gym: Gym | null): void {
+  viewed = { scale: gym && gym.colours.length > 0 ? gymScaleOptions(gym.colours) : null }
+  applyScale()
+}
+
+// The coach left it: back to their own colours.
+export function clearAthleteScale(): void {
+  viewed = undefined
+  applyScale()
+}
+
 function set(next: Omit<GymState, "version">) {
   state = { ...next, version: state.version + 1 }
-  setCurrentGymId(next.gymId)
-  setActiveScale(next.gym ? gymScaleOptions(next.gym.colours) : null)
+  applyScale()
   listeners.forEach((l) => l())
 }
 
@@ -78,6 +108,7 @@ export async function applyGymFromRow(row: GymFields | null | undefined): Promis
 
 // Signed out: back to Soul.
 export function resetGym(): void {
+  viewed = undefined
   set({ access: false, pending: false, gymId: null, gym: null })
   remember(null)
 }
