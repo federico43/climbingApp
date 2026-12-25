@@ -3,7 +3,8 @@ import { OutlineButton } from "@/components/home/day/parts"
 import { ScreenGradient } from "@/components/ScreenGradient"
 import { SessionDetail, sessionDateKey } from "@/components/SessionDetailModal"
 import { useAuth } from "@/components/auth-context"
-import { getSessionById, getSessionBefore, type SessionRow } from "@/services/BoulderGraphService"
+import { getSessionById, getSessionBefore, getUsers, type AppUser, type SessionRow } from "@/services/BoulderGraphService"
+import { useAthleteScale } from "@/hooks/useAthleteScale"
 import { usePaper } from "@/theme/paper/PaperThemeProvider"
 import { font } from "@/theme/paper/tokens"
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router"
@@ -15,7 +16,7 @@ import { SafeAreaView } from "react-native-safe-area-context"
 // completed" push opens (components/WorkoutNotificationRouter.tsx). The same
 // content as a day opened from the athlete's Recent activity, for that
 // session only. A screen and not a Modal, so it can't clash with a sheet the
-// coach had open. One read: the session.
+// coach had open. The colours are the athlete's gym's, as on their page.
 
 type Params = { athleteId?: string; at?: string; sessionId?: string; athleteName?: string; workoutName?: string }
 
@@ -40,14 +41,19 @@ function Review({ params }: { params: Params }) {
   }, [router])
 
   const [tries, setTries] = useState(0)
+  const [athlete, setAthlete] = useState<AppUser | null>(null)
+  const scaleKey = useAthleteScale(athlete)
   useEffect(() => {
     let cancelled = false
     const load = sessionId ? getSessionById(sessionId)
       : athleteId ? getSessionBefore(athleteId, Number(at) || Date.now())
         : Promise.resolve(null)
     load
-      .then((row) => {
+      .then(async (row) => {
+        // Their row picks the colours; without it the page still opens.
+        const user = row ? await getUsers(row.userId) : null
         if (cancelled) return
+        setAthlete((user as unknown as AppUser) ?? null)
         setSession(row)
         setState(row ? "ready" : "missing")
       })
@@ -58,10 +64,11 @@ function Review({ params }: { params: Params }) {
     return () => { cancelled = true }
   }, [sessionId, athleteId, at, tries])
 
-  if (session) {
+  if (session && (!athlete || scaleKey)) {
     return (
       <ScreenGradient>
         <SessionDetail
+          key={scaleKey ?? "default"}
           date={sessionDateKey(session)}
           sessions={[session]}
           who={athleteName}
@@ -70,6 +77,7 @@ function Review({ params }: { params: Params }) {
           onUpdated={setSession}
           canGiveFeedback
           workoutName={() => workoutName ?? null}
+          onOpenPlan={() => router.navigate({ pathname: "/(tabs)/(buttonTabs)/design", params: { athleteId: session.userId, at: String(Date.now()) } } as any)}
           onOpenExercise={athleteId ? (name) => router.push({ pathname: "/(tabs)/(buttonTabs)/exerciseProgress", params: { name, athleteId } }) : undefined}
         />
       </ScreenGradient>
@@ -81,7 +89,7 @@ function Review({ params }: { params: Params }) {
       <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
         <ScreenTop name={athleteName ?? "Review"} hero={workoutName ?? "Workout"} onBack={back} />
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 16, padding: 24 }}>
-          {state === "loading" ? <ActivityIndicator color={t.ink} /> : (
+          {state === "loading" || state === "ready" ? <ActivityIndicator color={t.ink} /> : (
             <>
               <Text style={{ fontFamily: font.body, fontSize: 15, color: t.muted, textAlign: "center" }}>
                 {state === "missing" ? "This workout isn't there any more." : "Couldn't load this workout. Check your connection."}
