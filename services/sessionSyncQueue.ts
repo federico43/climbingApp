@@ -101,7 +101,7 @@ async function run(): Promise<void> {
   const result = await flushPendingSessions(q, {
     currentUserId,
     save: (entry) => saveSession(entry.data, entry.userId ?? currentUserId, entry.id),
-    notify: (entry) => sendWorkoutCompletedNotification(entry.notify?.protocolName ?? ""),
+    notify: (entry) => sendWorkoutCompletedNotification(entry.notify?.protocolName ?? "", entry.id),
     homework: (entry) => makeLeftHomework({ id: entry.id, ...entry.homework! }),
     update: async (entry) => save((await load()).map((e) => (e.id === entry.id ? entry : e))),
     remove: async (id) => save((await load()).filter((e) => e.id !== id)),
