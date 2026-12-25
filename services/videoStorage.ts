@@ -39,6 +39,9 @@ export interface VideoMeta {
   grade?: string
   durationSec?: number
   imported?: boolean
+  // Whose clip it is, when a coach adds one for an athlete
+  // (services/coachUpload.ts). Default: the signed-in user.
+  athleteId?: string
 }
 
 interface PresignResult { uploadUrl: string; publicUrl: string; key: string; contentType: string }
@@ -76,8 +79,8 @@ async function requestUploadUrl(ext: string, kind: "video" | "image" = "video"):
 // Save the metadata row (the bytes are already in R2). `thumb`: the clip's
 // picture and size (utils/videoThumb.ts), when it could be made.
 export async function createVideoRow(url: string, key: string, meta: VideoMeta, thumb?: string | null): Promise<VideoRow> {
-  const user = await account.get()
-  const data: any = { userId: user.$id, url, key }
+  const userId = meta.athleteId ?? (await account.get()).$id
+  const data: any = { userId, url, key }
   if (meta.blockType) data.blockType = meta.blockType
   if (meta.projectId) data.projectId = meta.projectId
   if (meta.projectName) data.projectName = meta.projectName
@@ -108,15 +111,22 @@ export async function createVideoRow(url: string, key: string, meta: VideoMeta, 
 // sees) only ran whenever the athlete reopened the app — or never, if the
 // app was killed. A foreground upload that gets cut off just fails, and the
 // upload queue (services/videoUploadQueue.ts) retries it with a fresh URL.
-export async function putVideoObject(localUri: string): Promise<{ url: string; key: string }> {
+// `onProgress` gets the share of the file sent so far (0-1).
+export async function putVideoObject(localUri: string, onProgress?: (fraction: number) => void): Promise<{ url: string; key: string }> {
   const { uploadUrl, publicUrl, key, contentType } = await requestUploadUrl(videoExtOf(localUri))
   const startedAt = Date.now()
-  const result = await FileSystem.uploadAsync(uploadUrl, localUri, {
+  const options: FileSystem.FileSystemUploadOptions = {
     httpMethod: "PUT",
     uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
     sessionType: FileSystem.FileSystemSessionType.FOREGROUND,
     headers: { "Content-Type": contentType },
-  })
+  }
+  const result = onProgress
+    ? await FileSystem.createUploadTask(uploadUrl, localUri, options, ({ totalBytesSent, totalBytesExpectedToSend }) => {
+        if (totalBytesExpectedToSend > 0) onProgress(Math.min(1, totalBytesSent / totalBytesExpectedToSend))
+      }).uploadAsync()
+    : await FileSystem.uploadAsync(uploadUrl, localUri, options)
+  if (!result) throw new Error("The upload was cancelled")
   console.log("[upload] R2 PUT returned after", Date.now() - startedAt, "ms, status:", result.status)
   if (result.status < 200 || result.status >= 300) {
     throw new Error(`R2 upload failed (${result.status})`)
@@ -156,7 +166,8 @@ export async function getVideoById(id: string): Promise<VideoRow | null> {
   }
 }
 
-// Athlete's own clips.
+// Athlete's own clips, including those their coach added for them. Screens
+// the athlete sees hide those until there's feedback (utils/coachClips.ts).
 export async function getMyVideos(): Promise<VideoRow[]> {
   const user = await account.get()
   return getVideosByUserId(user.$id)
@@ -167,7 +178,7 @@ export async function deleteVideoRow(id: string): Promise<void> {
 }
 
 // Ask the function to delete the actual file from R2 (the device has no R2 keys).
-async function deleteVideoObject(key: string): Promise<void> {
+export async function deleteVideoObject(key: string): Promise<void> {
   if (!VIDEO_PRESIGN_FUNCTION_ID || !key) return
   const execution = await functions.createExecution({
     functionId: VIDEO_PRESIGN_FUNCTION_ID,
@@ -253,9 +264,9 @@ function parseFeedbackRow(row: any): VideoFeedbackRow {
 
 // Upload the coach's recorded bubble video to R2 (same presign pipeline as
 // the athlete's clips).
-export async function uploadBubbleVideo(localUri: string): Promise<{ url: string; key: string }> {
+export async function uploadBubbleVideo(localUri: string, onProgress?: (fraction: number) => void): Promise<{ url: string; key: string }> {
   console.log("[feedback] uploadBubbleVideo:", localUri)
-  return putVideoObject(localUri)
+  return putVideoObject(localUri, onProgress)
 }
 
 export async function createVideoFeedback(params: {
