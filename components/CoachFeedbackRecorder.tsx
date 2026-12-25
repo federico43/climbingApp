@@ -6,9 +6,12 @@ import { useFeedbackReplay } from "@/hooks/useFeedbackReplay"
 import { canHoldRecordingAudio, describeRecordingAudio, holdRecordingAudio } from "@/services/recordingAudio"
 import { COACH_BUBBLE_BITRATE, RECORDING_CODEC } from "@/services/recordingQuality"
 import { getCachedVideoAspect, loadVideoAspect, VideoAspectSize } from "@/services/videoAspect"
+import { retryCoachUpload, useCoachUploads, waitForCoachUpload } from "@/services/coachUpload"
 import { sendFeedbackNotification } from "@/services/notifications"
 import { createVideoFeedback, Stroke, TimelineEvent, uploadBubbleVideo, VideoRow } from "@/services/videoStorage"
 import { elapsedLabel, formatBytes, recorderContextLine } from "@/utils/recordingAttempt"
+import { font } from "@/theme/paper/tokens"
+import { Ionicons } from "@expo/vector-icons"
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from "expo-camera"
 import Constants from "expo-constants"
 import * as Device from "expo-device"
@@ -90,6 +93,11 @@ interface Props {
   durationMs: number
   onClose: () => void
   onSent: () => void
+  // Set while the clip itself is a video the coach just added, maybe still
+  // uploading (services/coachUpload.ts): the header shows how far it is, and
+  // sending waits for it.
+  uploadId?: string
+  athleteName?: string
 }
 
 // The coach's narrated review: their camera+mic bubble records while they
@@ -107,7 +115,7 @@ export function CoachFeedbackRecorder(props: Props) {
   )
 }
 
-function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, durationMs, onClose, onSent }: Props) {
+function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, durationMs, onClose, onSent, uploadId, athleteName }: Props) {
   const C = useC()
   const styles = useSheet(stylesSheet)
   // A reload here would lose unsaved work — see utils/updateHold.ts.
@@ -143,6 +151,12 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
   const [clipPlaying, setClipPlaying] = useState(false)
   const [cameraPermission, requestCameraPermission] = useCameraPermissions()
   const [micPermission, requestMicPermission] = useMicrophonePermissions()
+  const clipUpload = useCoachUploads().find((u) => u.id === uploadId) ?? null
+  // How much of the coach's recording is up (0-1), while sending.
+  const [bubbleProgress, setBubbleProgress] = useState(0)
+  // The recording's file once it's up, so sending again after the clip (or
+  // the feedback row) failed doesn't upload it twice.
+  const sentBubbleRef = useRef<{ uri: string; url: string; key: string } | null>(null)
 
   const cameraRef = useRef<CameraView>(null)
   const timelineRef = useRef<TimelineEvent[]>([])
@@ -609,19 +623,36 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
 
   async function handleSend() {
     if (!bubbleUri) return
+    setBubbleProgress(sentBubbleRef.current?.uri === bubbleUri ? 1 : 0)
     setRecPhase("sending")
     const startedAt = Date.now()
+    // The player's own measured duration (once loaded) is more accurate
+    // than our wall-clock approximation, but that approximation is a
+    // reasonable fallback if playback metadata isn't ready yet. Read now:
+    // the player may be gone by the time the uploads end.
+    const bubbleDurationMs = bubblePlayer.duration > 0
+      ? Math.round(bubblePlayer.duration * 1000)
+      : recordedDurationMsRef.current
+    const uploadBubble = async () => {
+      const sent = sentBubbleRef.current
+      if (sent?.uri === bubbleUri) return sent
+      const file = await uploadBubbleVideo(bubbleUri, uploadId ? setBubbleProgress : undefined)
+      sentBubbleRef.current = { uri: bubbleUri, ...file }
+      setBubbleProgress(1)
+      return file
+    }
     try {
       const info = await FileSystem.getInfoAsync(bubbleUri).catch(() => null)
       dbg(`send: uploading the bubble (${formatBytes(info?.exists ? info.size : null)}, ${(recordedDurationMsRef.current / 1000).toFixed(0)}s)`)
-      const bubble = await uploadBubbleVideo(bubbleUri)
+      // Both to the end, even when one fails: a retry then only sends what's missing.
+      const [bubbleResult, clipResult] = await Promise.allSettled([
+        uploadBubble(),
+        uploadId ? waitForCoachUpload(uploadId) : Promise.resolve(video),
+      ])
+      if (bubbleResult.status === "rejected") throw bubbleResult.reason
+      if (clipResult.status === "rejected") throw clipResult.reason
+      const bubble = bubbleResult.value
       dbg("send: bubble uploaded after", Date.now() - startedAt, "ms")
-      // The player's own measured duration (once loaded) is more accurate
-      // than our wall-clock approximation, but that approximation is a
-      // reasonable fallback if playback metadata isn't ready yet.
-      const bubbleDurationMs = bubblePlayer.duration > 0
-        ? Math.round(bubblePlayer.duration * 1000)
-        : recordedDurationMsRef.current
       dbg("send: creating feedback row, timeline events:", timelineRef.current.length)
       const feedback = await createVideoFeedback({
         video,
@@ -643,6 +674,16 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
       Alert.alert("Couldn't send feedback", e?.message ?? "Please try again.")
       setRecPhase("reviewing")
     }
+  }
+
+  // Leaving while a new video and its feedback go up: the recording only
+  // exists on this screen, so a failed upload after that would lose it.
+  function handleClose() {
+    if (recPhase !== "sending" || !uploadId) { onClose(); return }
+    Alert.alert("Still sending", "If you leave and the connection drops, this feedback is lost.", [
+      { text: "Stay", style: "cancel" },
+      { text: "Leave", style: "destructive", onPress: onClose },
+    ])
   }
 
   const displayProgress = durationMs > 0 ? Math.min(1, positionMs / durationMs) : 0
@@ -749,7 +790,14 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
         )
       )}
 
-      {(recPhase === "sending" || recPhase === "sent") && (
+      {recPhase === "sending" && uploadId ? (
+        <SafeAreaView style={[StyleSheet.absoluteFill, styles.sending]} edges={["bottom"]}>
+          <Text style={styles.sendingTitle}>{`Sending to ${athleteName ?? "your athlete"}`}</Text>
+          <Text style={styles.sendingHint}>Keep the app open until both are up.</Text>
+          <SendingRow label="Their video" progress={clipUpload?.progress ?? 1} done={!clipUpload || clipUpload.status === "uploaded"} failed={clipUpload?.status === "failed"} />
+          <SendingRow label="Your feedback" progress={bubbleProgress} done={bubbleProgress >= 1} />
+        </SafeAreaView>
+      ) : (recPhase === "sending" || recPhase === "sent") && (
         <View style={[StyleSheet.absoluteFill, styles.centerFill]}>
           <ActivityIndicator color={C.green} size="large" />
         </View>
@@ -757,7 +805,7 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
 
       <SafeAreaView style={styles.chrome} edges={["top", "bottom"]} pointerEvents="box-none">
         <View style={styles.header} pointerEvents="box-none">
-          <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={8}>
+          <Pressable style={styles.closeBtn} onPress={handleClose} hitSlop={8}>
             <Text style={styles.closeBtnText}>✕</Text>
           </Pressable>
           <Text style={styles.headerTitle}>
@@ -769,7 +817,22 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
             {recPhase === "sending" && "Sending…"}
             {recPhase === "sent" && "Sent"}
           </Text>
-          <View style={{ width: 40 }} />
+          {clipUpload && clipUpload.status !== "uploaded" && recPhase !== "sending" ? (
+            <Pressable
+              style={styles.uploadPill}
+              disabled={clipUpload.status !== "failed"}
+              onPress={() => retryCoachUpload(clipUpload.id)}
+              hitSlop={8}
+              accessibilityRole={clipUpload.status === "failed" ? "button" : "text"}
+            >
+              <Ionicons name={clipUpload.status === "failed" ? "refresh" : "arrow-up"} size={14} color={C.green} />
+              <Text style={styles.uploadPillText}>
+                {clipUpload.status === "failed" ? "Retry upload" : `Uploading ${Math.round(clipUpload.progress * 100)}%`}
+              </Text>
+            </Pressable>
+          ) : (
+            <View style={{ width: 40 }} />
+          )}
         </View>
 
         {recPhase === "ready" && (
@@ -849,6 +912,23 @@ function CoachFeedbackRecorderBody({ player, video, clipFileUri, positionMs, dur
   )
 }
 
+// One of the two uploads on the sending screen.
+function SendingRow({ label, progress, done, failed }: { label: string; progress: number; done: boolean; failed?: boolean }) {
+  const styles = useSheet(stylesSheet)
+  const pct = done ? 100 : Math.min(99, Math.round(progress * 100))
+  return (
+    <View style={styles.sendingRow} accessible accessibilityLabel={`${label}, ${done ? "done" : failed ? "failed" : `${pct}%`}`}>
+      <View style={styles.sendingRowHead}>
+        <Text style={styles.sendingLabel}>{label}</Text>
+        <Text style={styles.sendingPct}>{done ? "Done" : failed ? "Failed" : `${pct}%`}</Text>
+      </View>
+      <View style={styles.sendingTrack}>
+        <View style={[styles.sendingFill, { width: `${pct}%` }]} />
+      </View>
+    </View>
+  )
+}
+
 const stylesSheet = paperSheet((C) => StyleSheet.create({
   root: { flex: 1, backgroundColor: "#000" },
   chrome: { flex: 1, justifyContent: "space-between" },
@@ -864,6 +944,22 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   },
   closeBtnText: { color: "#fff", fontSize: 15, fontWeight: "700" },
   headerTitle: { color: "#fff", fontSize: 15, fontWeight: "700" },
+
+  uploadPill: {
+    height: 32, borderRadius: 16, paddingLeft: 10, paddingRight: 12,
+    flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(14,12,18,0.72)",
+  },
+  uploadPillText: { fontFamily: font.mono, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase", color: "#F1ECE4" },
+
+  sending: { justifyContent: "flex-end", paddingHorizontal: 24, paddingBottom: 40, backgroundColor: "#0E0C12" },
+  sendingTitle: { fontFamily: font.bold, fontSize: 26, lineHeight: 32, color: "#F1ECE4" },
+  sendingHint: { marginTop: 8, marginBottom: 22, fontFamily: font.body, fontSize: 15, lineHeight: 21, color: "#CFC7DA" },
+  sendingRow: { paddingVertical: 16, borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.14)" },
+  sendingRowHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 12 },
+  sendingLabel: { fontFamily: font.bold, fontSize: 17, lineHeight: 21, color: "#F1ECE4" },
+  sendingPct: { fontFamily: font.mono, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase", color: "#B9B0C6" },
+  sendingTrack: { marginTop: 12, height: 5, borderRadius: 3, overflow: "hidden", backgroundColor: "rgba(255,255,255,0.22)" },
+  sendingFill: { height: 5, borderRadius: 3, backgroundColor: C.green },
 
   centerFill: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16, paddingHorizontal: 32 },
   hint: { color: "rgba(255,255,255,0.75)", fontSize: 15, textAlign: "center", lineHeight: 22 },

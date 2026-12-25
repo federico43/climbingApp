@@ -37,6 +37,12 @@ interface Props {
   // used when the coach taps the feedback icon directly on a clip card.
   startInFeedbackMode?: boolean
   onFeedbackSent?: () => void
+  // The clip's own file, when the caller already has it on the phone (a
+  // video the coach just added, services/coachUpload.ts): plays from it.
+  localUri?: string
+  // Set for such a clip, with whose it is: feedback waits for its upload.
+  uploadId?: string
+  athleteName?: string
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -62,7 +68,7 @@ export function VideoPlayerModal(props: Props) {
   )
 }
 
-function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, startInFeedbackMode, onFeedbackSent }: Props) {
+function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, startInFeedbackMode, onFeedbackSent, localUri, uploadId, athleteName }: Props) {
   const C = useC()
   const styles = useSheet(stylesSheet)
   const fb = useSheet(fbSheet)
@@ -112,7 +118,7 @@ function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, sta
   // the whole clip.
   //
   // undefined = still looking for a copy on the phone; null = none, stream.
-  const [fileUri, setFileUri] = useState<string | null | undefined>(video ? undefined : null)
+  const [fileUri, setFileUri] = useState<string | null | undefined>(video ? localUri : null)
   // Whole-clip download for feedback: its progress (0-1), null when none.
   const [preparing, setPreparing] = useState<number | null>(null)
   const downloadRef = useRef<{ cancel: () => void } | null>(null)
@@ -148,7 +154,7 @@ function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, sta
     setIsPlaying(false)
     setPositionMs(0)
     setDurationMs(0)
-    setFileUri(video ? undefined : null)
+    setFileUri(video ? localUri : null)
     setPreparing(null)
     setLoadStatus("idle")
     positionMsRef.current = 0
@@ -192,13 +198,15 @@ function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, sta
     let cancelled = false
     const releasePrefetch = holdPrefetch()
     markClipOpened(video.$id).catch(() => {})
-    findClipOnPhone(video)
-      .catch(() => null)
-      .then((local) => {
-        if (cancelled) return
-        setFileUri(local)
-        if (!local && startInFeedbackMode) prepareForFeedback()
-      })
+    if (!localUri) {
+      findClipOnPhone(video)
+        .catch(() => null)
+        .then((local) => {
+          if (cancelled) return
+          setFileUri(local)
+          if (!local && startInFeedbackMode) prepareForFeedback()
+        })
+    }
     return () => {
       cancelled = true
       releasePrefetch()
@@ -553,6 +561,8 @@ function VideoPlayerModalBody({ uri, title, onClose, video, canGiveFeedback, sta
           positionMs={positionMs}
           durationMs={durationMs}
           onClose={onClose}
+          uploadId={uploadId}
+          athleteName={athleteName}
           onSent={() => { onFeedbackSent?.(); setPhase("watch") }}
         />
       )}
