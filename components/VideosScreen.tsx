@@ -10,6 +10,7 @@ import { ConsumeAuth } from "@/components/auth-context"
 import { knownClipThumb, loadClipThumb } from "@/services/clipThumbs"
 import { getFeedbackForAthlete, getMyVideos, VideoFeedbackRow, VideoRow } from "@/services/videoStorage"
 import { QueuedUpload, retryUpload, useUploadQueue } from "@/services/videoUploadQueue"
+import { visibleToAthlete } from "@/utils/coachClips"
 import { groupByDate } from "@/utils/dateGroups"
 import { deleteVideoFile, listSavedVideos, saveVideoLocally } from "@/utils/saveVideo"
 import { useFocusEffect } from "@react-navigation/native"
@@ -125,9 +126,14 @@ export function VideosScreen({ embedded = false, bottomPad = 0 }: { embedded?: b
   const [selectedVideo, setSelectedVideo] = useState<VideoItem | null>(null)
 
   // Clips submitted to the coach, and any feedback left on them.
-  const [submitted, setSubmitted] = useState<VideoRow[]>([])
+  const [allSubmitted, setSubmitted] = useState<VideoRow[]>([])
   const [submittedThumbs, setSubmittedThumbs] = useState<Record<string, string>>({})
   const [feedbackByVideoId, setFeedbackByVideoId] = useState<Record<string, VideoFeedbackRow>>({})
+  // A video the coach added shows only once its feedback is there.
+  const submitted = useMemo(
+    () => visibleToAthlete(allSubmitted, new Set(Object.keys(feedbackByVideoId))),
+    [allSubmitted, feedbackByVideoId],
+  )
   const [playRemote, setPlayRemote] = useState<VideoRow | null>(null)
   const [viewerTarget, setViewerTarget] = useState<{ video: VideoRow; feedback: VideoFeedbackRow } | null>(null)
 

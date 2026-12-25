@@ -12,6 +12,7 @@ import { knownClipThumb } from "@/services/clipThumbs"
 import { useProjects } from "@/services/projects"
 import { getFeedbackForAthlete, getMyVideos, type VideoFeedbackRow, type VideoRow } from "@/services/videoStorage"
 import { font } from "@/theme/paper/tokens"
+import { visibleToAthlete } from "@/utils/coachClips"
 import { dayMonth } from "@/utils/videoScreen"
 import { findProject, homeProjects, projectDetail, projectGroups, type ProjectRow } from "@/utils/projects"
 import { useFocusEffect } from "@react-navigation/native"
@@ -132,7 +133,7 @@ function ProjectPage({ projectId, onBack }: { projectId: string; onBack: () => v
   const detail = useMemo(() => (project ? projectDetail(project) : null), [project])
 
   // Its clips (the same read as Videos): the first go and the newest.
-  const [clips, setClips] = useState<VideoRow[]>([])
+  const [allClips, setClips] = useState<VideoRow[]>([])
   const [feedback, setFeedback] = useState<Record<string, VideoFeedbackRow>>({})
   const [play, setPlay] = useState<VideoRow | null>(null)
   const [watch, setWatch] = useState<{ video: VideoRow; feedback: VideoFeedbackRow } | null>(null)
@@ -154,6 +155,8 @@ function ProjectPage({ projectId, onBack }: { projectId: string; onBack: () => v
   }, [User, project?.clips, projectId])
 
   if (!detail) return null
+  // A video the coach added shows only once its feedback is there.
+  const clips = visibleToAthlete(allClips, new Set(Object.keys(feedback)))
   const byDate = [...clips].sort((a, b) => a.$createdAt.localeCompare(b.$createdAt))
   const shown = byDate.length > 1 ? [byDate[0], byDate[byDate.length - 1]] : byDate
   const clipCount = Math.max(detail.clips, clips.length)
