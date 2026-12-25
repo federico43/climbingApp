@@ -378,6 +378,32 @@ export async function getSessionsByUserId(userId: string): Promise<SessionRow[]>
   return listAllRows<SessionRow>(SESSION_TABLE, [Query.equal("userId", userId), Query.orderDesc("$createdAt")])
 }
 
+// One session (the coach's review opened from a push); null when it's gone.
+export async function getSessionById(id: string): Promise<SessionRow | null> {
+  try {
+    return await tablesDB.getRow({ databaseId: DATABASE_ID, tableId: SESSION_TABLE, rowId: id }) as unknown as SessionRow
+  } catch (e: any) {
+    if (e?.code === 404) return null
+    throw e
+  }
+}
+
+// The last session a user had saved by `atMs`; null when there's none. The
+// push goes out right after the row is written; a minute covers the clocks.
+export async function getSessionBefore(userId: string, atMs: number): Promise<SessionRow | null> {
+  const result = await tablesDB.listRows({
+    databaseId: DATABASE_ID,
+    tableId: SESSION_TABLE,
+    queries: [
+      Query.equal("userId", userId),
+      Query.lessThanEqual("$createdAt", new Date(atMs + 60_000).toISOString()),
+      Query.orderDesc("$createdAt"),
+      Query.limit(1),
+    ],
+  })
+  return (result.rows[0] as unknown as SessionRow) ?? null
+}
+
 // Every user's sessions since `sinceIso` (coach dashboard), newest first.
 // Skips the heavy `protocol` JSON (comes back as ""); `attempts` stays — it
 // dates the session (sessionLocalDate).

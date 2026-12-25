@@ -7,6 +7,7 @@ import { runMissedWorkouts } from "./missedWorkouts.js"
 import { gymNow } from "./classRules.js"
 import { PUSH_LOG_KEEP_DAYS, PUSH_LOG_TABLE, pushLogRows, toPushLogEntry } from "./pushLog.js"
 import { feedbackPushMessage, gymSetupPushMessage, videoPushMessage } from "./videoPush.js"
+import { workoutPushMessage } from "./workoutPush.js"
 import { applyDayStatus, dayStatusPush, parseEntries } from "./dayStatus.js"
 
 // Model. Haiku is cheap and plenty for turning a sentence into a structured
@@ -453,6 +454,8 @@ export default async ({ req, res, log, error }) => {
   }
 
   // ── Action: notify the coach(es) that an athlete finished a workout ──────────
+  // body: { protocolName, sessionId? }. sessionId = the saved session, passed
+  // on in the push so tapping it opens that workout's review.
   // Doesn't need ANTHROPIC_API_KEY — keep it ahead of that check.
   if (body.action === "notifyCoach") {
     // Only an athlete finishing their own workout triggers a coach ping — a
@@ -465,16 +468,10 @@ export default async ({ req, res, log, error }) => {
       return res.json({ ok: true, notified: 0 }, 200)
     }
 
-    const protocolName = typeof body.protocolName === "string" ? body.protocolName.trim().slice(0, 120) : ""
-    const athleteName = caller.username || "An athlete"
-
     const coaches = (await listCoachRows(log)).filter((c) => c.$id !== userId)
     // Called with async: true, so there's time to check delivery receipts.
-    const notified = await pushToUsers(coaches, () => ({
-      sound: "default",
-      title: "Workout completed",
-      body: protocolName ? `${athleteName} finished "${protocolName}".` : `${athleteName} finished a workout.`,
-      data: { type: "workout_completed", athleteId: userId },
+    const notified = await pushToUsers(coaches, () => workoutPushMessage({
+      athleteId: userId, athleteName: caller.username, protocolName: body.protocolName, sessionId: body.sessionId,
     }), log, error, { receiptWaitMs: RECEIPT_WAIT_MS, source: body.action })
     return res.json({ ok: true, notified }, 200)
   }

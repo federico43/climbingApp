@@ -121,17 +121,18 @@ async function clearPushTokenNow(userId: string): Promise<void> {
 
 /**
  * Tells the backend an athlete just finished a workout so it can push the
- * coach(es). Rides the existing aiProtocol function (Appwrite's free tier
+ * coach(es); `sessionId` is the saved session, which the tapped push opens
+ * (components/WorkoutNotificationRouter.tsx). Rides the existing aiProtocol function (Appwrite's free tier
  * caps functions at 2, and that slot already has the user-lookup plumbing
  * this needs — see its `notifyCoach` action in functions/aiProtocol/src/main.js).
  * Queued on Appwrite (`async: true`), so it returns as soon as Appwrite has
  * it. Rejects when that fails (e.g. offline) — callers go through
  * services/sessionSyncQueue.ts, which retries once the connection is back.
  */
-export async function sendWorkoutCompletedNotification(protocolName: string): Promise<void> {
+export async function sendWorkoutCompletedNotification(protocolName: string, sessionId: string): Promise<void> {
   await functions.createExecution({
     functionId: AI_PROTOCOL_FUNCTION_ID,
-    body: JSON.stringify({ action: "notifyCoach", protocolName }),
+    body: JSON.stringify({ action: "notifyCoach", protocolName, sessionId }),
     async: true,
     method: ExecutionMethod.POST,
   })

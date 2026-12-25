@@ -84,7 +84,7 @@ function formatDuration(seconds: number): string {
   return `${m}m ${s}s`
 }
 
-function sessionDateKey(session: SessionRow): string {
+export function sessionDateKey(session: SessionRow): string {
   try {
     const attempts = JSON.parse(session.attempts)
     if (attempts[0]?.timestamp) return new Date(attempts[0].timestamp).toISOString().slice(0, 10)
@@ -160,6 +160,9 @@ interface Props {
   onOpenExercise?: (name: string) => void
   // The workout's name for a session (the big name); else its main block's.
   workoutName?: (session: SessionRow) => string | null
+  // Whose session it is, before the date, when nothing behind the page says
+  // it (opened from a push).
+  who?: string
 }
 
 // ─── Project bouldering v2 view ───────────────────────────────────────────────
@@ -748,7 +751,27 @@ function AttemptStatusRow({
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdated, canGiveFeedback, onOpenExercise, workoutName }: Props) {
+// A day's sessions over the screen they were opened from.
+export function SessionDetailModal(props: Props) {
+  return (
+    <Modal
+      visible={props.date !== null}
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={props.onClose}
+    >
+      {/* React Native Modal renders outside the app's SafeAreaProvider, so
+          re-establish one here or insets read as zero and the header slides
+          under the iOS status bar / notch. */}
+      <SafeAreaProvider>
+        <SessionDetail {...props} />
+      </SafeAreaProvider>
+    </Modal>
+  )
+}
+
+// The page itself: in the modal above, or as its own screen (workout-review).
+export function SessionDetail({ date, sessions, onClose, onDeleted, onUpdated, canGiveFeedback, onOpenExercise, workoutName, who }: Props) {
   const C = useC()
   const styles = useSheet(stylesSheet)
   const [editingId, setEditingId]                   = useState<string | null>(null)
@@ -937,292 +960,280 @@ export function SessionDetailModal({ date, sessions, onClose, onDeleted, onUpdat
   // ── Render ──────────────────────────────────────────────────────────────────
 
   return (
-    <Modal
-      visible={date !== null}
-      animationType="slide"
-      presentationStyle="fullScreen"
-      onRequestClose={onClose}
-    >
-      {/* React Native Modal renders outside the app's SafeAreaProvider, so
-          re-establish one here or insets read as zero and the header slides
-          under the iOS status bar / notch. */}
-      <SafeAreaProvider>
-      <SafeAreaView style={styles.safe} edges={["top"]}>
-        {/* The paper top (board "A past session"): Back, the date in mono,
-            the workout as the big name, when and how long under it, ⋯ to
-            edit or delete. A day with more sessions counts them instead. */}
-        {(() => {
-          const single = daySessions.length === 1 ? daySessions[0] : null
-          const parsed = single ? parseSession(single) : null
-          const hero = single && parsed
-            ? workoutName?.(single) || fallbackName(parsed.blocks)
-            : daySessions.length > 1 ? `${daySessions.length} sessions` : "No session"
-          const l2 = parsed
-            ? [parsed.startTime, parsed.totalDuration > 0 ? formatDuration(parsed.totalDuration) : null].filter(Boolean).join(" · ")
-            : ""
-          return (
-            <ScreenTop
-              name={date ? shortDate(date) : ""}
-              hero={hero}
-              l2={l2}
-              onBack={onClose}
-              action={single && editingId !== single.$id ? { icon: "ellipsis-horizontal", label: "Edit or delete", onPress: () => sessionMenu(single) } : undefined}
-            />
-          )
-        })()}
+    <SafeAreaView style={styles.safe} edges={["top"]}>
+      {/* The paper top (board "A past session"): Back, the date in mono,
+          the workout as the big name, when and how long under it, ⋯ to
+          edit or delete. A day with more sessions counts them instead. */}
+      {(() => {
+        const single = daySessions.length === 1 ? daySessions[0] : null
+        const parsed = single ? parseSession(single) : null
+        const hero = single && parsed
+          ? workoutName?.(single) || fallbackName(parsed.blocks)
+          : daySessions.length > 1 ? `${daySessions.length} sessions` : "No session"
+        const l2 = parsed
+          ? [parsed.startTime, parsed.totalDuration > 0 ? formatDuration(parsed.totalDuration) : null].filter(Boolean).join(" · ")
+          : ""
+        return (
+          <ScreenTop
+            name={[who, date ? shortDate(date) : null].filter(Boolean).join(" · ")}
+            hero={hero}
+            l2={l2}
+            onBack={onClose}
+            action={single && editingId !== single.$id ? { icon: "ellipsis-horizontal", label: "Edit or delete", onPress: () => sessionMenu(single) } : undefined}
+          />
+        )
+      })()}
 
-        {daySessions.length === 0 ? (
-          <View style={styles.empty}>
-            <Text style={styles.emptyText}>No sessions recorded this day.</Text>
-          </View>
-        ) : (
-          <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-            {daySessions.map((session, si) => {
-              const { blocks: viewBlocks, attempts: rawAttempts, startTime, totalDuration } = parseSession(session)
-              const isEditing = editingId === session.$id
+      {daySessions.length === 0 ? (
+        <View style={styles.empty}>
+          <Text style={styles.emptyText}>No sessions recorded this day.</Text>
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+          {daySessions.map((session, si) => {
+            const { blocks: viewBlocks, attempts: rawAttempts, startTime, totalDuration } = parseSession(session)
+            const isEditing = editingId === session.$id
 
-              return (
-                <View key={session.$id} style={styles.sessionCard}>
-                  {/* Session header: a day with more sessions names each one;
-                      editing shows Cancel / Save. */}
-                  {(daySessions.length > 1 || isEditing) && (
-                    <View style={styles.sessionTopRow}>
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        {daySessions.length > 1 && (
-                          <Text style={styles.sessionName} numberOfLines={1}>
-                            {workoutName?.(session) || fallbackName(viewBlocks)}
-                          </Text>
-                        )}
-                        <Text style={styles.sessionTime}>
-                          {[startTime, totalDuration > 0 ? formatDuration(totalDuration) : null].filter(Boolean).join(" · ")}
+            return (
+              <View key={session.$id} style={styles.sessionCard}>
+                {/* Session header: a day with more sessions names each one;
+                    editing shows Cancel / Save. */}
+                {(daySessions.length > 1 || isEditing) && (
+                  <View style={styles.sessionTopRow}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      {daySessions.length > 1 && (
+                        <Text style={styles.sessionName} numberOfLines={1}>
+                          {workoutName?.(session) || fallbackName(viewBlocks)}
                         </Text>
-                      </View>
-                      <View style={styles.actionRow}>
-                        {isEditing ? (
-                          <>
-                            <Pressable onPress={cancelEditing} hitSlop={8}>
-                              <Text style={styles.cancelText}>Cancel</Text>
-                            </Pressable>
-                            <Pressable
-                              style={styles.saveBtn}
-                              onPress={() => saveEdits(session)}
-                              disabled={saving}
-                            >
-                              <Text style={styles.saveBtnText}>{saving ? "…" : "Save"}</Text>
-                            </Pressable>
-                          </>
-                        ) : (
-                          <RoundButton
-                            icon="ellipsis-horizontal"
-                            label="Edit or delete"
-                            onPress={() => sessionMenu(session)}
-                            style={{ opacity: deleting === session.$id ? 0.4 : 1 }}
-                          />
-                        )}
-                      </View>
+                      )}
+                      <Text style={styles.sessionTime}>
+                        {[startTime, totalDuration > 0 ? formatDuration(totalDuration) : null].filter(Boolean).join(" · ")}
+                      </Text>
                     </View>
-                  )}
-
-                  {/* The session's parts, all done — view mode only */}
-                  {!isEditing && viewBlocks.length > 0 && (
-                    <View style={styles.columnWrap}>
-                      <TimeColumn
-                        parts={sessionParts(viewBlocks)}
-                        height={Math.min(240, Math.max(120, viewBlocks.length * 64))}
-                        detailWidth={130}
-                      />
+                    <View style={styles.actionRow}>
+                      {isEditing ? (
+                        <>
+                          <Pressable onPress={cancelEditing} hitSlop={8}>
+                            <Text style={styles.cancelText}>Cancel</Text>
+                          </Pressable>
+                          <Pressable
+                            style={styles.saveBtn}
+                            onPress={() => saveEdits(session)}
+                            disabled={saving}
+                          >
+                            <Text style={styles.saveBtnText}>{saving ? "…" : "Save"}</Text>
+                          </Pressable>
+                        </>
+                      ) : (
+                        <RoundButton
+                          icon="ellipsis-horizontal"
+                          label="Edit or delete"
+                          onPress={() => sessionMenu(session)}
+                          style={{ opacity: deleting === session.$id ? 0.4 : 1 }}
+                        />
+                      )}
                     </View>
-                  )}
+                  </View>
+                )}
 
-                  {/* ── VIEW MODE blocks ── */}
-                  {!isEditing && viewBlocks.map((block) => {
-                    const blockAttempts = rawAttempts.filter((a) => a.blockIndex === block.blockIndex)
-                    const sends = blockAttempts.filter((a) => a.success).length
-                    const total = blockAttempts.length
-                    const spray = isSprayBlock(block.block)
-                    const coached = !!block.block?.coached && !spray
+                {/* The session's parts, all done — view mode only */}
+                {!isEditing && viewBlocks.length > 0 && (
+                  <View style={styles.columnWrap}>
+                    <TimeColumn
+                      parts={sessionParts(viewBlocks)}
+                      height={Math.min(240, Math.max(120, viewBlocks.length * 64))}
+                      detailWidth={130}
+                    />
+                  </View>
+                )}
 
-                    return (
-                      <View key={block.blockIndex} style={styles.blockCard}>
-                        <SectionLabel right={coached ? <Text style={styles.coachedText}>Coached</Text> : undefined}>
-                          {[block.blockName, block.duration > 0 ? formatDuration(block.duration) : null].filter(Boolean).join(" · ")}
-                        </SectionLabel>
-                        {!coached && !spray && block.blockType === "sequence" && !!block.block?.routeName && (
-                          <View style={styles.routeRow}>
-                            <Ionicons name="footsteps" size={13} color={C.green} />
-                            <Text style={styles.routeName} numberOfLines={1}>{block.block.routeName}</Text>
+                {/* ── VIEW MODE blocks ── */}
+                {!isEditing && viewBlocks.map((block) => {
+                  const blockAttempts = rawAttempts.filter((a) => a.blockIndex === block.blockIndex)
+                  const sends = blockAttempts.filter((a) => a.success).length
+                  const total = blockAttempts.length
+                  const spray = isSprayBlock(block.block)
+                  const coached = !!block.block?.coached && !spray
+
+                  return (
+                    <View key={block.blockIndex} style={styles.blockCard}>
+                      <SectionLabel right={coached ? <Text style={styles.coachedText}>Coached</Text> : undefined}>
+                        {[block.blockName, block.duration > 0 ? formatDuration(block.duration) : null].filter(Boolean).join(" · ")}
+                      </SectionLabel>
+                      {!coached && !spray && block.blockType === "sequence" && !!block.block?.routeName && (
+                        <View style={styles.routeRow}>
+                          <Ionicons name="footsteps" size={13} color={C.green} />
+                          <Text style={styles.routeName} numberOfLines={1}>{block.block.routeName}</Text>
+                        </View>
+                      )}
+                      {!coached && !spray && block.blockType === "sequence" && (
+                        <SequenceBlockView block={block.block} attempts={blockAttempts} />
+                      )}
+                      {coached || spray ? (
+                        <CoachedBlockView blockType={block.blockType} attempts={blockAttempts} spray={spray} />
+                      ) : block.blockType === "strength_conditioning" ? (
+                        <ScBlockView block={block.block} attempts={blockAttempts} onOpenExercise={onOpenExercise} />
+                      ) : block.blockType === "free_session" ? (
+                        <FreeSessionBlockView block={block.block} attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
+                      ) : block.blockType === "route_exploration" ? (
+                        <ExplorationBlockView attempts={blockAttempts} />
+                      ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => isCoachEvent(a.pe)) ? (
+                        <CoachBlockView attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
+                      ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => a.pbv === PROJECT_V2) ? (
+                        <ProjectBlockView attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
+                      ) : block.blockType !== "constraint_warmup" && (
+                        <>
+                          <Text style={styles.blockStats}>
+                            {total === 0
+                              ? "No attempts logged"
+                              : `${sends} send${sends !== 1 ? "s" : ""}  /  ${total} attempt${total !== 1 ? "s" : ""}`}
+                          </Text>
+                          {blockAttempts.length > 0 && (
+                            <View style={styles.attemptList}>
+                              {blockAttempts.map((attempt, aidx) => (
+                                <View
+                                  key={aidx}
+                                  style={[styles.attemptRow, aidx === blockAttempts.length - 1 && { borderBottomWidth: 0 }]}
+                                >
+                                  <View style={styles.attemptBody}>
+                                    <AttemptStatusRow
+                                      attempt={attempt}
+                                      blockType={block.blockType}
+                                      editable={false}
+                                    />
+                                    {attempt.notes ? <Text style={styles.attemptNotes}>{attempt.notes}</Text> : null}
+                                  </View>
+                                </View>
+                              ))}
+                            </View>
+                          )}
+                        </>
+                      )}
+                    </View>
+                  )
+                })}
+
+                {/* ── EDIT MODE blocks ── */}
+                {isEditing && editedBlocks.map((eb, ebIdx) => {
+                  const blockAttempts = attemptsByKey[eb.key] ?? []
+                  const sends = blockAttempts.filter((a) => a.success).length
+                  const total = blockAttempts.length
+                  const isFirst = ebIdx === 0
+                  const isLast  = ebIdx === editedBlocks.length - 1
+
+                  return (
+                    <View key={eb.key} style={styles.blockCard}>
+                      {/* Block header with reorder + delete controls */}
+                      <View style={styles.blockEditHeader}>
+                        <View style={styles.reorderBtns}>
+                          <Pressable
+                            onPress={() => moveBlock(ebIdx, -1)}
+                            disabled={isFirst}
+                            hitSlop={6}
+                            style={[styles.arrowBtn, isFirst && styles.arrowBtnDisabled]}
+                          >
+                            <Ionicons name="chevron-up" size={16} color={isFirst ? C.textMuted : C.textSecondary} />
+                          </Pressable>
+                          <Pressable
+                            onPress={() => moveBlock(ebIdx, 1)}
+                            disabled={isLast}
+                            hitSlop={6}
+                            style={[styles.arrowBtn, isLast && styles.arrowBtnDisabled]}
+                          >
+                            <Ionicons name="chevron-down" size={16} color={isLast ? C.textMuted : C.textSecondary} />
+                          </Pressable>
+                        </View>
+
+                        <View style={styles.blockLabelWrap}>
+                          <View style={styles.typePill}>
+                            <Text style={styles.typePillText}>{formatBlockType(eb.blockType)}</Text>
                           </View>
-                        )}
-                        {!coached && !spray && block.blockType === "sequence" && (
-                          <SequenceBlockView block={block.block} attempts={blockAttempts} />
-                        )}
-                        {coached || spray ? (
-                          <CoachedBlockView blockType={block.blockType} attempts={blockAttempts} spray={spray} />
-                        ) : block.blockType === "strength_conditioning" ? (
-                          <ScBlockView block={block.block} attempts={blockAttempts} onOpenExercise={onOpenExercise} />
-                        ) : block.blockType === "free_session" ? (
-                          <FreeSessionBlockView block={block.block} attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
-                        ) : block.blockType === "route_exploration" ? (
-                          <ExplorationBlockView attempts={blockAttempts} />
-                        ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => isCoachEvent(a.pe)) ? (
-                          <CoachBlockView attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
-                        ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => a.pbv === PROJECT_V2) ? (
-                          <ProjectBlockView attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
-                        ) : block.blockType !== "constraint_warmup" && (
-                          <>
+                          <Text style={styles.blockName} numberOfLines={1}>{eb.blockName}</Text>
+                        </View>
+
+                        <Pressable
+                          onPress={() => deleteBlock(eb.key)}
+                          hitSlop={8}
+                          style={styles.deleteBlockBtn}
+                        >
+                          <Ionicons name="trash-outline" size={16} color={C.red} />
+                        </Pressable>
+                      </View>
+
+                      {/* Duration editor */}
+                      <View style={styles.durationRow}>
+                        <Ionicons name="time-outline" size={14} color={C.textMuted} />
+                        <TextInput
+                          style={styles.durationInput}
+                          value={durationsByKey[eb.key] ?? ""}
+                          onChangeText={(t) =>
+                            setDurationsByKey((prev) => ({ ...prev, [eb.key]: t }))
+                          }
+                          placeholder="—"
+                          placeholderTextColor={C.textMuted}
+                          keyboardType="decimal-pad"
+                          selectTextOnFocus
+                        />
+                        <Text style={styles.durationUnit}>min</Text>
+                      </View>
+
+                      {eb.blockType !== "constraint_warmup" && (
+                        <>
+                          {eb.blockType !== "free_session" && (
                             <Text style={styles.blockStats}>
                               {total === 0
                                 ? "No attempts logged"
                                 : `${sends} send${sends !== 1 ? "s" : ""}  /  ${total} attempt${total !== 1 ? "s" : ""}`}
                             </Text>
-                            {blockAttempts.length > 0 && (
-                              <View style={styles.attemptList}>
-                                {blockAttempts.map((attempt, aidx) => (
-                                  <View
-                                    key={aidx}
-                                    style={[styles.attemptRow, aidx === blockAttempts.length - 1 && { borderBottomWidth: 0 }]}
-                                  >
-                                    <View style={styles.attemptBody}>
-                                      <AttemptStatusRow
-                                        attempt={attempt}
-                                        blockType={block.blockType}
-                                        editable={false}
-                                      />
-                                      {attempt.notes ? <Text style={styles.attemptNotes}>{attempt.notes}</Text> : null}
-                                    </View>
+                          )}
+
+                          {blockAttempts.length > 0 && (
+                            <View style={styles.attemptList}>
+                              {blockAttempts.map((attempt, aidx) => (
+                                <View
+                                  key={aidx}
+                                  style={[styles.attemptRow, aidx === blockAttempts.length - 1 && { borderBottomWidth: 0 }]}
+                                >
+                                  <View style={styles.attemptBody}>
+                                    <AttemptStatusRow
+                                      attempt={attempt}
+                                      blockType={eb.blockType}
+                                      editable
+                                      onToggle={() => toggleSuccess(eb.key, aidx)}
+                                    />
+                                    <TextInput
+                                      style={styles.notesInput}
+                                      value={attempt.notes ?? ""}
+                                      onChangeText={(t) => updateNotes(eb.key, aidx, t)}
+                                      placeholder={eb.blockType === "free_session" ? (eb.block?.notePrompt || "Add a note…") : "Add a note…"}
+                                      placeholderTextColor={C.textMuted}
+                                      multiline
+                                    />
                                   </View>
-                                ))}
-                              </View>
-                            )}
-                          </>
-                        )}
-                      </View>
-                    )
-                  })}
-
-                  {/* ── EDIT MODE blocks ── */}
-                  {isEditing && editedBlocks.map((eb, ebIdx) => {
-                    const blockAttempts = attemptsByKey[eb.key] ?? []
-                    const sends = blockAttempts.filter((a) => a.success).length
-                    const total = blockAttempts.length
-                    const isFirst = ebIdx === 0
-                    const isLast  = ebIdx === editedBlocks.length - 1
-
-                    return (
-                      <View key={eb.key} style={styles.blockCard}>
-                        {/* Block header with reorder + delete controls */}
-                        <View style={styles.blockEditHeader}>
-                          <View style={styles.reorderBtns}>
-                            <Pressable
-                              onPress={() => moveBlock(ebIdx, -1)}
-                              disabled={isFirst}
-                              hitSlop={6}
-                              style={[styles.arrowBtn, isFirst && styles.arrowBtnDisabled]}
-                            >
-                              <Ionicons name="chevron-up" size={16} color={isFirst ? C.textMuted : C.textSecondary} />
-                            </Pressable>
-                            <Pressable
-                              onPress={() => moveBlock(ebIdx, 1)}
-                              disabled={isLast}
-                              hitSlop={6}
-                              style={[styles.arrowBtn, isLast && styles.arrowBtnDisabled]}
-                            >
-                              <Ionicons name="chevron-down" size={16} color={isLast ? C.textMuted : C.textSecondary} />
-                            </Pressable>
-                          </View>
-
-                          <View style={styles.blockLabelWrap}>
-                            <View style={styles.typePill}>
-                              <Text style={styles.typePillText}>{formatBlockType(eb.blockType)}</Text>
+                                  <Pressable onPress={() => deleteAttempt(eb.key, aidx)} hitSlop={8} style={styles.deleteAttemptBtn}>
+                                    <Ionicons name="trash-outline" size={15} color={C.textMuted} />
+                                  </Pressable>
+                                </View>
+                              ))}
                             </View>
-                            <Text style={styles.blockName} numberOfLines={1}>{eb.blockName}</Text>
-                          </View>
+                          )}
 
-                          <Pressable
-                            onPress={() => deleteBlock(eb.key)}
-                            hitSlop={8}
-                            style={styles.deleteBlockBtn}
-                          >
-                            <Ionicons name="trash-outline" size={16} color={C.red} />
+                          <Pressable style={styles.addAttemptBtn} onPress={() => addAttempt(eb)}>
+                            <Ionicons name="add" size={15} color={C.green} />
+                            <Text style={styles.addAttemptText}>{eb.blockType === "free_session" ? "Add note" : "Add attempt"}</Text>
                           </Pressable>
-                        </View>
-
-                        {/* Duration editor */}
-                        <View style={styles.durationRow}>
-                          <Ionicons name="time-outline" size={14} color={C.textMuted} />
-                          <TextInput
-                            style={styles.durationInput}
-                            value={durationsByKey[eb.key] ?? ""}
-                            onChangeText={(t) =>
-                              setDurationsByKey((prev) => ({ ...prev, [eb.key]: t }))
-                            }
-                            placeholder="—"
-                            placeholderTextColor={C.textMuted}
-                            keyboardType="decimal-pad"
-                            selectTextOnFocus
-                          />
-                          <Text style={styles.durationUnit}>min</Text>
-                        </View>
-
-                        {eb.blockType !== "constraint_warmup" && (
-                          <>
-                            {eb.blockType !== "free_session" && (
-                              <Text style={styles.blockStats}>
-                                {total === 0
-                                  ? "No attempts logged"
-                                  : `${sends} send${sends !== 1 ? "s" : ""}  /  ${total} attempt${total !== 1 ? "s" : ""}`}
-                              </Text>
-                            )}
-
-                            {blockAttempts.length > 0 && (
-                              <View style={styles.attemptList}>
-                                {blockAttempts.map((attempt, aidx) => (
-                                  <View
-                                    key={aidx}
-                                    style={[styles.attemptRow, aidx === blockAttempts.length - 1 && { borderBottomWidth: 0 }]}
-                                  >
-                                    <View style={styles.attemptBody}>
-                                      <AttemptStatusRow
-                                        attempt={attempt}
-                                        blockType={eb.blockType}
-                                        editable
-                                        onToggle={() => toggleSuccess(eb.key, aidx)}
-                                      />
-                                      <TextInput
-                                        style={styles.notesInput}
-                                        value={attempt.notes ?? ""}
-                                        onChangeText={(t) => updateNotes(eb.key, aidx, t)}
-                                        placeholder={eb.blockType === "free_session" ? (eb.block?.notePrompt || "Add a note…") : "Add a note…"}
-                                        placeholderTextColor={C.textMuted}
-                                        multiline
-                                      />
-                                    </View>
-                                    <Pressable onPress={() => deleteAttempt(eb.key, aidx)} hitSlop={8} style={styles.deleteAttemptBtn}>
-                                      <Ionicons name="trash-outline" size={15} color={C.textMuted} />
-                                    </Pressable>
-                                  </View>
-                                ))}
-                              </View>
-                            )}
-
-                            <Pressable style={styles.addAttemptBtn} onPress={() => addAttempt(eb)}>
-                              <Ionicons name="add" size={15} color={C.green} />
-                              <Text style={styles.addAttemptText}>{eb.blockType === "free_session" ? "Add note" : "Add attempt"}</Text>
-                            </Pressable>
-                          </>
-                        )}
-                      </View>
-                    )
-                  })}
-                </View>
-              )
-            })}
-            <View style={{ height: 40 }} />
-          </ScrollView>
-        )}
-      </SafeAreaView>
-      </SafeAreaProvider>
-    </Modal>
+                        </>
+                      )}
+                    </View>
+                  )
+                })}
+              </View>
+            )
+          })}
+          <View style={{ height: 40 }} />
+        </ScrollView>
+      )}
+    </SafeAreaView>
   )
 }
 

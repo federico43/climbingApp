@@ -20,9 +20,11 @@ The model is **forced** to answer through the `propose_protocol` tool, so the
 output is always valid structured JSON. The client validates/normalizes it before
 dropping it into the protocol editor.
 
-`POST` with body `{ "action": "notifyCoach", "protocolName": "Power endurance day" }`,
+`POST` with body `{ "action": "notifyCoach", "protocolName": "Power endurance day", "sessionId": "<row id>" }`,
 authenticated as the athlete who just finished a workout, sends every coach
-account an Expo push notification. See "Coach push notifications" below.
+account an Expo push notification. `sessionId` (the saved `workoutsession` row)
+goes in the push data, so tapping it opens that workout's review
+(`components/WorkoutNotificationRouter.tsx`). See "Coach push notifications" below.
 
 ## Deploy
 

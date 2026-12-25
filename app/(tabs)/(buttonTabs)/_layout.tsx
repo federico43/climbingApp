@@ -1,5 +1,6 @@
 import { useAuth } from "@/components/auth-context"
 import { FeedbackNotificationRouter } from "@/components/FeedbackNotificationRouter"
+import { WorkoutNotificationRouter } from "@/components/WorkoutNotificationRouter"
 import { HomeworkNotificationRouter } from "@/components/HomeworkNotificationRouter"
 import { ClassNotificationRouter } from "@/components/schedule/ClassNotificationRouter"
 import { PackageLock } from "@/components/schedule/PackageLock"
@@ -145,6 +146,7 @@ function TabsWithPlan() {
         <Tabs.Screen name="workout-library" options={{ href: null }} />
         <Tabs.Screen name="schedule" options={{ href: null }} />
         <Tabs.Screen name="push-log" options={{ href: null }} />
+        <Tabs.Screen name="workout-review" options={{ href: null }} />
         </Tabs>
 
       {/* Workout modal lives at the layout level so it overlays everything */}
@@ -157,6 +159,8 @@ function TabsWithPlan() {
       <HomeworkNotificationRouter hasPlan={hasPlan} />
       {/* Tapped "Coach feedback" pushes → the Coach feedback page on home */}
       <FeedbackNotificationRouter hasPlan={hasPlan} />
+      {/* The coach's tapped "Workout completed" pushes → that workout's review */}
+      <WorkoutNotificationRouter role={role} />
       {/* Class pushes: reload the calendar, and open it when tapped */}
       <ClassNotificationRouter role={role} />
       <PackageLock />
