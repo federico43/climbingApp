@@ -23,14 +23,15 @@ async function rows(table, columns) {
 const day = (iso) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Bogota" })
 const attemptsOf = (s) => { try { const a = JSON.parse(s.attempts ?? "[]"); return Array.isArray(a) ? a.length : 0 } catch { return 0 } }
 
-const sessions = await rows("workoutsession", ["$id", "$createdAt", "userId", "attempts"])
+// userId is a relationship here: select its id, it comes back as { $id }.
+const sessions = await rows("workoutsession", ["$id", "$createdAt", "userId.$id", "attempts"])
 const users = new Map((await rows("users", ["$id", "username", "role", "active"])).map((u) => [u.$id, u]))
 const cardio = new Map()
 try {
   for (const c of await rows("cardio_sessions", ["$id", "userId"])) cardio.set(c.userId, (cardio.get(c.userId) ?? 0) + 1)
 } catch (e) { console.log(`(cardio sessions not read: ${e.message})`) }
 
-const byUser = Map.groupBy(sessions, (s) => s.userId)
+const byUser = Map.groupBy(sessions, (s) => s.userId?.$id ?? s.userId ?? "none")
 const ranking = [...byUser].map(([id, list]) => {
   const u = users.get(id)
   const dates = list.map((s) => day(s.$createdAt)).sort()
