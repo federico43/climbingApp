@@ -270,6 +270,7 @@ export function AthleteDetail({
           onDeleted={(id) => { setSessions((prev) => prev.filter((s) => s.$id !== id)); onChanged() }}
           onUpdated={(updated) => setSessions((prev) => prev.map((s) => (s.$id === updated.$id ? updated : s)))}
           canGiveFeedback
+          onOpenPlan={() => { setOpenDay(null); openTab("overview") }}
           onOpenExercise={(name) => {
             setOpenDay(null)
             router.push({ pathname: "/(tabs)/(buttonTabs)/exerciseProgress", params: { name, athleteId: athlete.$id } })
