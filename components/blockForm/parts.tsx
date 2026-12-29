@@ -21,7 +21,7 @@ export function NameField({ f, autoFocus }: { f: BlockFormState; autoFocus?: boo
   const line = wide ? 62 : 38
   const grow = useWebGrowth(line + 10, 0)
   const name = f.block.blockName
-  const help = f.nameMissing ? "Give it a name first." : f.mode === "log" ? "The title in your past workouts." : `${f.who.Name} ${f.who.does("sees", "see")} it as the title.`
+  const help = f.nameMissing ? "Give it a name first." : f.mode === "log" ? `The title in ${f.who.poss} past workouts.` : `${f.who.Name} ${f.who.does("sees", "see")} it as the title.`
   const helpLine = (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 18, marginTop: wide ? 0 : 3, marginLeft: wide ? 6 : 0, flexShrink: 1 }}>
       {f.nameMissing && <Bang />}

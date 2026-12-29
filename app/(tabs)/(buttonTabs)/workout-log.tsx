@@ -4,7 +4,8 @@ import { SubScreenHeader } from "@/components/SubScreenHeader"
 import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
 import { NavBar, Options } from "@/components/paper"
 import { font } from "@/theme/paper/tokens"
-import { Block, BlockEditorRow, BlockPickerModal, stripLocalIds } from "@/components/workoutBlocks"
+import { AddBlockModal } from "@/components/blockForm"
+import { Block, BlockEditorRow, stripLocalIds } from "@/components/workoutBlocks"
 import { saveSession } from "@/services/BoulderGraphService"
 import { Ionicons } from "@expo/vector-icons"
 import DateTimePicker from "@react-native-community/datetimepicker"
@@ -13,7 +14,6 @@ import { useCallback, useState } from "react"
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
@@ -94,9 +94,9 @@ export default function LogPastSessionScreen() {
   const [showDatePicker, setShowDatePicker] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  function addBlock(b: Block) {
+  function addBlock(b: Block, made = false) {
     setBlocks((prev) => [...prev, b])
-    setExpandedId(b.id)
+    if (!made) setExpandedId(b.id)
     setPickerOpen(false)
   }
   function updateBlock(b: Block) { setBlocks((prev) => prev.map((x) => (x.id === b.id ? b : x))) }
@@ -258,14 +258,16 @@ export default function LogPastSessionScreen() {
         )}
       </SafeAreaView>
 
-      <Modal visible={pickerOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setPickerOpen(false)}>
-        <BlockPickerModal
-          onAdd={addBlock}
-          onClose={() => setPickerOpen(false)}
-          initialTab="library"
-          allowSaveToLibrary={false}
-        />
-      </Modal>
+      <AddBlockModal
+        visible={pickerOpen}
+        onAdd={addBlock}
+        onClose={() => setPickerOpen(false)}
+        initialTab="library"
+        allowSaveToLibrary={false}
+        log
+        athlete={athleteId ? athleteName ?? null : null}
+        you={!athleteId}
+      />
     </ScreenGradient>
   )
 }

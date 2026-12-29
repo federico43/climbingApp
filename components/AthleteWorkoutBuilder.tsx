@@ -1,6 +1,8 @@
 import { useHoldUpdates } from "@/utils/updateHold"
 import { paperSheet, useC, usePaperScope, useSheet } from "@/theme/paper/legacy"
 import { GhostButton, HeadlineInput, Melt, MintButton, Mono, PaperBackground, PaperSwitch, StartBar, TitleGlow } from "@/components/paper"
+import { AddBlockModal, BlockFormLayer, NewBlockRing, useJustMade } from "@/components/blockForm"
+import type { BlockFormRequest } from "@/components/blockForm/types"
 import { BlockSheet, SpineBlockRow, SpineWarmup } from "@/components/coach/BuilderSpine"
 import { RoundButton, ScreenTop } from "@/components/paper/ScreenTop"
 import { HoldDot, SectionRule } from "@/components/paper/PaperRows"
@@ -50,7 +52,7 @@ import {
 } from "react-native"
 import DraggableFlatList, { RenderItemParams } from "react-native-draggable-flatlist"
 import { GestureHandlerRootView } from "react-native-gesture-handler"
-import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 // Narrow screens: share of the window the S&C exercise library takes as a
 // bottom sheet, leaving the workout visible above it.
@@ -191,9 +193,31 @@ export function AthleteWorkoutBuilder({
     return () => clearTimeout(t)
   }, [wide, libraryBlockId, blocks])
   const [pickerOpen, setPickerOpen] = useState(false)
+  // The "New block" form over the builder, asked for by the Mac's picker (on
+  // a phone it's over the picker, in AddBlockModal).
+  const [form, setForm] = useState<BlockFormRequest | null>(null)
   // Phone (Paper): the block open in its sheet.
   const [sheetId, setSheetId] = useState<string | null>(null)
   const spine = !!P && !wide
+  // The block just made in the form: ringed for a moment, and the list goes
+  // to it if it's out of sight.
+  const [made, showMade] = useJustMade()
+  const gridRef = useRef<ScrollView>(null)
+  const gridScrolled = useRef(0)
+  const madeCard = useRef<View>(null)
+  const madeAt = made ? blocks.findIndex((b) => b.id === made) : -1
+  useEffect(() => {
+    if (madeAt < 0) return
+    // Once the form (or the picker) is gone and the cards have moved.
+    const id = setTimeout(() => {
+      if (!wide) { listRef.current?.scrollToIndex({ index: madeAt, viewPosition: 0.5, animated: true }); return }
+      madeCard.current?.measureInWindow((_x, y, _w, h) => {
+        const off = y + h + 40 > height ? y + h + 40 - height : y < 120 ? y - 120 : 0
+        if (off) gridRef.current?.scrollTo({ y: Math.max(0, gridScrolled.current + off), animated: true })
+      })
+    }, 350)
+    return () => clearTimeout(id)
+  }, [madeAt, wide, height])
   // Phone header: where the chips end (the title glow's height).
   const [titleH, setTitleH] = useState(0)
 
@@ -243,8 +267,11 @@ export function AthleteWorkoutBuilder({
     })
   ).current
 
-  function addBlock(b: Block) {
+  function addBlock(b: Block, isNew = false) {
     setBlocks((p) => [...p, b])
+    setForm(null)
+    // Written a moment ago: its settings don't open again, it's shown where it landed.
+    if (isNew) { showMade(b); return }
     setExpandedId(b.id)
     setOpenCards((prev) => new Set(prev).add(b.id))
     // A fresh S&C block is useless until it has exercises — open the library
@@ -276,6 +303,7 @@ export function AthleteWorkoutBuilder({
       mode={blockMode(canHomework && homeworkIds.has(item.id))}
       dueLabel={shortDay(dueBy).split(" ").slice(0, 2).join(" ")}
       isActive={isActive}
+      isNew={item.id === made}
       onOpen={() => setSheetId(item.id)}
       onDrag={drag}
     />
@@ -442,6 +470,8 @@ export function AthleteWorkoutBuilder({
 
   const otherAthletes = roster.filter((a) => a.$id !== athlete?.$id)
   const athleteName = athlete?.username ?? athlete?.$id ?? null
+  // Whose phone the "New block" form shows, and the workout beside it.
+  const blockFor = { athlete: athleteName, flash: athlete ? athlete.flashLevel ?? null : undefined, workout: blocks }
   const firstName = athleteName?.trim().split(/\s+/)[0] ?? null
 
   // A copy in the shared library (untagged), whatever this workout is.
@@ -806,7 +836,13 @@ export function AthleteWorkoutBuilder({
               // to drag) — same grid as S&C exercises — each one the full
               // "Edit block" editor, sized like exercise cards. Tap a card's
               // header to expand/collapse it.
-              <ScrollView contentContainerStyle={s.blockGrid} keyboardShouldPersistTaps="handled">
+              <ScrollView
+                ref={gridRef}
+                onScroll={(e) => { gridScrolled.current = e.nativeEvent.contentOffset.y }}
+                scrollEventThrottle={100}
+                contentContainerStyle={s.blockGrid}
+                keyboardShouldPersistTaps="handled"
+              >
                 {paperHead && <View style={{ marginHorizontal: -BLOCK_GRID_PAD, marginTop: -18, marginBottom: 14 }}>{paperHead}</View>}
                 <ReorderableCardGrid
                   items={blocks}
@@ -814,19 +850,24 @@ export function AthleteWorkoutBuilder({
                   widths={cardWidths}
                   onResize={resizeCard}
                   fitWithin={fitWithin}
-                  renderCard={(b) => frame(b, (
-                    <BlockEditorRow
-                      card
-                      standalone
-                      block={b}
-                      isExpanded={openCards.has(b.id)}
-                      isActive={false}
-                      onToggleExpand={() => toggleCard(b.id)}
-                      onDrag={() => {}}
-                      onUpdate={updateBlock}
-                      onDelete={() => deleteBlock(b.id)}
-                    />
-                  ))}
+                  renderCard={(b) => (
+                    <View ref={b.id === made ? madeCard : undefined}>
+                      {frame(b, (
+                        <BlockEditorRow
+                          card
+                          standalone
+                          block={b}
+                          isExpanded={openCards.has(b.id)}
+                          isActive={false}
+                          onToggleExpand={() => toggleCard(b.id)}
+                          onDrag={() => {}}
+                          onUpdate={updateBlock}
+                          onDelete={() => deleteBlock(b.id)}
+                        />
+                      ))}
+                      {b.id === made && <NewBlockRing radius={26} />}
+                    </View>
+                  )}
                 />
                 {paperFooter}
               </ScrollView>
@@ -839,8 +880,8 @@ export function AthleteWorkoutBuilder({
                 keyExtractor={(item) => item.id}
                 onDragEnd={({ data }) => setBlocks(data)}
                 renderItem={renderBlock}
-                // Spine cards show homework and its deadline, kept outside `blocks`.
-                extraData={`${[...homeworkIds].join(",")}|${dueBy}`}
+                // Spine cards show homework, its deadline and the ring of a new one, kept outside `blocks`.
+                extraData={`${[...homeworkIds].join(",")}|${dueBy}|${made ?? ""}`}
                 contentContainerStyle={P ? s.pBlockList : s.blockList}
                 ListHeaderComponent={paperHead || undefined}
                 ListFooterComponent={spine ? (
@@ -928,7 +969,7 @@ export function AthleteWorkoutBuilder({
               />
             ) : (
               <SCLibraryContext.Provider value={null}>
-                <BlockPickerModal onAdd={addBlock} onClose={() => {}} embedded />
+                <BlockPickerModal onAdd={addBlock} onClose={() => {}} onOpenForm={setForm} embedded />
               </SCLibraryContext.Provider>
             )}
           </View>
@@ -936,18 +977,15 @@ export function AthleteWorkoutBuilder({
         </View>
       </View>
 
-      {/* Narrow: block picker as a full-screen sheet. The <Modal> is its own
-          native window, so it needs its own SafeAreaProvider — otherwise the
-          picker's SafeAreaView gets 0 insets and its header (incl. the back
-          button) sits under the status bar, untappable. */}
-      {!wide && (
-        <Modal visible={pickerOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setPickerOpen(false)}>
-          <SafeAreaProvider>
-            <SCLibraryContext.Provider value={null}>
-              <BlockPickerModal onAdd={(b) => { addBlock(b); setPickerOpen(false) }} onClose={() => setPickerOpen(false)} />
-            </SCLibraryContext.Provider>
-          </SafeAreaProvider>
-        </Modal>
+      {/* Narrow: the block picker, full screen. It stays if the window gets
+          wide while it's open, with what's written in its form. */}
+      {(!wide || pickerOpen) && (
+        <AddBlockModal
+          visible={pickerOpen}
+          onAdd={(b, isNew) => { addBlock(b, isNew); setPickerOpen(false) }}
+          onClose={() => setPickerOpen(false)}
+          {...blockFor}
+        />
       )}
 
       {/* Phone: the block's sheet (mock-up "Expanded block"). */}
@@ -1074,6 +1112,8 @@ export function AthleteWorkoutBuilder({
           </Pressable>
         </Pressable>
       </Modal>
+
+      <BlockFormLayer request={form} onClose={() => setForm(null)} {...blockFor} />
     </Root>
    </SCLibraryContext.Provider>
    </AuthoringAthleteContext.Provider>

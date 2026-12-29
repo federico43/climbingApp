@@ -52,7 +52,8 @@ export function WidePage({ f, workout }: { f: BlockFormState; workout?: Block[] 
               <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "baseline", gap: 14 }}>
                 <Text accessibilityRole="header" numberOfLines={1} style={{ flexShrink: 1, fontFamily: font.bold, fontSize: 18, lineHeight: 22, color: t.ink }}>{f.title}</Text>
                 <Mono numberOfLines={1} color={f.nameMissing ? t.ink : t.mintText}>{statusOf(f)}</Mono>
-                {!L.workout && !!blocks?.length && <Mono numberOfLines={1} color={t.muted} style={{ flexShrink: 1 }}>{`Workout ${total + f.minutes} min`}</Mono>}
+                {/* Without the workout's column, its minutes: where they fit beside the title. */}
+                {!L.workout && !!blocks?.length && L.form >= 940 && <Mono numberOfLines={1} color={t.muted}>{`Workout ${total + f.minutes} min`}</Mono>}
               </View>
               <SaveButton f={f} label={save} height={44} />
             </View>

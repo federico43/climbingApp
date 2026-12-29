@@ -16,7 +16,7 @@ import { EXPLORATION_BREATHING_MIN, EXPLORATION_PART_MIN, EXPLORATION_WARMUP_MIN
 import { isSprayBlock, SPRAY_DEFAULT_REST_S, SPRAY_TIME_BLOCK_MINUTES, sprayShowsCoachNotes, spraySettings } from "@/utils/sprayBlocks"
 import React, { useContext, useState } from "react"
 import { Pressable, Text, View } from "react-native"
-import { ChoicePill, GrowBox, INPUT_TEXT, LineBox, NumberPill, PillButton, Setting, WidePageContext } from "./controls"
+import { ChoicePill, GrowBox, LineBox, NumberPill, PillButton, Setting, useTextBox, WidePageContext } from "./controls"
 import { SequenceSetting } from "./SequenceSetting"
 import type { BlockFormState } from "./useBlockForm"
 
@@ -417,9 +417,10 @@ export function WhatTheySee({ f, tall }: Props & {
 
 function WrittenForYou({ text }: { text: string }) {
   const t = usePaper()
+  const { box, text: size } = useTextBox()
   return (
-    <View style={{ marginTop: 12, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: t.hairline, borderRadius: 16 }}>
-      <Text style={[INPUT_TEXT, { color: t.textMuted }]}>{text}</Text>
+    <View style={[box, { borderWidth: 1, borderColor: t.hairline }]}>
+      <Text style={[size, { color: t.textMuted }]}>{text}</Text>
     </View>
   )
 }
@@ -554,11 +555,12 @@ function PlansUse({ f, b }: Props & { b: Of<"constraint_warmup"> }) {
 
 // Something already done: only how long it took and what it was.
 export function LogSettings({ f }: Props) {
+  const did = `What ${f.who.they} did`
   return (
     <>
       <NumberRow first f={f} title="How long" field="timeLimit" read={(b) => b.timeLimit || 20} rule={{ min: 5, max: 240, step: 5, unit: "min" }} />
-      <Setting title="What you did" optional>
-        <GrowBox label="What you did" value={f.block.description ?? ""} onChangeText={f.write} placeholder="Anything you want to remember" minHeight={114} />
+      <Setting title={did} optional>
+        <GrowBox label={did} value={f.block.description ?? ""} onChangeText={f.write} placeholder="Which boulders, how many, how it went" minHeight={114} />
       </Setting>
     </>
   )
