@@ -236,7 +236,7 @@ export function FreeSessionEnd({ block, seconds, note = "", onNote, label, sub, 
   const t = usePaper()
   return (
     <View style={shared_styles.screen}>
-      <TopBar title="Session complete" l2={`${block.blockName || "Free session"} · ${formatElapsed(seconds)}`} />
+      <TopBar title="Session complete" l2={`${block.blockName || "Free session"} · ${formatElapsed(seconds)}`} l2Lines={2} />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 26, paddingBottom: 24 }}
         keyboardShouldPersistTaps="handled"

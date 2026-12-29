@@ -59,7 +59,7 @@ export function BlockIntro({
 
   return (
     <View style={styles.root}>
-      {part ? <PartHero title={title} l2={l2 || null} /> : <IntroHero title={title} l2={l2 || null} />}
+      {part ? <PartHero title={title} l2={l2 || null} l2Lines={2} /> : <IntroHero title={title} l2={l2 || null} />}
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={styles.content}

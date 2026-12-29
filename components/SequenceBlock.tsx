@@ -1,9 +1,11 @@
+import { usePageSize } from "@/components/home/day/pageSize"
 import { MonoLink, MonoText } from "@/components/home/day/parts"
 import { StartBar, usePaper } from "@/components/paper"
 import { Facts, HoldDot, RichLine, SectionLabel, SettingHelp, SettingName } from "@/components/paper/PaperRows"
 import { AttemptBoxes } from "@/components/workout/AttemptBoxes"
 import { StepDeck } from "@/components/workout/Steps"
 import { useHeaderRest } from "@/components/workout/useHeaderRest"
+import { twoLines } from "@/components/workout/WorkoutHero"
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { font } from "@/theme/paper/tokens"
 import { BoulderLevelOptions } from "@/utils/boulderColours"
@@ -705,14 +707,18 @@ export function SequenceStart({ block, name, level, starts, moves, suggestion, o
   const steps = noteSteps(block.description)
   const attempts = block.targetAttempts ?? 5
   const rest = block.restTime ?? 120
+  // Sized so its longest word fits: "Sequence" itself is a hair too wide at 56.
+  const { width } = usePageSize()
+  const title = block.blockName || "Sequence"
+  const hero = twoLines(title, Math.min(345, width - 48), 56)
   return (
     <View style={shared_styles.screen}>
       <TopBar onBack={onBack} />
       <ScrollView contentContainerStyle={{ paddingBottom: 16 }} showsVerticalScrollIndicator={false}>
         <Image source={SEQUENCE_HERO} style={{ width: "100%", height: 240 }} resizeMode="cover" />
         <View style={{ marginTop: -30, borderTopLeftRadius: 30, borderTopRightRadius: 30, backgroundColor: t.paper, paddingHorizontal: 24, paddingTop: 26 }}>
-          <Text numberOfLines={2} adjustsFontSizeToFit style={{ fontFamily: font.black, fontSize: 56, lineHeight: 54, textTransform: "uppercase", color: t.heroInk }}>
-            {block.blockName || "Sequence"}
+          <Text numberOfLines={hero.lines.length} adjustsFontSizeToFit accessibilityLabel={title} style={{ fontFamily: font.black, fontSize: hero.size, lineHeight: hero.size - 2, color: t.heroInk }}>
+            {hero.lines.join("\n")}
           </Text>
           {!!suggestion && (
             <>

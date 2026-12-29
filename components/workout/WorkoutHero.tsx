@@ -21,7 +21,8 @@ import { useStage, useStageMelt } from "./WorkoutStage"
 
 const SIDE = 24
 
-function twoLines(title: string, maxWidth: number, max: number): HeroFit {
+/** Never more than two lines: a long name gets smaller instead. */
+export function twoLines(title: string, maxWidth: number, max: number): HeroFit {
   const fit = fitHero(title || " ", { maxWidth, max })
   return fit.lines.length > 2 ? fitHero(title || " ", { maxWidth, max, lines: 2 }) : fit
 }
