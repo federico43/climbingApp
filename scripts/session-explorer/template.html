@@ -57,6 +57,13 @@ section{margin-bottom:44px}
 .grid{display:grid;gap:3px;align-items:center;overflow-x:auto;padding:4px}
 .grid .cell{height:36px;min-width:26px;font-size:14px}.grid .h{font-size:13px;color:var(--muted);text-align:center}
 .grid .n{font-size:14px;font-weight:600;overflow-wrap:anywhere;line-height:1.15;padding-right:6px}
+.nav{display:flex;align-items:center;gap:8px;margin:4px 0 12px}
+.nav b{font-weight:800;font-size:21px;min-width:112px;text-align:center}
+.nav button{width:44px;height:44px;border:1.5px solid var(--line);border-radius:22px;font-size:20px;font-weight:800}.nav button:disabled{opacity:.35;cursor:default}
+.big{gap:5px}.big .cell{aspect-ratio:auto;min-height:88px;display:block;place-items:start;padding:7px 8px;text-align:start;font-size:16px;font-weight:800;overflow:hidden}
+.big small{display:block;font-size:13px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}
+.did{display:none;list-style:none;margin:14px 0 0;padding:0}.did li{padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}.did b{display:inline-block;width:104px}
+@media(max-width:620px){.big .cell{min-height:46px;text-align:center;padding:4px}.big small{display:none}.did{display:block}}
 .key{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 0 16px;font-size:14px;color:var(--muted)}
 .key span{display:flex;align-items:center;gap:6px}.key i{width:16px;height:16px;border-radius:4px;background:var(--c)}
 details{border-bottom:1px solid var(--line)}
@@ -76,10 +83,10 @@ details li small{display:block;color:var(--muted);font-size:13px}
 <p class="muted" id="sub"></p>
 <div class="filters">
 <label>Athlete<select id="fA"></select></label>
+<label>Exercise<select id="fE"></select></label>
+<label>Movement pattern<select id="fP"></select></label>
 <label>Block type<select id="fT"></select></label>
 <label>Block<select id="fN"></select></label>
-<label>Movement pattern<select id="fP"></select></label>
-<label>Exercise<select id="fE"></select></label>
 <label>Session length<select id="fL"></select></label>
 <label>From<input type="date" id="fFrom"></label>
 <label>To<input type="date" id="fTo"></label>
@@ -89,8 +96,9 @@ details li small{display:block;color:var(--muted);font-size:13px}
 
 <section>
 <h2 id="heatTitle"></h2>
-<div class="pick" id="heatBy" role="group" aria-label="Heat map view"><button data-k="days" aria-pressed="true">Days in each month</button><button data-k="people" aria-pressed="false">Athletes by month</button></div>
+<div class="pick" id="heatBy" role="group" aria-label="Heat map view"><button data-k="month" aria-pressed="true">One month</button><button data-k="days" aria-pressed="false">All months</button><button data-k="people" aria-pressed="false">Athletes by month</button></div>
 <div class="key" id="heatKey"></div>
+<div class="nav" id="nav"><button id="prev" aria-label="Previous month">&#8249;</button><b id="navName"></b><button id="next" aria-label="Next month">&#8250;</button></div>
 <div id="heat"></div>
 </section>
 
@@ -133,7 +141,7 @@ const S=D.sessions.map(([a,date,time,blocks])=>{
   const raw=blocks.reduce((n,b)=>n+b[2],0),secs=raw>MAX?0:raw,m=secs/60
   return {a,date,time,secs,raw,blocks:blocks.map(([t,n,s,ex])=>({t,n,s:raw>MAX?0:s,ex})),len:secs?LEN.findIndex(l=>m>=l[1]&&m<l[2]):-1,day:(new Date(date+'T12:00Z').getUTCDay()+6)%7}
 })
-const st={heat:'days',by:'type',measure:'count',shown:20,all:false}
+const st={heat:'month',m:null,by:'type',measure:'count',shown:20,all:false}
 const BY=[['type','Block type'],['name','Block'],['pattern','Movement pattern'],['ex','Exercise'],['athlete','Athlete'],['len','Session length'],['month','Month'],['day','Weekday']]
 const MEAS=[['count','Times done'],['time','Total time'],['median','Typical length']]
 const median=v=>{if(!v.length)return 0;const s=[...v].sort((a,b)=>a-b),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2}
@@ -158,7 +166,7 @@ const dates=S.map(s=>s.date).sort(),pad=n=>String(n).padStart(2,'0')
 const MONTHS=[];for(let [y,m]=dates[0].split('-').map(Number);`${y}-${pad(m)}`<=dates[dates.length-1].slice(0,7);m===12?(y++,m=1):m++)MONTHS.push(`${y}-${pad(m)}`)
 const lastDay=k=>new Date(Date.UTC(+k.slice(0,4),+k.slice(5),0)).getUTCDate(),monthName=k=>MON[k.slice(5)-1]+' '+k.slice(0,4)
 // The heat map keeps showing every month: the date filter only marks its cell.
-function drawHeat(rows,from,to,who,thing){
+function drawHeat(rows,from,to,who,thing,exOn){
   const n=new Map(),inc=k=>n.set(k,(n.get(k)||0)+1),get=k=>n.get(k)||0
   for(const {s} of rows){inc(s.date);inc(s.date.slice(0,7));inc(s.a+'|'+s.date.slice(0,7));inc('p'+s.a)}
   const best=MONTHS.reduce((a,b)=>get(b)>get(a)?b:a)
@@ -167,12 +175,27 @@ function drawHeat(rows,from,to,who,thing){
   const on=[...new Set(rows.map(x=>x.s.date))].sort()
   if(thing&&on.length)$('heatTitle').textContent=`${who===null?'':D.athletes[who].name+', '}${thing}: done on ${plural(on.length,'day')}, last on ${nice(on[on.length-1])}`
   for(const b of $('heatBy').children)b.setAttribute('aria-pressed',b.dataset.k===st.heat)
+  // Opens on the last month that has the picked exercise; the arrows move it.
+  if(!st.m)st.m=on.length?on[on.length-1].slice(0,7):MONTHS[MONTHS.length-1]
+  const one=st.heat==='month',mi=MONTHS.indexOf(st.m)
+  $('nav').style.display=one?'':'none';$('navName').textContent=monthName(st.m);$('prev').disabled=mi<=0;$('next').disabled=mi>=MONTHS.length-1
+  if(one&&thing&&on.length){const k=on.filter(d=>d.startsWith(st.m));$('heatTitle').textContent=`${who===null?'':D.athletes[who].name+', '}${thing} in ${monthName(st.m)}: ${k.length?plural(k.length,'day'):'no days, last on '+nice(on[on.length-1])}`}
   const people=[...new Set(rows.map(x=>x.s.a))].sort((a,b)=>get('p'+b)-get('p'+a))
   const top=Math.max(4,...people.flatMap(a=>MONTHS.map(m=>get(a+'|'+m)))),step=i=>Math.floor(top*i/4)
-  const days=st.heat==='days',level=v=>!v?0:days?v<3?v:v<5?3:4:Math.min(4,[1,2,3,4].find(i=>v<=step(i)))
+  const days=st.heat!=='people',level=v=>!v?0:days&&thing?4:days?v<3?v:v<5?3:4:Math.min(4,[1,2,3,4].find(i=>v<=step(i)))
   const range=i=>{const a=step(i-1)+1,b=step(i);return a===b?a:a+' to '+b}
-  $('heatKey').innerHTML=(days?['No sessions','1 session','2','3 to 4','5 or more']:['No sessions',range(1)+' in the month',range(2),range(3),range(4)]).map((l,i)=>`<span><i data-l="${i}"></i>${l}</span>`).join('')
+  $('heatKey').innerHTML=days&&thing?`<span><i data-l="4"></i>Did ${esc(thing)}</span><span><i data-l="0"></i>Didn't</span>`:(days?['No sessions','1 session','2','3 to 4','5 or more']:['No sessions',range(1)+' in the month',range(2),range(3),range(4)]).map((l,i)=>`<span><i data-l="${i}"></i>${l}</span>`).join('')
   const cell=(v,text,name,data,on)=>`<button class="cell" data-l="${level(v)}" ${data} title="${esc(name)}: ${plural(v,'session')}" aria-label="${esc(name)}: ${plural(v,'session')}" aria-pressed="${on}" ${v?'':'disabled'}>${text}</button>`
+  if(one){
+    const m=st.m,gap=(new Date(m+'-01T12:00Z').getUTCDay()+6)%7,by=new Map()
+    for(const x of rows)if(x.s.date.startsWith(m)){if(!by.has(x.s.date))by.set(x.s.date,[]);by.get(x.s.date).push(x)}
+    const exs=x=>[...new Set(x.hit.flatMap(b=>b.ex).filter(exOn))].map(e=>D.exercises[e])
+    // All athletes: who trained. One athlete: what they did.
+    const what=xs=>[...new Set(xs.flatMap(x=>who===null?[D.athletes[x.s.a].name]:thing?exs(x):x.s.blocks.map(b=>D.names[b.n])))]
+    const lines=xs=>{const w=what(xs);return w.slice(0,4).map(t=>`<small>${esc(t)}</small>`).join('')+(w.length>4?`<small>+${w.length-4} more</small>`:'')}
+    $('heat').innerHTML=`<div class="cal big">${[...'MTWTFSS'].map(d=>`<i>${d}</i>`).join('')}${'<b></b>'.repeat(gap)}${Array.from({length:lastDay(m)},(_,i)=>{const d=m+'-'+pad(i+1),xs=by.get(d)||[];return cell(xs.length,(i+1)+lines(xs),nice(d),`data-d="${d}"`,from===d&&to===d)}).join('')}</div><ul class="did">${[...by].sort((a,b)=>a[0].localeCompare(b[0])).map(([d,xs])=>`<li><b>${DAYS[xs[0].s.day].slice(0,3)} ${nice(d)}</b>${esc(what(xs).join(', '))}</li>`).join('')}</ul>`
+    return
+  }
   $('heat').innerHTML=days?`<div class="months">${MONTHS.map(m=>{
     const gap=(new Date(m+'-01T12:00Z').getUTCDay()+6)%7
     return `<div><h3>${monthName(m)}<span>${plural(get(m),'session')}</span></h3><div class="cal">${[...'MTWTFSS'].map(d=>`<i>${d}</i>`).join('')}${'<b></b>'.repeat(gap)}${Array.from({length:lastDay(m)},(_,i)=>{const d=m+'-'+pad(i+1);return cell(get(d),i+1,nice(d),`data-d="${d}"`,from===d&&to===d)}).join('')}</div></div>`}).join('')}</div>`
@@ -189,7 +212,7 @@ function draw(){
   const rows=base.filter(x=>f.l===null||x.s.len===f.l)
   // With a block filter on, time means the time in the matching blocks.
   const timeOf=x=>blockOn?x.hit.reduce((n,b)=>n+b.s,0):x.s.secs
-  drawHeat(every.filter(x=>f.l===null||x.s.len===f.l),from,to,f.a,f.e!==null?D.exercises[f.e]:f.p!==null?patName(f.p):'')
+  drawHeat(every.filter(x=>f.l===null||x.s.len===f.l),from,to,f.a,f.e!==null?D.exercises[f.e]:f.p!==null?patName(f.p):'',exOn)
   const times=rows.map(timeOf).filter(Boolean)
   const what=blockOn?'in these blocks':'per session'
   $('figs').innerHTML=[[rows.length.toLocaleString('en'),'sessions'],[new Set(rows.map(x=>x.s.a)).size,'people'],[times.length?dur(median(times)):'-','typical time '+what],[times.length?dur(times.reduce((a,b)=>a+b,0)):'-','total time '+(blockOn?what:'saved')]].map(([b,l])=>`<div><b>${b}</b><span class="muted">${l}</span></div>`).join('')
@@ -223,13 +246,16 @@ function draw(){
 }
 $('sub').textContent=`Every workout saved in the app, ${nice(dates[0])} to ${nice(dates[dates.length-1])}. Updated ${nice(D.updated)}.`
 const IDS=['fA','fT','fN','fP','fE','fL','fFrom','fTo']
-const fresh=()=>{exerciseOptions();st.shown=20;st.all=false;draw()}
+const fresh=()=>{st.m=st.keep||null;st.keep=null;exerciseOptions();st.shown=20;st.all=false;draw()}
 for(const i of[...IDS,'fC','sort'])$(i).addEventListener('change',fresh)
 $('reset').onclick=()=>{for(const i of IDS)$(i).value='';$('fC').checked=false;fresh()}
+$('prev').onclick=()=>{st.m=MONTHS[MONTHS.indexOf(st.m)-1];draw()}
+$('next').onclick=()=>{st.m=MONTHS[MONTHS.indexOf(st.m)+1];draw()}
 $('heatBy').onclick=e=>{const b=e.target.closest('button');if(b){st.heat=b.dataset.k;draw()}}
 $('heat').onclick=e=>{
   const b=e.target.closest('button');if(!b)return
   const on=b.getAttribute('aria-pressed')==='true',{d,a,m}=b.dataset
+  st.keep=st.m
   if(a!==undefined)$('fA').value=on?'':a
   $('fFrom').value=on?'':d||m+'-01';$('fTo').value=on?'':d||m+'-'+lastDay(m)
   fresh()
