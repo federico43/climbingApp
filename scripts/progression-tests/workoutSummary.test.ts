@@ -15,6 +15,14 @@ assert.equal(estimateBlockSeconds({ type: "four_by_four", sets: 4, bouldersPerSe
 assert.equal(estimateBlockSeconds({ type: "intervals", series: 4, workTime: 60, restTime: 60 }, empty), 480)
 assert.equal(estimateBlockSeconds({ type: "free_session", timeLimit: 25 }, empty), 1500)
 assert.equal(estimateBlockSeconds({ type: "exploration_session" }, empty), 1200) // no limit → 20 min
+// A time limit ends the block, whatever its sets and rests add up to
+assert.equal(estimateBlockSeconds({ type: "four_by_four", sets: 4, bouldersPerSet: 4, restTime: 240, timeLimit: 25 }, empty), 1500)
+assert.equal(estimateBlockSeconds({ type: "sequence", targetAttempts: 5, restTime: 120, timeLimit: 10 }, empty), 600)
+assert.equal(estimateBlockSeconds({ type: "constraint_warmup", targetAttempts: 1, timeLimit: 10 }, empty), 600)
+assert.equal(estimateBlockSeconds({ type: "constraint_warmup", targetAttempts: 1, timeLimit: 0 }, empty), 120)
+assert.equal(estimateBlockSeconds({ type: "sequence", targetAttempts: 5, restTime: 0 }, empty), 300) // no rest is no rest
+// Route exploration: the warm-up and breathing count too
+assert.equal(estimateBlockSeconds({ type: "route_exploration", timeLimit: 25, projectTime: 25, warmupTime: 5, breathingTime: 2 }, empty), 57 * 60)
 
 // ── history wins: median by name; by type only for S&C / constraints ──
 const history = buildDurationHistory([

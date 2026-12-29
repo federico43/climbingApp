@@ -5,7 +5,7 @@ import type { Attempt } from "@/hooks/WorkoutHook"
 import { getSessions } from "@/services/BoulderGraphService"
 import { findBlockRuns } from "@/utils/blockHistory"
 import {
-  intervalsDescription, intervalsLog, liveWorkAfterFall, suggestNextIntervals, type IntervalsLog, type IntervalsSuggestion,
+  intervalsDescription, intervalsLog, intervalsMinutes, liveWorkAfterFall, suggestNextIntervals, type IntervalsLog, type IntervalsSuggestion,
 } from "@/utils/progression/intervals"
 import { INTERVALS_RULES } from "@/utils/progression/profiles"
 import { Audio } from "expo-av"
@@ -264,7 +264,7 @@ export function IntervalsBlock({ block, logAttempt, attempts, goToNextBlock, goT
   // Board "1 on 1 off · before it starts": the name centred, its minutes as
   // level 2, the block's shape as three facts (no bars), the steps as cards.
   if (phase === "ready") {
-    const minutes = Math.ceil((series * workTime + (series - 1) * restTime) / 60)
+    const minutes = intervalsMinutes({ series, workTime, restTime })
     const steps = suggestionReady
       ? [intervalsDescription({ kind, series, workTime, restTime }), block.description].filter((x) => !!x?.trim()).join("\n")
       : block.description

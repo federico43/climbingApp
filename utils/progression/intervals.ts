@@ -34,6 +34,12 @@ export function intervalsDescription(o: { kind?: IntervalsKind; series: number; 
   return `Intervals: ${what}`
 }
 
+// How long the whole block takes, in whole minutes: no rest after the last
+// round. The athlete's first screen and the coach's builder both show it.
+export function intervalsMinutes(o: { series: number; workTime: number; restTime: number }): number {
+  return Math.max(1, Math.ceil((o.series * o.workTime + Math.max(0, o.series - 1) * o.restTime) / 60))
+}
+
 // What one run logs (scData on the block's single attempt).
 export interface IntervalsLog {
   kind?: IntervalsKind

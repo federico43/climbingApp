@@ -1,6 +1,7 @@
 // Phone workout builder, "spine" layout (mock-ups 2026-11-25): what each
 // block's card and sheet show. Pure.
 
+import { intervalsMinutes } from "@/utils/progression/intervals"
 import { estimateBlockSeconds } from "@/utils/workoutSummary"
 
 // How the athlete gets the block: in the workout, or moved to homework on save.
@@ -11,7 +12,9 @@ export function blockMode(homework: boolean): BlockMode {
 }
 
 // Estimated minutes from the block's own settings (no history reads here).
+// Intervals: to the minute the athlete's own first screen says.
 export function blockMinutes(block: any): number {
+  if (block.type === "intervals" && block.series > 0 && block.workTime > 0) return intervalsMinutes({ ...block, restTime: block.restTime ?? 60 })
   return Math.max(1, Math.round(estimateBlockSeconds(block, new Map()) / 60))
 }
 
