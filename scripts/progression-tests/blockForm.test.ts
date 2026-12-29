@@ -4,10 +4,11 @@
 import assert from "node:assert/strict"
 import {
   extrasOf, finishedBlock, forYouColumn, hasChanges, minutesAreExact, momentOf, momentsOf, numberText, pickBoulder,
-  sameName, stepAtCaret, stepBy, typedNumber, typedUnit, whoFor, wideLayout,
+  plansUse, sameName, stepAtCaret, stepBy, typedNumber, typedUnit, whoFor, wideLayout, withArticle, type FormExtras,
 } from "@/utils/blockForm"
 
 function block(b: any): any { return { id: "x", blockName: "", description: "", ...b } }
+const EXTRAS: FormExtras = { ask: false, ownColours: false, plans: null }
 
 // ── who the texts talk about ──
 {
@@ -62,8 +63,10 @@ assert.deepEqual(numberText(120, "s"), { num: "2", unit: "min" })
 }
 
 // ── the phone's screens ──
-assert.deepEqual(momentsOf("free_session").map((m) => m.key), ["before", "during", "end"])
-assert.deepEqual(momentsOf("intervals"), [])
+assert.deepEqual(momentsOf({ type: "free_session", blockName: "Foot swaps" }).map((m) => m.key), ["before", "during", "end"])
+assert.deepEqual(momentsOf({ type: "intervals" }), [])
+// A spray-wall block runs in its own way: only its first screen.
+assert.deepEqual(momentsOf({ type: "free_session", blockName: "Power boulders" }), [])
 assert.equal(momentOf("free_session", { recordVideo: true }, "before"), "during")
 assert.equal(momentOf("free_session", { notePrompt: "What?" }, "before"), "end")
 assert.equal(momentOf("free_session", { description: "x" }, "end"), "before")
@@ -89,33 +92,53 @@ assert.equal(momentOf("sequence", { description: "x" }, "before"), null)
 // ── what gets saved ──
 {
   const free = block({ type: "free_session", blockName: "  Foot swaps ", notePrompt: "What did you try?", noteExample: " " })
-  assert.deepEqual(extrasOf(free), { ask: true, ownColours: false })
-  const on = finishedBlock(free, { ask: true, ownColours: false }) as any
+  assert.deepEqual(extrasOf(free), { ...EXTRAS, ask: true })
+  const on = finishedBlock(free, { ...EXTRAS, ask: true }) as any
   assert.equal(on.blockName, "Foot swaps")
   assert.equal(on.notePrompt, "What did you try?")
   assert.equal(on.noteExample, undefined)
-  const off = finishedBlock(free, { ask: false, ownColours: false }) as any
+  const off = finishedBlock(free, EXTRAS) as any
   assert.equal(off.notePrompt, undefined)
 
   // No sequence chosen: the athlete picks one there
-  const seq = finishedBlock(block({ type: "sequence", routeId: "", routeHolds: "[]", startingVariation: "hard" }), { ask: false, ownColours: false }) as any
+  const seq = finishedBlock(block({ type: "sequence", routeId: "", routeHolds: "[]", startingVariation: "hard" }), EXTRAS) as any
   assert.equal(seq.athleteChoosesRoute, true)
   assert.equal(seq.startingVariation, undefined)
-  const chosen = finishedBlock(block({ type: "sequence", routeId: "r1", startingVariation: "hard", athleteChoosesRoute: true }), { ask: false, ownColours: false }) as any
+  const chosen = finishedBlock(block({ type: "sequence", routeId: "r1", startingVariation: "hard", athleteChoosesRoute: true }), EXTRAS) as any
   assert.deepEqual([chosen.athleteChoosesRoute, chosen.startingVariation], [false, "hard"])
 
   // 4×4: one colour per boulder, none when it's automatic
   const colours = pickBoulder(pickBoulder(undefined, 0, "blue"), 1, "green")
   assert.equal(colours.length, 8)
   const four = block({ type: "four_by_four", sets: 4, bouldersPerSet: 3, boulderGrades: colours })
-  assert.deepEqual((finishedBlock(four, { ask: false, ownColours: true }) as any).boulderGrades, ["blue", "green", "blue"])
-  assert.equal((finishedBlock(four, { ask: false, ownColours: false }) as any).boulderGrades, undefined)
-  assert.deepEqual(extrasOf(block({ type: "four_by_four", bouldersPerSet: 4 })), { ask: false, ownColours: false })
+  assert.deepEqual((finishedBlock(four, { ...EXTRAS, ownColours: true }) as any).boulderGrades, ["blue", "green", "blue"])
+  assert.equal((finishedBlock(four, EXTRAS) as any).boulderGrades, undefined)
+  assert.deepEqual(extrasOf(block({ type: "four_by_four", bouldersPerSet: 4 })), EXTRAS)
 
   // Log a session keeps only what was written
-  const log = finishedBlock(block({ type: "sequence", blockName: "Base 1", description: " 5 goes ", timeLimit: 40 }), { ask: false, ownColours: false }, "log") as any
+  const log = finishedBlock(block({ type: "sequence", blockName: "Base 1", description: " 5 goes ", timeLimit: 40 }), EXTRAS, "log") as any
   assert.deepEqual([log.description, log.timeLimit, log.athleteChoosesRoute], ["5 goes", 40, undefined])
 }
+
+// ── constraint warm-ups: what plans do with them ──
+{
+  // Its name is in the coach's table: on by itself, off only when it's turned off
+  const known = block({ type: "constraint_warmup", blockName: "Silent Feet" })
+  assert.deepEqual(plansUse(known, EXTRAS), { on: true, days: ["technique"], range: "below_flash" })
+  assert.equal((finishedBlock(known, EXTRAS) as any).rotation, undefined)
+  assert.deepEqual((finishedBlock(known, { ...EXTRAS, plans: false }) as any).rotation, { pillars: [], colours: "below_flash" })
+  // A new name: off until it's turned on
+  const mine = block({ type: "constraint_warmup", blockName: "Eyes closed" })
+  assert.equal(plansUse(mine, EXTRAS).on, false)
+  const on = { ...mine, rotation: { pillars: ["power"], colours: "any" } }
+  assert.deepEqual((finishedBlock(on, { ...EXTRAS, plans: true }) as any).rotation, { pillars: ["power"], colours: "any" })
+  // On and off again, or on with no day left: not in the plans
+  assert.equal((finishedBlock(on, { ...EXTRAS, plans: false }) as any).rotation, undefined)
+  const noDay = { ...mine, rotation: { pillars: [], colours: "any" } }
+  assert.deepEqual(plansUse(noDay, { ...EXTRAS, plans: true }), { on: true, days: [], range: "any" })
+  assert.equal((finishedBlock(noDay, { ...EXTRAS, plans: true }) as any).rotation, undefined)
+}
+assert.deepEqual([withArticle("red boulder"), withArticle("orange boulder")], ["a red boulder", "an orange boulder"])
 
 // ── leaving asks only when something would be lost ──
 {

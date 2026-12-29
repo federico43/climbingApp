@@ -5,7 +5,10 @@
 import type { Block, BlockType } from "@/components/workoutBlocks"
 import { noteSteps } from "@/utils/blockNotes"
 import { EXPLORATION_DEFAULT_DESCRIPTION } from "@/utils/routeExploration"
+import { defaultRotation, rotationFor } from "@/utils/progression/constraintWarmup"
 import { fitGrades } from "@/utils/progression/fourByFour"
+import type { ColourRange, ConstraintRotation, WarmupPillar } from "@/utils/progression/profiles"
+import { isSprayBlock } from "@/utils/sprayBlocks"
 
 // new: into a workout. edit: a block of the library. log: part of a session
 // already done (only what it was called, how long, and what they did).
@@ -63,6 +66,11 @@ export function whoFor(athlete: string | null | undefined, you = false): Who {
     their: you ? "your" : "their",
     does: (one, plural) => (you ? plural : one),
   }
+}
+
+// "a red boulder", "an orange boulder".
+export function withArticle(words: string): string {
+  return `${/^[aeiou]/i.test(words) ? "an" : "a"} ${words}`
 }
 
 // ─── Numbers: stepping, showing and typing them ──────────────────────────────
@@ -124,11 +132,13 @@ export function typedNumber(text: string, rule: NumberRule, current: number): nu
 
 export type Moment = "before" | "during" | "end" | "explore"
 
-export function momentsOf(type: BlockType): { key: Moment; label: string }[] {
-  if (type === "free_session") {
+// None: only the block's first screen. (The spray-wall blocks run in their
+// own way, whatever their type.)
+export function momentsOf(block: { type: BlockType; blockName?: string }): { key: Moment; label: string }[] {
+  if (block.type === "free_session" && !isSprayBlock(block)) {
     return [{ key: "before", label: "Before Start" }, { key: "during", label: "While it runs" }, { key: "end", label: "At the end" }]
   }
-  if (type === "route_exploration") return [{ key: "before", label: "At the start" }, { key: "explore", label: "Before Explore" }]
+  if (block.type === "route_exploration") return [{ key: "before", label: "At the start" }, { key: "explore", label: "Before Explore" }]
   return []
 }
 
@@ -172,12 +182,26 @@ export interface FormExtras {
   ask: boolean
   /** 4×4: the coach picks the colours. */
   ownColours: boolean
+  /** Constraint warm-up: plans may use it. Null until it's touched: what the
+   *  block says, or the coach's table for its name. */
+  plans: boolean | null
 }
 
 export function extrasOf(block: Block): FormExtras {
   return {
     ask: block.type === "free_session" && !!(block.notePrompt?.trim() || block.noteExample?.trim()),
     ownColours: block.type === "four_by_four" && !!fitGrades(block.boulderGrades, block.bouldersPerSet),
+    plans: null,
+  }
+}
+
+// Constraint warm-up: whether plans use it, on which days and boulders.
+export function plansUse(block: { blockName?: string; rotation?: ConstraintRotation }, extras: FormExtras): { on: boolean; days: WarmupPillar[]; range: ColourRange } {
+  const known = rotationFor(block) ?? defaultRotation(block.blockName)
+  return {
+    on: extras.plans ?? !!rotationFor(block),
+    days: extras.plans && block.rotation ? block.rotation.pillars : known?.pillars ?? ["technique"],
+    range: block.rotation?.colours ?? known?.colours ?? "below_flash",
   }
 }
 
@@ -198,6 +222,13 @@ export function finishedBlock(block: Block, extras: FormExtras, mode: FormMode =
       return { ...b, boulderGrades: extras.ownColours ? fitGrades(b.boulderGrades, b.bouldersPerSet) ?? undefined : undefined }
     case "route_exploration":
       return { ...b, description: b.description || EXPLORATION_DEFAULT_DESCRIPTION }
+    case "constraint_warmup": {
+      if (extras.plans == null) return b
+      const { days, range } = plansUse(b, extras)
+      if (extras.plans && days.length) return { ...b, rotation: { pillars: days, colours: range } }
+      // Taken out: said outright only when its name alone would put it in.
+      return { ...b, rotation: defaultRotation(b.blockName) ? { pillars: [], colours: range } : undefined }
+    }
     default:
       return b
   }

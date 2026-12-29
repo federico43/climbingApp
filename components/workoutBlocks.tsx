@@ -3379,7 +3379,7 @@ function FreeSessionFields({ block, onUpdate }: { block: FreeSessionBlock; onUpd
 // native modal presents from the view controller that owns it, and the
 // picker sheet's parent is already busy presenting the picker — a sibling
 // builder Modal there was silently never shown on iOS.
-function RoutePickerSheet({ visible, onClose, onSelect }: {
+export function RoutePickerSheet({ visible, onClose, onSelect }: {
   visible: boolean
   onClose: () => void
   onSelect: (route: SprayRouteRow, wall: SprayWallRow | null) => void
