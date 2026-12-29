@@ -3,7 +3,7 @@ import { StartBar, usePaper } from "@/components/paper"
 import { Facts, HoldDot } from "@/components/paper/PaperRows"
 import { StepDeck } from "@/components/workout/Steps"
 import { CONSTRAINT_WORDS, noteSteps } from "@/utils/blockNotes"
-import { minutesLabel } from "@/utils/blockIntro"
+import { constraintScreen } from "@/utils/blockIntro"
 import { useSheet } from "@/theme/paper/legacy"
 import { font } from "@/theme/paper/tokens"
 import { Ionicons } from "@expo/vector-icons"
@@ -225,7 +225,7 @@ function levelOf(level: unknown) {
   return BoulderLevelOptions.find((o) => o.value === String(level ?? "").toLowerCase()) ?? null
 }
 
-function LevelLine({ count, level }: { count: number; level: unknown }) {
+export function LevelLine({ count, level }: { count: number; level: unknown }) {
   const t = usePaper()
   const opt = levelOf(level)
   if (!opt) return null
@@ -318,7 +318,6 @@ function ConstraintWarmupBlock({
   const opt = levelOf(level)
   // Never display more than the target (clamps a stray over-log at N/N).
   const displayDone = Math.min(attemptsDone, targetAttempts)
-  const minutes = minutesLabel(block.timeLimit)
 
   // Snapshot block duration when entering review
   useEffect(() => {
@@ -343,15 +342,7 @@ function ConstraintWarmupBlock({
 
   if (phase === "intro") {
     return (
-      <BlockIntro
-        title={blockTitle}
-        onBack={goToPreviousBlock}
-        facts={[minutes]}
-        note={block.description}
-        words={CONSTRAINT_WORDS}
-        startSub={["Constraint warm-up", minutes].filter(Boolean).join(" · ")}
-        onStart={() => { blockTimer.start(); setPhase("ready") }}
-      >
+      <BlockIntro {...constraintScreen(block)} onBack={goToPreviousBlock} onStart={() => { blockTimer.start(); setPhase("ready") }}>
         {opt ? <LevelLine count={targetAttempts} level={level} /> : null}
       </BlockIntro>
     )

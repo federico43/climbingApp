@@ -20,7 +20,7 @@ type IconName = React.ComponentProps<typeof Ionicons>["name"]
 // header (block pill, Back, ⋯, close) sits above; `onBack` sets what its
 // Back does here.
 export function BlockIntro({
-  title, onBack, facts = [], note, children, parts, words, part,
+  title, onBack, facts = [], note, children, parts, words, part, step,
   startLabel = "Start", startSub, startIcon = "play", onStart, startDisabled, secondary,
 }: {
   title: string
@@ -33,6 +33,8 @@ export function BlockIntro({
   notesTitle?: string
   /** Words to make heavy in the steps. */
   words?: string[]
+  /** The step on show, when something else picks it (the coach's live phone). */
+  step?: number
   children?: React.ReactNode
   /** The block's parts as the time column (Route exploration: warm-up, breathe, explore, project). */
   parts?: ColumnPart[]
@@ -70,7 +72,7 @@ export function BlockIntro({
           </View>
         )}
         {children && <View style={[styles.side, hasParts && { marginTop: 22 }]}>{children}</View>}
-        {steps.length > 0 && <StepDeck steps={steps} words={words} style={{ marginTop: hasParts || children ? 26 : 0 }} />}
+        {steps.length > 0 && <StepDeck steps={steps} words={words} index={step} style={{ marginTop: hasParts || children ? 26 : 0 }} />}
       </ScrollView>
       <View style={styles.footer}>
         <StartBar label={startLabel} sub={startSub} icon={startIcon} onPress={onStart} disabled={startDisabled} />

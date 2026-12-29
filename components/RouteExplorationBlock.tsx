@@ -1,7 +1,6 @@
 import { ActiveScreen } from "@/components/ActiveScreen"
 import { BlockIntro } from "@/components/BlockIntro"
-import { minutesLabel } from "@/utils/blockIntro"
-import { ADAPTATION_COLOR } from "@/utils/adaptations"
+import { explorationMinutes, explorationScreen, exploreScreen, minutesLabel } from "@/utils/blockIntro"
 import CustomButton from "@/components/customButton"
 import { BlockNotes } from "@/components/BlockNotes"
 import { ExplorationFocusSlides } from "@/components/ExplorationFocusSlides"
@@ -13,9 +12,8 @@ import { useNextBlockLabel } from "@/utils/blockNav"
 import { BoulderLevelOptions, colourIndex, colourLabel } from "@/utils/boulderColours"
 import { FALL_REASONS } from "@/utils/progression/projectBouldering"
 import {
-  BREATH_IN_MS, BREATH_OUT_MS, EXPLORATION_BREATHING_MIN, EXPLORATION_BREATHING_NOTES,
-  EXPLORATION_INTRO_NOTES, EXPLORATION_MAX_TRIES, EXPLORATION_PART_MIN, EXPLORATION_PROJECT_NOTES, EXPLORATION_WARMUP_MIN, EXPLORATION_WARMUP_NOTES,
-  explorationDescription, explorationNotes, explorationStartColour, formatPoints, lastExploration,
+  BREATH_IN_MS, BREATH_OUT_MS, EXPLORATION_BREATHING_NOTES, EXPLORATION_MAX_TRIES, EXPLORATION_PROJECT_NOTES, EXPLORATION_WARMUP_NOTES,
+  explorationStartColour, formatPoints, lastExploration,
   routePoints, summarizeExploration, wallLabel, WALLS, WENT_WELL, warmupColours, type ExplorationSummary,
 } from "@/utils/routeExploration"
 import { Palette, paperSheet, useC, useSheet } from "@/theme/paper/legacy"
@@ -25,9 +23,6 @@ import * as Haptics from "expo-haptics"
 import React, { useEffect, useRef, useState } from "react"
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
 
-
-// The block's colour in its time column (utils/adaptations.ts).
-const RE_COLOUR = ADAPTATION_COLOR.fear_management
 
 // Route exploration (utils/routeExploration.ts), laid out like the Density
 // test (ExplorationSessionBlock). Part 1 Explore: pick colour, wall and go,
@@ -70,6 +65,16 @@ function resultLabel(r: { sent: boolean; tries: number }): string {
   return r.sent ? RESULTS[r.tries - 1]?.label ?? "Sent" : "Not sent"
 }
 
+/** Under the four parts, on the block's first screen. */
+export function WhyBreathing({ onPress }: { onPress: () => void }) {
+  const styles = useSheet(sheet)
+  return (
+    <Pressable onPress={onPress} hitSlop={10} style={{ alignSelf: "flex-start" }}>
+      <Text style={styles.whyLink}>Why start with breathing?</Text>
+    </Pressable>
+  )
+}
+
 export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttempt, goToNextBlock, goToPreviousBlock }: Props) {
   const C = useC()
   const shared_styles = useSheet(shared_stylesSheet)
@@ -77,11 +82,7 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
   const topBar_styles = useSheet(topBar_stylesSheet)
   const nextLabel = useNextBlockLabel("Continue")
   const { User } = ConsumeAuth()
-  const flashMin = block?.timeLimit || EXPLORATION_PART_MIN
-  const projectMin = block?.projectTime || EXPLORATION_PART_MIN
-  const warmupMin = block?.warmupTime || EXPLORATION_WARMUP_MIN
-  const breathingMin = block?.breathingTime || EXPLORATION_BREATHING_MIN
-  const title = block?.blockName || "Route exploration"
+  const { warmup: warmupMin, breathing: breathingMin, explore: flashMin, project: projectMin } = explorationMinutes(block ?? {})
 
   // The rules line under the timer: shown until the first route is logged, then tucked away so the list keeps its room.
   const [cueOpen, setCueOpen] = useState(false)
@@ -232,28 +233,10 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
 
   // ── Intro ──────────────────────────────────────────────────────────────────
   if (phase === "intro") {
-    const text = explorationNotes(EXPLORATION_INTRO_NOTES, startColour)
     return (
       <>
-        <BlockIntro
-          title={title}
-          onBack={goToPreviousBlock}
-          facts={[minutesLabel(warmupMin + breathingMin + flashMin + projectMin)]}
-          parts={[
-            { title: "Warm-up", detail: `Easy routes · ${warmupMin} min`, minutes: warmupMin, color: RE_COLOUR },
-            { title: "Breathe", detail: `${breathingMin} min`, minutes: breathingMin, color: RE_COLOUR },
-            { title: "Explore", detail: `New routes · ${flashMin} min`, minutes: flashMin, color: RE_COLOUR },
-            { title: "Project", detail: `${projectMin} min`, minutes: projectMin, color: RE_COLOUR },
-          ]}
-          note={text}
-          notesTitle="Today's session"
-          startLabel="Start warm-up"
-          startSub={`Route exploration · ${minutesLabel(warmupMin + breathingMin + flashMin + projectMin)}`}
-          onStart={() => setPhase("warmup")}
-        >
-          <Pressable onPress={() => { setSlidesStart(0); setSlidesOpen(true) }} hitSlop={10} style={{ alignSelf: "flex-start" }}>
-            <Text style={styles.whyLink}>Why start with breathing?</Text>
-          </Pressable>
+        <BlockIntro {...explorationScreen(block ?? {}, startColour)} onBack={goToPreviousBlock} onStart={() => setPhase("warmup")}>
+          <WhyBreathing onPress={() => { setSlidesStart(0); setSlidesOpen(true) }} />
         </BlockIntro>
         {slides}
       </>
@@ -325,19 +308,8 @@ export function RouteExplorationBlock({ block, attempts, logAttempt, removeAttem
 
   // ── Ready for part 1 ───────────────────────────────────────────────────────
   if (phase === "flashIntro") {
-    const text = explorationNotes(explorationDescription(block?.description), startColour)
     return (
-      <BlockIntro
-        part
-        title="Explore"
-        onBack={() => setPhase("breathingIntro")}
-        facts={["Part 1", `${flashMin} min`, "Log every route"]}
-        note={text}
-        notesTitle="Coach notes"
-        startLabel="Start part 1"
-        startSub={minutesLabel(flashMin) ?? undefined}
-        onStart={() => setPhase("flash")}
-      />
+      <BlockIntro part {...exploreScreen(block ?? {}, startColour)} onBack={() => setPhase("breathingIntro")} onStart={() => setPhase("flash")} />
     )
   }
 

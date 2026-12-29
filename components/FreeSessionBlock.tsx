@@ -1,6 +1,6 @@
 import { ActiveScreen } from "@/components/ActiveScreen"
 import { BlockIntro } from "@/components/BlockIntro"
-import { minutesLabel } from "@/utils/blockIntro"
+import { freeSessionRunning, freeSessionScreen } from "@/utils/blockIntro"
 import { useC, useSheet } from "@/theme/paper/legacy"
 import { StartBar, usePaper } from "@/components/paper"
 import { SettingName } from "@/components/paper/PaperRows"
@@ -77,8 +77,6 @@ function formatElapsed(seconds: number): string {
 
 export function FreeSessionBlock({ block, attempts = [], goToNextBlock, goToPreviousBlock, skipBlock, logAttempt }: Props) {
   const C = useC()
-  const shared_styles = useSheet(shared_stylesSheet)
-  const t = usePaper()
   const nextLabel = useNextBlockLabel("Continue")
   const nextSub = useNextBlockSub()
   const [phase, setPhase] = useState<Phase>("intro")
@@ -160,11 +158,8 @@ export function FreeSessionBlock({ block, attempts = [], goToNextBlock, goToPrev
   if (phase === "intro") {
     return (
       <BlockIntro
-        title={block.blockName || "Free session"}
+        {...freeSessionScreen(block)}
         onBack={goToPreviousBlock}
-        facts={[minutesLabel(block.timeLimit)]}
-        note={block.description}
-        startSub={["Free session", minutesLabel(block.timeLimit)].filter(Boolean).join(" · ")}
         onStart={start}
         secondary={block.skippable && skipBlock ? { label: "Not today", onPress: skipBlock } : undefined}
       />
@@ -178,25 +173,26 @@ export function FreeSessionBlock({ block, attempts = [], goToNextBlock, goToPrev
     // the header's pill counts down (no dial here); with none, the standard
     // timer ring counts up, one lap a minute. Back goes to the intro and
     // drops the timer, like route exploration's.
+    const running = freeSessionRunning(block)
     return (
       <View style={{ flex: 1 }}>
       <ActiveScreen
-        title={block.blockName || "Free session"}
-        meta={hasLimit ? `${clockText(limitSec)} total` : null}
+        title={running.title}
+        meta={running.meta}
         onBack={filming ? () => setFilming(false) : () => { stop("intro"); setElapsed(0) }}
         film={block.recordVideo ? { saved, onPress: () => setFilming(true) } : undefined}
-        notes={block.description}
-        ring={hasLimit ? undefined : {
+        notes={running.notes}
+        ring={!running.dial ? undefined : {
           fill: ((elapsed % 60) / 60) * 100,
           color: timerColor(C, "work"),
-          title: block.recordVideo ? "So far" : "Session · so far",
+          title: running.dial,
           seconds: elapsed,
           text: clockText(elapsed),
           glow: true,
           paused: clock.paused,
           onTogglePause: clock.toggle,
         }}
-        action={{ label: "Done", next: block.notePrompt || "notes", onPress: () => stop() }}
+        action={{ label: "Done", next: running.next, onPress: () => stop() }}
       >
         {hasRoute ? (
           <SprayWallViewer
@@ -219,12 +215,28 @@ export function FreeSessionBlock({ block, attempts = [], goToNextBlock, goToPrev
   }
 
   // ── Done ───────────────────────────────────────────────────────────────────
-  // Restyle canvas (board "Free session · done: a note"): the block is done
-  // as the big name, its name and time as level 2, the coach's question and
-  // a note field on the paper, Continue as the ink bar.
+  return <FreeSessionEnd block={block} seconds={elapsed} note={note} onNote={setNote} label={nextLabel} sub={nextSub} onDone={finish} />
+}
+
+// Restyle canvas (board "Free session · done: a note"): the block is done
+// as the big name, its name and time as level 2, the coach's question and
+// a note field on the paper, Continue as the ink bar. The coach's form shows
+// it too, with nothing to write (components/blockForm/AthletePhone.tsx).
+export function FreeSessionEnd({ block, seconds, note = "", onNote, label, sub, onDone }: {
+  block: Pick<Block, "blockName" | "notePrompt" | "noteExample">
+  /** The time it took. */
+  seconds: number
+  note?: string
+  onNote?: (text: string) => void
+  label: string
+  sub?: string | null
+  onDone: () => void
+}) {
+  const shared_styles = useSheet(shared_stylesSheet)
+  const t = usePaper()
   return (
     <View style={shared_styles.screen}>
-      <TopBar title="Session complete" l2={`${block.blockName || "Free session"} · ${formatElapsed(elapsed)}`} />
+      <TopBar title="Session complete" l2={`${block.blockName || "Free session"} · ${formatElapsed(seconds)}`} />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 26, paddingBottom: 24 }}
         keyboardShouldPersistTaps="handled"
@@ -233,7 +245,8 @@ export function FreeSessionBlock({ block, attempts = [], goToNextBlock, goToPrev
         <SettingName>{block.notePrompt || "Notes"}</SettingName>
         <TextInput
           value={note}
-          onChangeText={setNote}
+          onChangeText={onNote}
+          editable={!!onNote}
           placeholder={block.noteExample || "Add a note (optional)"}
           placeholderTextColor={t.muted}
           accessibilityLabel={block.notePrompt || "Notes"}
@@ -245,7 +258,7 @@ export function FreeSessionBlock({ block, attempts = [], goToNextBlock, goToPrev
         />
       </ScrollView>
       <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
-        <StartBar label={nextLabel} sub={nextSub ?? undefined} icon="arrow-forward" onPress={finish} />
+        <StartBar label={label} sub={sub ?? undefined} icon="arrow-forward" onPress={onDone} />
       </View>
     </View>
   )
