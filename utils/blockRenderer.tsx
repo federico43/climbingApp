@@ -22,6 +22,7 @@ import VideoRecorder from "@/components/VideoRecorder"
 import type { Attempt, Block } from "@/hooks/WorkoutHook"
 import { useBlockTimer } from "@/utils/blockTimer"
 import React, { useEffect, useState } from "react"
+import { ID } from "appwrite"
 import { Pressable, ScrollView, Text, View } from "react-native"
 import { shared_stylesSheet, TopBar, warmup_stylesSheet } from "../utils/BlockStyles"
 import { saveVideoLocally } from "./saveVideo"
@@ -330,9 +331,11 @@ function ConstraintWarmupBlock({
   async function handleFinishRecording(videoUri: string) {
     setShowCamera(false)
     // The recorder's uri is a temp file that saveVideoLocally moves away, so
-    // the attempt has to point at the saved copy.
-    const saved = await saveVideoLocally(videoUri, block.type, { grade: level })
-    logAttempt({ success: true, video: saved ?? undefined })
+    // the attempt has to point at the saved copy. The clip carries the
+    // constraint's name, and the attempt its row id, for the coach's review.
+    const rowId = ID.unique()
+    const saved = await saveVideoLocally(videoUri, block.type, { grade: level, projectName: blockTitle, rowId })
+    logAttempt({ success: true, video: saved ?? undefined, videoId: saved ? rowId : undefined })
     if (attemptsDone + 1 >= targetAttempts) {
       setPhase("review")
     }

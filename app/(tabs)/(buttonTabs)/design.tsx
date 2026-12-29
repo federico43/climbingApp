@@ -14,7 +14,7 @@ import { useCoachRoster } from "@/hooks/useCoachRoster"
 import { filterRoster, INACTIVE_STEPS, type RosterFilter } from "@/utils/coachRoster"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { Ionicons } from "@expo/vector-icons"
-import { useFocusEffect, useRouter } from "expo-router"
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
@@ -75,6 +75,15 @@ export default function DesignScreen() {
     setOpenTab(null)
     AsyncStorage.setItem(LAST_ATHLETE_KEY, id).catch(() => {})
   }
+
+  // "Open their plan" from a workout's review: straight to that athlete.
+  // `at` makes each tap count, also for the same athlete.
+  const asked = useLocalSearchParams<{ athleteId?: string; at?: string }>()
+  useEffect(() => {
+    if (!asked.athleteId) return
+    restored.current = true
+    select(asked.athleteId)
+  }, [asked.athleteId, asked.at])
 
   // Android back closes the phone's detail screen first.
   const phoneDetail = !isWide && detailOpen && !!selectedId

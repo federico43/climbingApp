@@ -11,6 +11,7 @@ import { ProjectSummaryCard } from "@/components/ProjectBoulderingBlock"
 import { CoachSummaryCard, MomentsRow } from "@/components/project/CoachSummaryView"
 import { isCoachEvent, logNotes, replay, summarize } from "@/utils/projectCoach"
 import { colourName, wallName } from "@/utils/projects"
+import { SessionReview } from "@/components/coach/SessionReview"
 import { VideoPlayerModal } from "@/components/VideoPlayerModal"
 import { getVideoById, type VideoRow } from "@/services/videoStorage"
 import { fallReasonLabel, PROJECT_V2 } from "@/utils/progression/projectBouldering"
@@ -125,7 +126,11 @@ function parseSession(session: SessionRow): {
   try { attempts = withoutRedoneRounds(JSON.parse(session.attempts)) } catch {}
   try { if (session.blockDurations) durations = JSON.parse(session.blockDurations) } catch {}
 
-  const firstTs = attempts[0]?.timestamp
+  // The first thing is logged some way into the first block: when the blocks
+  // add up to more than first log → last log, count back from the last one.
+  const times = attempts.map((a) => a?.timestamp).filter((x) => typeof x === "number")
+  const total = Object.values(durations).reduce((t, d) => t + (Number(d) || 0), 0)
+  const firstTs = times.length ? Math.min(times[0], times[times.length - 1] - total * 1000) : undefined
   const startTime = firstTs
     ? formatTime(firstTs)
     : new Date(session.$createdAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
@@ -156,6 +161,8 @@ interface Props {
   onUpdated: (session: SessionRow) => void
   // Coach viewing an athlete: project clips open with feedback recording.
   canGiveFeedback?: boolean
+  // Coach: "Open their plan" at the end of the review.
+  onOpenPlan?: () => void
   // Coach: a logged S&C exercise opens its progress (exerciseProgress).
   onOpenExercise?: (name: string) => void
   // The workout's name for a session (the big name); else its main block's.
@@ -749,6 +756,75 @@ function AttemptStatusRow({
   )
 }
 
+// ─── One block's full log ─────────────────────────────────────────────────────
+
+function BlockLog({ block, attempts: blockAttempts, canGiveFeedback, onOpenExercise }: {
+  block: ViewBlock
+  attempts: any[]
+  canGiveFeedback?: boolean
+  onOpenExercise?: (name: string) => void
+}) {
+  const C = useC()
+  const styles = useSheet(stylesSheet)
+  const sends = blockAttempts.filter((a) => a.success).length
+  const total = blockAttempts.length
+  const spray = isSprayBlock(block.block)
+  const coached = !!block.block?.coached && !spray
+  return (
+    <View style={{ gap: 8 }}>
+      {!coached && !spray && block.blockType === "sequence" && !!block.block?.routeName && (
+        <View style={styles.routeRow}>
+          <Ionicons name="footsteps" size={13} color={C.green} />
+          <Text style={styles.routeName} numberOfLines={1}>{block.block.routeName}</Text>
+        </View>
+      )}
+      {!coached && !spray && block.blockType === "sequence" && (
+        <SequenceBlockView block={block.block} attempts={blockAttempts} />
+      )}
+      {coached || spray ? (
+        <CoachedBlockView blockType={block.blockType} attempts={blockAttempts} spray={spray} />
+      ) : block.blockType === "strength_conditioning" ? (
+        <ScBlockView block={block.block} attempts={blockAttempts} onOpenExercise={onOpenExercise} />
+      ) : block.blockType === "free_session" ? (
+        <FreeSessionBlockView block={block.block} attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
+      ) : block.blockType === "route_exploration" ? (
+        <ExplorationBlockView attempts={blockAttempts} />
+      ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => isCoachEvent(a.pe)) ? (
+        <CoachBlockView attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
+      ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => a.pbv === PROJECT_V2) ? (
+        <ProjectBlockView attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
+      ) : block.blockType !== "constraint_warmup" && (
+        <>
+          <Text style={styles.blockStats}>
+            {total === 0
+              ? "No attempts logged"
+              : `${sends} send${sends !== 1 ? "s" : ""}  /  ${total} attempt${total !== 1 ? "s" : ""}`}
+          </Text>
+          {blockAttempts.length > 0 && (
+            <View style={styles.attemptList}>
+              {blockAttempts.map((attempt, aidx) => (
+                <View
+                  key={aidx}
+                  style={[styles.attemptRow, aidx === blockAttempts.length - 1 && { borderBottomWidth: 0 }]}
+                >
+                  <View style={styles.attemptBody}>
+                    <AttemptStatusRow
+                      attempt={attempt}
+                      blockType={block.blockType}
+                      editable={false}
+                    />
+                    {attempt.notes ? <Text style={styles.attemptNotes}>{attempt.notes}</Text> : null}
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+        </>
+      )}
+    </View>
+  )
+}
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
 // A day's sessions over the screen they were opened from.
@@ -771,7 +847,7 @@ export function SessionDetailModal(props: Props) {
 }
 
 // The page itself: in the modal above, or as its own screen (workout-review).
-export function SessionDetail({ date, sessions, onClose, onDeleted, onUpdated, canGiveFeedback, onOpenExercise, workoutName, who }: Props) {
+export function SessionDetail({ date, sessions, onClose, onDeleted, onUpdated, canGiveFeedback, onOpenExercise, onOpenPlan, workoutName, who }: Props) {
   const C = useC()
   const styles = useSheet(stylesSheet)
   const [editingId, setEditingId]                   = useState<string | null>(null)
@@ -957,6 +1033,21 @@ export function SessionDetail({ date, sessions, onClose, onDeleted, onUpdated, c
     ])
   }
 
+  // The coach reads a finished workout as a review, not as its full log.
+  function reviewOf(session: SessionRow, fill?: boolean) {
+    const { blocks, attempts } = parseSession(session)
+    return (
+      <SessionReview
+        key={session.$id}
+        session={session}
+        fill={fill}
+        onOpenExercise={onOpenExercise}
+        onOpenPlan={onOpenPlan}
+        renderLog={(i) => blocks[i] && <BlockLog block={blocks[i]} attempts={attempts.filter((a) => a.blockIndex === i)} canGiveFeedback={canGiveFeedback} onOpenExercise={onOpenExercise} />}
+      />
+    )
+  }
+
   // ── Render ──────────────────────────────────────────────────────────────────
 
   return (
@@ -988,7 +1079,7 @@ export function SessionDetail({ date, sessions, onClose, onDeleted, onUpdated, c
         <View style={styles.empty}>
           <Text style={styles.emptyText}>No sessions recorded this day.</Text>
         </View>
-      ) : (
+      ) : canGiveFeedback && daySessions.length === 1 && !editingId ? reviewOf(daySessions[0], true) : (
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
           {daySessions.map((session, si) => {
             const { blocks: viewBlocks, attempts: rawAttempts, startTime, totalDuration } = parseSession(session)
@@ -1037,7 +1128,7 @@ export function SessionDetail({ date, sessions, onClose, onDeleted, onUpdated, c
                 )}
 
                 {/* The session's parts, all done — view mode only */}
-                {!isEditing && viewBlocks.length > 0 && (
+                {!isEditing && !canGiveFeedback && viewBlocks.length > 0 && (
                   <View style={styles.columnWrap}>
                     <TimeColumn
                       parts={sessionParts(viewBlocks)}
@@ -1048,70 +1139,20 @@ export function SessionDetail({ date, sessions, onClose, onDeleted, onUpdated, c
                 )}
 
                 {/* ── VIEW MODE blocks ── */}
-                {!isEditing && viewBlocks.map((block) => {
-                  const blockAttempts = rawAttempts.filter((a) => a.blockIndex === block.blockIndex)
-                  const sends = blockAttempts.filter((a) => a.success).length
-                  const total = blockAttempts.length
-                  const spray = isSprayBlock(block.block)
-                  const coached = !!block.block?.coached && !spray
-
+                {!isEditing && !canGiveFeedback && viewBlocks.map((block) => {
+                  const coached = !!block.block?.coached && !isSprayBlock(block.block)
                   return (
                     <View key={block.blockIndex} style={styles.blockCard}>
                       <SectionLabel right={coached ? <Text style={styles.coachedText}>Coached</Text> : undefined}>
                         {[block.blockName, block.duration > 0 ? formatDuration(block.duration) : null].filter(Boolean).join(" · ")}
                       </SectionLabel>
-                      {!coached && !spray && block.blockType === "sequence" && !!block.block?.routeName && (
-                        <View style={styles.routeRow}>
-                          <Ionicons name="footsteps" size={13} color={C.green} />
-                          <Text style={styles.routeName} numberOfLines={1}>{block.block.routeName}</Text>
-                        </View>
-                      )}
-                      {!coached && !spray && block.blockType === "sequence" && (
-                        <SequenceBlockView block={block.block} attempts={blockAttempts} />
-                      )}
-                      {coached || spray ? (
-                        <CoachedBlockView blockType={block.blockType} attempts={blockAttempts} spray={spray} />
-                      ) : block.blockType === "strength_conditioning" ? (
-                        <ScBlockView block={block.block} attempts={blockAttempts} onOpenExercise={onOpenExercise} />
-                      ) : block.blockType === "free_session" ? (
-                        <FreeSessionBlockView block={block.block} attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
-                      ) : block.blockType === "route_exploration" ? (
-                        <ExplorationBlockView attempts={blockAttempts} />
-                      ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => isCoachEvent(a.pe)) ? (
-                        <CoachBlockView attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
-                      ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => a.pbv === PROJECT_V2) ? (
-                        <ProjectBlockView attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
-                      ) : block.blockType !== "constraint_warmup" && (
-                        <>
-                          <Text style={styles.blockStats}>
-                            {total === 0
-                              ? "No attempts logged"
-                              : `${sends} send${sends !== 1 ? "s" : ""}  /  ${total} attempt${total !== 1 ? "s" : ""}`}
-                          </Text>
-                          {blockAttempts.length > 0 && (
-                            <View style={styles.attemptList}>
-                              {blockAttempts.map((attempt, aidx) => (
-                                <View
-                                  key={aidx}
-                                  style={[styles.attemptRow, aidx === blockAttempts.length - 1 && { borderBottomWidth: 0 }]}
-                                >
-                                  <View style={styles.attemptBody}>
-                                    <AttemptStatusRow
-                                      attempt={attempt}
-                                      blockType={block.blockType}
-                                      editable={false}
-                                    />
-                                    {attempt.notes ? <Text style={styles.attemptNotes}>{attempt.notes}</Text> : null}
-                                  </View>
-                                </View>
-                              ))}
-                            </View>
-                          )}
-                        </>
-                      )}
+                      <BlockLog block={block} attempts={rawAttempts.filter((a) => a.blockIndex === block.blockIndex)} canGiveFeedback={canGiveFeedback} onOpenExercise={onOpenExercise} />
                     </View>
                   )
                 })}
+
+                {/* ── The coach's review, a day with more sessions ── */}
+                {!isEditing && canGiveFeedback && reviewOf(session)}
 
                 {/* ── EDIT MODE blocks ── */}
                 {isEditing && editedBlocks.map((eb, ebIdx) => {
