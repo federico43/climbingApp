@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict"
 import { projectChoices } from "@/utils/projectChoices"
-import { buildSessionReview, gradesText, roundsText, sessionsBefore } from "@/utils/sessionReview"
+import { buildSessionReview, gradesText, hasUnlinkedWarmups, linkWarmupClips, roundsText, sessionsBefore } from "@/utils/sessionReview"
 
 const DAY = 86400000
 const NOW = Date.parse("2026-12-24T18:00:00Z")
@@ -91,13 +91,16 @@ const project = (daysAgo: number, sessionNo: number, move: number, extra: any[] 
   assert.deepEqual(r.looks, [])
   assert.ok(r.blocks[0].body.kind === "project")
   if (r.blocks[0].body.kind === "project") {
-    assert.deepEqual(r.blocks[0].body.steps, [
+    assert.deepEqual(r.blocks[0].body.steps.map((s) => ({ ...s, choices: s.choices.map(({ ask, answer }) => ({ ask, answer })) })), [
       { title: "First go", choices: [{ ask: "Film it", answer: "Filmed" }] },
       { title: "Step back 1", choices: [
         { ask: "Worked on", answer: "A single move: move 6" }, { ask: "Aware of their body", answer: "Yes" },
         { ask: "Key to the move", answer: "Foot tension, Hip position" }, { ask: "Tries next", answer: "Keep micro-adjusting" },
       ] },
     ])
+  }
+  if (r.blocks[0].body.kind === "project") {
+    assert.deepEqual(r.blocks[0].body.steps.flatMap((s) => s.choices.map((c) => `${c.icon} ${c.tone}`)), ["film ink", "move soft", "eye soft", "key mint", "plan soft"])
   }
   // Three sessions in a row on move 6; two aren't enough, nor is a gap, and
   // twice the same day is one session.
@@ -152,6 +155,27 @@ const circuit = (daysAgo: number, kg: number, pulls: number[], extra: any[] = []
 }
 assert.equal(roundsText([{ repsCompleted: 12, weight: 10 }, { repsCompleted: 12, weight: 12 }, { repsCompleted: 11, weight: 12 }], false), "12 reps at 10 kg, 12 · 11 reps at 12 kg")
 assert.equal(roundsText([{ repsLeft: 11, repsRight: 12 }], false), "11/12 each side")
+
+// ── constraint warm-ups: their clips, named after the constraint ──
+{
+  const W = [{ type: "constraint_warmup", blockName: "Double hands", level: "blue" }, { type: "constraint_warmup", blockName: "Ghost holds", level: "green" }]
+  const T = NOW, MIN = 60000
+  const go = (blockIndex: number, min: number, o: any = {}) => ({ type: "constraint_warmup", blockIndex, timestamp: T + min * MIN, ...o })
+  const linked = review(session(0, W, [go(0, 0, { video: "f", videoId: "w1" }), go(0, 1), go(1, 5, { video: "f", videoId: "w2" }), go(1, 6, { video: "f", videoId: "w3" })]))
+  assert.deepEqual(linked.clips.map((c) => [c.videoId, c.label, c.block]), [["w1", "Double hands", 0], ["w2", "Ghost holds · 1", 1], ["w3", "Ghost holds · 2", 1]])
+  assert.deepEqual(linked.blocks.map((b) => [b.line, b.body.kind]), [["2 Blue boulders. 1 clip.", "clips"], ["2 Green boulders. 2 clips.", "clips"]])
+
+  // Filmed before clips were linked: paired in order, only when it's clear.
+  const old = session(0, W, [go(0, 0, { video: "f" }), go(0, 1), go(1, 5, { video: "f" })])
+  const v = ($id: string, min: number, grade: string, o: any = {}) => ({ $id, $createdAt: new Date(T + min * MIN).toISOString(), blockType: "constraint_warmup", grade, ...o })
+  const ids = (videos: any[]) => review(linkWarmupClips(old, videos)).clips.map((c) => `${c.videoId} ${c.label}`)
+  assert.ok(hasUnlinkedWarmups(old))
+  assert.deepEqual(ids([v("b", 8, "green"), v("a", 6, "blue"), v("x", -9, "blue"), v("y", 7, "blue", { imported: true }), v("z", 7, "blue", { blockType: "sequence" })]), ["a Double hands", "b Ghost holds"])
+  assert.deepEqual(ids([v("a", 6, "blue")]), []) // one never arrived
+  assert.deepEqual(ids([v("b", 6, "green"), v("a", 8, "blue")]), []) // out of order
+  assert.deepEqual(ids([v("a", 2, "blue"), v("b", 4, "green")]), []) // up before it was filmed
+  assert.equal(review(old).blocks[0].line, "2 Blue boulders. 1 clip filmed, not found here.")
+}
 
 // ── the rest ──
 {

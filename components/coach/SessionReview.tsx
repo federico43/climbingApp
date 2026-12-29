@@ -2,15 +2,16 @@ import { MonoLink, MonoText, OutlineButton } from "@/components/home/day/parts"
 import { usePaper } from "@/components/paper"
 import { StartBar } from "@/components/paper/Buttons"
 import { HoldDot, PaperRow, SectionRule } from "@/components/paper/PaperRows"
+import { MomentSquare } from "@/components/project/CoachSummaryView"
 import { TaskSheet } from "@/components/SessionTasks"
 import { VideoPlayerModal } from "@/components/VideoPlayerModal"
 import { AthleteTasksScope, useSessionTasks } from "@/contexts/SessionTasksContext"
 import { getSessionsByUserId, getUsers, type AppUser, type SessionRow } from "@/services/BoulderGraphService"
 import { knownClipThumb, loadClipThumb } from "@/services/clipThumbs"
-import { getFeedbackForAthlete, getVideoById, type VideoRow } from "@/services/videoStorage"
+import { getFeedbackForAthlete, getVideoById, getVideosByUserId, type VideoRow } from "@/services/videoStorage"
 import { font } from "@/theme/paper/tokens"
 import { BoulderLevelOptions, colourLabel } from "@/utils/boulderColours"
-import { buildSessionReview, gradesText, sessionsBefore, type ReviewBlock, type ReviewChip, type ReviewClip, type ReviewSet } from "@/utils/sessionReview"
+import { buildSessionReview, gradesText, hasUnlinkedWarmups, linkWarmupClips, sessionsBefore, type ReviewBlock, type ReviewChip, type ReviewClip, type ReviewSet } from "@/utils/sessionReview"
 import { canAdd, MAX_TASKS } from "@/utils/sessionTasks"
 import { barTone } from "@/utils/timeColumn"
 import { Ionicons } from "@expo/vector-icons"
@@ -40,17 +41,17 @@ interface Props {
 // undefined = still looking, null = not there (uploading, or deleted).
 type Clips = Record<string, VideoRow | null | undefined>
 
-export function SessionReview({ session, fill, onOpenExercise, onOpenPlan, renderLog }: Props) {
+export function SessionReview({ session: saved, fill, onOpenExercise, onOpenPlan, renderLog }: Props) {
   const t = usePaper()
-  const athleteId = session.userId
+  const athleteId = saved.userId
   const [athlete, setAthlete] = useState<AppUser | null>(null)
   const [history, setHistory] = useState<SessionRow[] | null>(null)
   const [historyFailed, setHistoryFailed] = useState(false)
   const [tries, setTries] = useState(0)
   const [clips, setClips] = useState<Clips>({})
   const [answered, setAnswered] = useState<Set<string>>(() => new Set())
-  const [viewing, setViewing] = useState<{ video: VideoRow; feedback: boolean } | null>(null)
-  const [open, setOpen] = useState<Set<number>>(() => new Set())
+  const [viewing, setViewing] = useState<{ video: VideoRow; title: string; feedback: boolean } | null>(null)
+  const [open, setOpen] = useState<Set<number>>(() => projectBlocks(saved))
   const scroll = useRef<ScrollView>(null)
   const blocksY = useRef(0)
   const blockY = useRef<Record<number, number>>({})
@@ -71,6 +72,19 @@ export function SessionReview({ session, fill, onOpenExercise, onOpenPlan, rende
       })
     return () => { cancelled = true }
   }, [athleteId, tries])
+
+  // Warm-up clips from before they were linked to their boulder.
+  const [videos, setVideos] = useState<VideoRow[]>([])
+  const unlinked = useMemo(() => hasUnlinkedWarmups(saved), [saved])
+  useEffect(() => {
+    if (!unlinked) return
+    let cancelled = false
+    getVideosByUserId(athleteId)
+      .then((rows) => { if (!cancelled) setVideos(rows) })
+      .catch((e) => console.warn("Session review: warm-up clips", e?.message ?? e))
+    return () => { cancelled = true }
+  }, [unlinked, athleteId])
+  const session = useMemo(() => linkWarmupClips(saved, videos), [saved, videos])
 
   const before = useMemo(() => (history ? sessionsBefore(session, history) : null), [history, session])
   const flashLevel = athlete?.flashLevel
@@ -105,6 +119,15 @@ export function SessionReview({ session, fill, onOpenExercise, onOpenPlan, rende
     scroll.current?.scrollTo({ y: Math.max(0, blocksY.current + (blockY.current[index] ?? 0) - 12), animated: true })
   }
 
+  const tile = (c: ReviewClip) => (
+    <ClipTile
+      key={c.videoId}
+      clip={c}
+      row={clips[c.videoId]}
+      answered={answered.has(c.videoId)}
+      onPlay={(video) => setViewing({ video, title: c.label, feedback: false })}
+    />
+  )
   const comparing = !history && !historyFailed
   const body = (
     <>
@@ -129,15 +152,7 @@ export function SessionReview({ session, fill, onOpenExercise, onOpenPlan, rende
         <View>
           <SectionRule right={<MonoText size={10.5}>{`${review.clips.filter((c) => answered.has(c.videoId)).length} of ${review.clips.length} answered`}</MonoText>}>Clips</SectionRule>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingTop: 14 }}>
-            {review.clips.map((c) => (
-              <ClipTile
-                key={c.videoId}
-                clip={c}
-                row={clips[c.videoId]}
-                answered={answered.has(c.videoId)}
-                onPlay={(video) => setViewing({ video, feedback: false })}
-              />
-            ))}
+            {review.clips.map(tile)}
           </View>
         </View>
       )}
@@ -165,7 +180,9 @@ export function SessionReview({ session, fill, onOpenExercise, onOpenPlan, rende
             <BlockHead block={b} open={open.has(b.index)} onPress={b.body.kind === "none" ? undefined : () => toggle(b.index)} />
             {open.has(b.index) && b.body.kind !== "none" && (
               <View style={{ paddingTop: 4, paddingBottom: 22, paddingLeft: 28, gap: 16 }}>
-                <BlockBody block={b} onOpenExercise={onOpenExercise} renderLog={renderLog} />
+                {b.body.kind === "clips"
+                  ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>{review.clips.filter((c) => c.block === b.index).map(tile)}</View>
+                  : <BlockBody block={b} onOpenExercise={onOpenExercise} renderLog={renderLog} />}
               </View>
             )}
           </View>
@@ -188,7 +205,7 @@ export function SessionReview({ session, fill, onOpenExercise, onOpenPlan, rende
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setViewing(null)} statusBarTranslucent>
       <VideoPlayerModal
         uri={viewing.video.url}
-        title={viewing.video.projectName || "Clip"}
+        title={viewing.title}
         onClose={() => setViewing(null)}
         video={viewing.video}
         canGiveFeedback
@@ -213,13 +230,22 @@ export function SessionReview({ session, fill, onOpenExercise, onOpenPlan, rende
             label="Give feedback"
             sub={`${waiting.length} ${waiting.length === 1 ? "clip" : "clips"} waiting · ${nextClip.label}`}
             icon="videocam"
-            onPress={() => setViewing({ video: clips[nextClip.videoId]!, feedback: true })}
+            onPress={() => setViewing({ video: clips[nextClip.videoId]!, title: nextClip.label, feedback: true })}
           />
         </View>
       )}
       {player}
     </View>
   )
+}
+
+// Project bouldering starts open: what they did in it is what he reads
+// (Federico 2026-12-29: "I want an expanded version").
+function projectBlocks(session: SessionRow): Set<number> {
+  try {
+    const blocks: any[] = JSON.parse(session.protocol || "[]")
+    return new Set(blocks.flatMap((b, i) => (b?.type === "project_bouldering" ? [i] : [])))
+  } catch { return new Set() }
 }
 
 // ─── Pieces ───────────────────────────────────────────────────────────────────
@@ -293,7 +319,7 @@ function ClipTile({ clip, row, answered, onPlay }: { clip: ReviewClip; row: Vide
       onPress={() => row && onPlay(row)}
       accessibilityRole="button"
       accessibilityLabel={`${clip.label}. ${status}`}
-      style={({ pressed }) => ({ flexGrow: 1, flexBasis: "45%", maxWidth: 260, opacity: pressed ? 0.7 : 1 })}
+      style={({ pressed }) => ({ width: "48%", maxWidth: 260, opacity: pressed ? 0.7 : 1 })}
     >
       <View style={{ height: 176, borderRadius: 18, overflow: "hidden", backgroundColor: "#14111A", alignItems: "center", justifyContent: "center" }}>
         {thumb && <Image source={{ uri: thumb }} style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0 }} contentFit="cover" cachePolicy="memory-disk" />}
@@ -358,6 +384,11 @@ function SetRow({ set, quiet }: { set: ReviewSet; quiet?: boolean }) {
   )
 }
 
+const momentsText = (steps: { choices: unknown[] }[]) => {
+  const n = steps.reduce((sum, s) => sum + s.choices.length, 0)
+  return `${n} ${n === 1 ? "moment" : "moments"}`
+}
+
 function BlockBody({ block, onOpenExercise, renderLog }: { block: ReviewBlock; onOpenExercise?: (name: string) => void; renderLog: (i: number) => React.ReactNode }) {
   const t = usePaper()
   const b = block.body
@@ -389,15 +420,18 @@ function BlockBody({ block, onOpenExercise, renderLog }: { block: ReviewBlock; o
             {!!b.keys && <Small>{`Keep in mind ${b.keys}.`}</Small>}
           </View>
           {b.steps.length > 0 && (
-            <View style={{ gap: 14 }}>
-              <SectionRule>What they chose</SectionRule>
+            <View style={{ gap: 20 }}>
+              <SectionRule right={<MonoText size={10.5}>{momentsText(b.steps)}</MonoText>}>Their session</SectionRule>
               {b.steps.map((s, i) => (
-                <View key={i} style={{ gap: 5 }}>
+                <View key={i} style={{ gap: 12 }}>
                   <MonoText color={t.ink}>{s.title}</MonoText>
                   {s.choices.map((c, j) => (
-                    <View key={j} style={{ flexDirection: "row", gap: 12 }}>
-                      <Text style={{ width: 108, fontFamily: font.body, fontSize: 13, lineHeight: 20, color: t.muted }}>{c.ask}</Text>
-                      <Text style={{ flex: 1, fontFamily: font.bold, fontSize: 14, lineHeight: 20, color: t.ink }}>{c.answer}</Text>
+                    <View key={j} style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                      <MomentSquare icon={c.icon} tone={c.tone} size={36} />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={{ fontFamily: font.body, fontSize: 13, lineHeight: 18, color: t.muted }}>{c.ask}</Text>
+                        <Text style={{ fontFamily: font.bold, fontSize: 15, lineHeight: 20, color: t.ink }}>{c.answer}</Text>
+                      </View>
                     </View>
                   ))}
                 </View>

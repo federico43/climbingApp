@@ -33,9 +33,19 @@ const MOMENT_ICON: Record<Moment["icon"], IconKey> = {
   film: "film", move: "move", eye: "eye", key: "key", check: "check", link: "link", fall: "fall", flag: "flag", plan: "plan", wait: "wait",
 }
 
-export function MomentsRow({ moments, size = 30 }: { moments: Moment[]; size?: number }) {
+// One moment's square: mint = it went, ink = filmed, quiet = the rest.
+export function MomentSquare({ icon, tone, size = 30, label }: { icon: Moment["icon"]; tone: Moment["tone"]; size?: number; label?: string }) {
   const t = usePaper()
-  const dark = t.mode === "dark"
+  const bg = tone === "mint" ? "#8AD6A2" : tone === "ink" ? "#121014" : t.mode === "dark" ? "rgba(241,236,228,0.10)" : "rgba(18,16,20,0.08)"
+  const fg = tone === "mint" ? "#121014" : tone === "ink" ? "#8AD6A2" : t.ink
+  return (
+    <View accessible={!!label} accessibilityRole={label ? "image" : undefined} accessibilityLabel={label} style={{ width: size, height: size, borderRadius: size / 3, backgroundColor: bg, alignItems: "center", justifyContent: "center" }}>
+      <StrokeIcon name={MOMENT_ICON[icon]} size={size * 0.6} color={fg} />
+    </View>
+  )
+}
+
+export function MomentsRow({ moments, size = 30 }: { moments: Moment[]; size?: number }) {
   return (
     <View>
       <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 10 }}>
@@ -43,15 +53,7 @@ export function MomentsRow({ moments, size = 30 }: { moments: Moment[]; size?: n
         <Eyebrow text={`${moments.length} ${moments.length === 1 ? "moment" : "moments"}`} />
       </View>
       <View style={{ marginTop: 10, flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {moments.map((m, i) => {
-          const bg = m.tone === "mint" ? "#8AD6A2" : m.tone === "ink" ? "#121014" : dark ? "rgba(241,236,228,0.10)" : "rgba(18,16,20,0.08)"
-          const fg = m.tone === "mint" ? "#121014" : m.tone === "ink" ? "#8AD6A2" : t.ink
-          return (
-            <View key={i} accessible accessibilityRole="image" accessibilityLabel={m.text} style={{ width: size, height: size, borderRadius: size / 3, backgroundColor: bg, alignItems: "center", justifyContent: "center" }}>
-              <StrokeIcon name={MOMENT_ICON[m.icon]} size={size * 0.6} color={fg} />
-            </View>
-          )
-        })}
+        {moments.map((m, i) => <MomentSquare key={i} icon={m.icon} tone={m.tone} size={size} label={m.text} />)}
       </View>
     </View>
   )

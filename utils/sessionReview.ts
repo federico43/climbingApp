@@ -44,6 +44,8 @@ export type ReviewBody =
   | { kind: "project"; about: string; next: Sentence; keys: string | null; steps: ChoiceStep[] }
   | { kind: "fourByFour"; sets: ReviewSet[]; last: ReviewSet | null }
   | { kind: "strength"; exercises: ReviewScExercise[] }
+  // Its clips (the constraint warm-ups).
+  | { kind: "clips" }
   // Everything else keeps the full log it always had.
   | { kind: "log" }
   | { kind: "none" }
@@ -128,7 +130,7 @@ function blockName(block: any): string {
 
 function readBlock(c: BlockContext): BlockResult {
   const type = c.block?.type
-  if (type === "constraint_warmup") return { line: "Warm-up", body: { kind: "none" } }
+  if (type === "constraint_warmup") return readWarmup(c)
   const spray = isSprayBlock(c.block)
   if (c.block?.coached && !spray) return { line: "Run by the coach", body: { kind: type === "sequence" && c.attempts.some((a) => a.routeId) ? "log" : "none" } }
   if (type === "free_session") {
@@ -147,6 +149,50 @@ function readBlock(c: BlockContext): BlockResult {
   const tries = c.attempts.filter((a) => !spray || a.routeId)
   const sent = tries.filter((a) => a.success).length
   return { line: tries.length ? `${sent} of ${tries.length} sent.` : "Nothing logged", body: { kind: tries.length ? "log" : "none" } }
+}
+
+// ─── Constraint warm-up ───────────────────────────────────────────────────────
+
+const isUnlinked = (a: any) => a?.type === "constraint_warmup" && !!a.video && !a.videoId
+
+function readWarmup(c: BlockContext): BlockResult {
+  const n = c.attempts.length
+  if (n === 0) return { line: "Warm-up", body: { kind: "none" } }
+  const colour = c.block.level ? `${colourLabel(String(c.block.level).toLowerCase())} ` : ""
+  const clips = c.attempts.filter((a) => a.videoId).length
+  const loose = c.attempts.filter(isUnlinked).length
+  return {
+    line: [`${n} ${colour}${n === 1 ? "boulder" : "boulders"}.`, clips ? `${plural(clips, "clip")}.` : "", loose ? `${plural(loose, "clip")} filmed, not found here.` : ""].filter(Boolean).join(" "),
+    body: { kind: clips ? "clips" : "none" },
+  }
+}
+
+export interface WarmupVideo { $id: string; $createdAt: string; blockType?: string | null; grade?: string | null; projectName?: string | null; imported?: boolean | null }
+
+const UPLOAD_WINDOW_MS = 24 * 3600000
+
+// Warm-up clips from before they were linked to their boulder (2026-12-29).
+export const hasUnlinkedWarmups = (session: SessionRow): boolean => parseList(session.attempts).some(isUnlinked)
+
+// The same session with those clips linked. They upload in the order they were
+// filmed, so they are paired in that order, and only when it's clear: as many
+// clips as filmed boulders, each up after its boulder and at its colour. A
+// clip under the wrong constraint is worse than none.
+export function linkWarmupClips(session: SessionRow, videos: WarmupVideo[]): SessionRow {
+  const attempts = parseList(session.attempts)
+  const filmed = attempts.filter(isUnlinked).sort((a, b) => a.timestamp - b.timestamp)
+  if (filmed.length === 0) return session
+  const start = filmed[0].timestamp
+  const up = videos
+    .map((v) => ({ v, at: Date.parse(v.$createdAt) }))
+    .filter(({ v, at }) => v.blockType === "constraint_warmup" && !v.projectName && !v.imported && at >= start && at < start + UPLOAD_WINDOW_MS)
+    .sort((a, b) => a.at - b.at)
+  const protocol = parseList(session.protocol)
+  const clear = up.length === filmed.length && filmed.every((a, i) =>
+    up[i].at >= a.timestamp && String(up[i].v.grade ?? "") === String(protocol[a.blockIndex]?.level ?? ""))
+  if (!clear) return session
+  const ids = new Map(filmed.map((a, i) => [a, up[i].v.$id]))
+  return { ...session, attempts: JSON.stringify(attempts.map((a) => (ids.has(a) ? { ...a, videoId: ids.get(a) } : a))) }
 }
 
 // ─── Clips and words ──────────────────────────────────────────────────────────
