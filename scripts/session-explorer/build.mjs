@@ -28,11 +28,14 @@ const users = await rows("users", ["$id", "username", "role", "active", "gymAcce
 // userId is a relationship: ask for its id.
 const sessions = await rows("workoutsession", ["$id", "$createdAt", "userId.$id", "protocol", "attempts", "blockDurations"])
 const library = await rows("exercises", ["$id", "name", "movementType"])
-// Boulder colours: old project blocks point at a project; own gyms rename them.
+// Boulder colours: some logs point at a project, a sequence or a level row;
+// own gyms rename the colours.
 const optional = (table, columns) => rows(table, columns).catch((e) => { console.log(`Skipped ${table}: ${e.message}`); return [] })
 const projects = await optional("projects", ["$id", "grade"])
 const gyms = await optional("gyms", ["$id", "$createdAt", "colours"])
-const data = shapeSessions(sessions, users, new Date(), library, projects, gyms)
+const routes = await optional("spray_routes", ["$id", "level", "gymId"])
+const levels = await optional("niveles_boulder", ["$id", "label"])
+const data = shapeSessions(sessions, users, new Date(), library, { projects, gyms, routes, levels })
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 const out = here("../diagnose/out/session-explorer.html")
@@ -48,9 +51,11 @@ console.log(`${data.sessions.length} sessions (${sessions.length} rows) · ${dat
 console.log(`No block done: ${data.sessions.filter((s) => !s[3].length).length} · no time saved: ${secs.filter((s) => !s).length} · over 4 h: ${secs.filter((s) => s > 14400).length}`)
 console.log(`Session minutes: 10% ${at(0.1)} · half ${at(0.5)} · 90% ${at(0.9)} · longest ${at(1)}`)
 for (const [i, t] of data.types.entries()) console.log(`  ${t}: ${data.sessions.filter((s) => s[3].some((b) => b[0] === i)).length} sessions`)
-const project = data.types.indexOf("project_bouldering"), pb = data.sessions.flatMap((s) => s[3].filter((b) => b[0] === project).map((b) => ({ day: s[1], c: b[4] })))
-const none = pb.filter((b) => !b.c)
-console.log(`Project bouldering blocks: ${pb.length} · with a colour: ${pb.length - none.length} · without: ${none.length}${none.length ? ` (${none.at(-1).day} to ${none[0].day})` : ""}`)
-for (const [i, [name]] of data.colours.entries()) console.log(`  ${name}: ${pb.filter((b) => b.c?.includes(i)).length} blocks`)
+console.log("Blocks with a boulder colour, by type:")
+for (const [i, t] of data.types.entries()) {
+  const blocks = data.sessions.flatMap((s) => s[3].filter((b) => b[0] === i)), coloured = blocks.filter((b) => b[4])
+  const each = data.colours.map(([name], c) => [name, coloured.filter((b) => b[4].includes(c)).length]).filter(([, n]) => n).map(([name, n]) => `${name} ${n}`)
+  console.log(`  ${t}: ${coloured.length} of ${blocks.length}${each.length ? ` (${each.join(", ")})` : ""}`)
+}
 console.log(`Exercises done: ${data.exercises.length} · without a movement pattern: ${data.exercises.filter((_, i) => !data.patterns[i]).join(", ") || "none"}`)
 console.log(`Page: ${out}`)

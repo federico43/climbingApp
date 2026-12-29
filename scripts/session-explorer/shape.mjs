@@ -30,28 +30,49 @@ const SCALE = ["orange", "blue", "green", "yellow", "red", "black", "step7", "st
 const SOUL = [["Orange", "#CE8546"], ["Blue", "#517ABE"], ["Green", "#458C56"], ["Yellow", "#E3BB64"], ["Red", "#B14D50"], ["Black", "#1D1430"]]
   .map(([name, swatch]) => ({ name, swatch }))
 
-// The colours worked in a Project bouldering block, as scale keys: what the
-// attempts say, else (first versions) the project they were on, else the
-// colour the coach set on the block.
-export function projectColours(block, attempts, projects = new Map()) {
-  if (block?.type !== "project_bouldering") return []
-  const key = (v) => { const k = String(v ?? "").trim().toLowerCase(); return SCALE.includes(k) ? k : null }
-  const found = (values) => [...new Set(values.map(key).filter(Boolean))]
-  for (const values of [
-    attempts.map((a) => a.pe?.start?.colour),
-    attempts.map((a) => a.level),
-    attempts.map((a) => projects.get(a.projectId)?.grade),
-    [block.grade],
-  ]) { const c = found(values); if (c.length) return c }
-  return []
+const SPANISH = { naranja: "orange", azul: "blue", verde: "green", amarillo: "yellow", amarilla: "yellow", rojo: "red", roja: "red", negro: "black", negra: "black" }
+const scaleKey = (v) => { const k = String(v ?? "").trim().toLowerCase(); return SCALE.includes(k) ? k : SPANISH[k] ?? null }
+const keys = (values) => [...new Set(values.map(scaleKey).filter(Boolean))]
+const firstKeys = (...sources) => sources.map(keys).find((k) => k.length) ?? []
+
+// A sequence's level as a colour (utils/sprayBlocks.ts sequenceLevelColour):
+// 1 orange, 2 blue, 3 green, 4 yellow, 5-6 red, 7-8 black; at an athlete's
+// own gym level N is its Nth colour.
+const LEVEL_KEYS = ["orange", "blue", "green", "yellow", "red", "red", "black", "black"]
+const levelKey = (route) => (route?.gymId ? SCALE : LEVEL_KEYS)[Math.round(Number(route?.level)) - 1]
+
+// The colours climbed in a block, as scale keys: what was logged, else what
+// the coach set on the block. `refs` = the rows old logs only point at
+// (projects, sequences, Boulder Logger levels), as maps by id. Strength
+// blocks and intervals have none.
+export function blockColours(block, attempts, refs = {}) {
+  const at = (table, id) => refs[table]?.get(id)
+  switch (block?.type) {
+    case "project_bouldering":
+      return firstKeys(attempts.map((a) => a.pe?.start?.colour), attempts.map((a) => a.level), attempts.map((a) => at("projects", a.projectId)?.grade), [block.grade])
+    case "route_exploration":
+      return keys(attempts.map((a) => a.level))
+    case "four_by_four":
+      return firstKeys(attempts.flatMap((a) => (Array.isArray(a.scData?.grades) ? a.scData.grades : [a.level])), Array.isArray(block.boulderGrades) ? block.boulderGrades : [])
+    case "constraint_warmup":
+      return firstKeys(attempts.map((a) => a.level), [block.level])
+    case "exploration_session": // the level's row, or its name in the notes ("Green · Flash")
+      return keys(attempts.map((a) => (a.level ? at("levels", a.level)?.label ?? String(a.notes ?? "").split(" · ")[0] : null)))
+    case "sequence":
+    case "free_session": // spray blocks: the sequences tried
+      return firstKeys(attempts.map((a) => levelKey(at("routes", a.routeId))), block.type === "sequence" ? [levelKey(at("routes", block.routeId))] : [])
+    default:
+      return []
+  }
 }
 
 // `library` = rows of the exercises table: where an exercise's movement
 // pattern lives. The copy inside the workout is the fallback (deleted ones).
-export function shapeSessions(rows, users, now, library = [], projectRows = [], gyms = []) {
+export function shapeSessions(rows, users, now, library = [], { projects = [], gyms = [], routes = [], levels = [] } = {}) {
   const libById = new Map(library.map((e) => [e.$id, e])), libByName = new Map(library.map((e) => [nameKey(e.name), e]))
   const patternOf = new Map() // exercise index → movement type
-  const projects = new Map(projectRows.map((p) => [p.$id, p])), gymById = new Map(gyms.map((g) => [g.$id, g]))
+  const byRow = (list) => new Map(list.map((r) => [r.$id, r])), refs = { projects: byRow(projects), routes: byRow(routes), levels: byRow(levels) }
+  const gymById = new Map(gyms.map((g) => [g.$id, g]))
   const colours = [], colourIndex = new Map() // [name, swatch, position]
   const colourId = (key, u, when) => {
     const at = SCALE.indexOf(key), gym = u?.gymAccess === "on" ? gymById.get(u.gymId) : null
@@ -94,7 +115,9 @@ export function shapeSessions(rows, users, now, library = [], projectRows = [], 
         if (pattern && !patternOf.get(id)) patternOf.set(id, pattern)
         return [id]
       }))
-      const worked = projectColours(b, own, projects).map((c) => colourId(c, byId.get(uid), s.$createdAt)).filter((c) => c !== null)
+      // The Boulder Logger lists the default colours for everyone.
+      const climber = b.type === "exploration_session" ? null : byId.get(uid)
+      const worked = blockColours(b, own, refs).map((c) => colourId(c, climber, s.$createdAt)).filter((c) => c !== null)
       return [[types.id(b.type), names.id(b.blockName || b.type.replaceAll("_", " ")), secs, [...done], ...(worked.length ? [worked] : [])]]
     })
     return [personIndex.get(uid), start.slice(0, 10), start.slice(11, 16), blocks]
