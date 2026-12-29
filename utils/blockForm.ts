@@ -8,7 +8,7 @@ import { EXPLORATION_DEFAULT_DESCRIPTION } from "@/utils/routeExploration"
 import { defaultRotation, rotationFor } from "@/utils/progression/constraintWarmup"
 import { fitGrades } from "@/utils/progression/fourByFour"
 import type { ColourRange, ConstraintRotation, WarmupPillar } from "@/utils/progression/profiles"
-import { isSprayBlock } from "@/utils/sprayBlocks"
+import { isSprayBlock, spraySettings } from "@/utils/sprayBlocks"
 
 // new: into a workout. edit: a block of the library. log: part of a session
 // already done (only what it was called, how long, and what they did).
@@ -104,28 +104,34 @@ export function numberText(value: number, unit?: NumberRule["unit"]): { num: str
   return { num: `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`, unit: "min" }
 }
 
+const CLOCK = /^(\d+):(\d{1,2})$/
+const PLAIN = /^(\d+(?:\.\d+)?)\s*(s|sec|secs|m|min|mins)?$/
+const tidy = (text: string) => text.trim().toLowerCase().replace(",", ".")
+
 // The unit a typed number is read in: seconds while the setting is under a
-// minute (or moves in small steps), else minutes.
-export function typedUnit(rule: NumberRule, current: number): "s" | "min" | "" {
+// minute (or moves in small steps), else minutes. Too big to be minutes, it's
+// seconds: "45" where the most is 10 min.
+export function typedUnit(rule: NumberRule, current: number, text = ""): "s" | "min" | "" {
   if (rule.unit !== "s") return rule.unit ?? ""
+  if (CLOCK.test(tidy(text))) return "min"
+  const plain = PLAIN.exec(tidy(text))
+  if (plain?.[2]) return plain[2].startsWith("s") ? "s" : "min"
+  if (plain && Number(plain[1]) * 60 > rule.max) return "s"
   return (current > 0 ? current < 60 : rule.step < 30) ? "s" : "min"
 }
 
 // A typed value: "25", "1,5" (min), "1:30", "90 s", "2 min". Null: not a
 // number, so the setting stays as it was.
 export function typedNumber(text: string, rule: NumberRule, current: number): number | null {
-  const t = text.trim().toLowerCase().replace(",", ".")
-  const clock = /^(\d+):(\d{1,2})$/.exec(t)
+  const clock = CLOCK.exec(tidy(text))
   if (clock) {
     const seconds = Number(clock[1]) * 60 + Number(clock[2])
     return clampTo(rule, rule.unit === "s" ? seconds : seconds / 60)
   }
-  const m = /^(\d+(?:\.\d+)?)\s*(s|sec|secs|m|min|mins)?$/.exec(t)
-  if (!m) return null
-  const n = Number(m[1])
-  if (rule.unit !== "s") return clampTo(rule, n)
-  const unit = m[2] ? (m[2].startsWith("s") ? "s" : "min") : typedUnit(rule, current)
-  return clampTo(rule, unit === "s" ? n : n * 60)
+  const plain = PLAIN.exec(tidy(text))
+  if (!plain) return null
+  const n = Number(plain[1])
+  return clampTo(rule, rule.unit === "s" && typedUnit(rule, current, text) === "min" ? n * 60 : n)
 }
 
 // ─── Which screen of the athlete's phone a change shows ──────────────────────
@@ -262,7 +268,8 @@ export function hasChanges(before: Block, now: Block): boolean {
 
 // Minutes known for sure; the rest are an estimate ("About 14 min").
 export function minutesAreExact(block: Block, mode: FormMode): boolean {
-  return mode === "log" || block.type === "project_bouldering" || block.type === "intervals" || block.type === "route_exploration" || (block.timeLimit ?? 0) > 0
+  return mode === "log" || block.type === "project_bouldering" || block.type === "route_exploration" || (block.timeLimit ?? 0) > 0
+    || (isSprayBlock(block) && spraySettings(block).mode === "time")
 }
 
 // A block with this name already in the library, whatever the case.

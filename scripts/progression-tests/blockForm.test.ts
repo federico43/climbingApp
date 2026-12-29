@@ -50,7 +50,15 @@ assert.deepEqual(numberText(120, "s"), { num: "2", unit: "min" })
   assert.equal(typedNumber("45", rest, 30), 45)
   assert.equal(typedNumber("90 s", rest, 120), 90)
   assert.equal(typedNumber("2 min", rest, 30), 120)
-  assert.equal(typedNumber("99", rest, 120), 600) // stops at the most it can be
+  assert.equal(typedNumber("45", rest, 120), 45) // 45 min isn't a rest: seconds
+  assert.equal(typedNumber("90", rest, 120), 90)
+  assert.equal(typedNumber("10", rest, 120), 600)
+  assert.equal(typedNumber("999", rest, 120), 600) // stops at the most it can be
+  // What's beside the number while it's typed.
+  assert.equal(typedUnit(rest, 120, "4"), "min")
+  assert.equal(typedUnit(rest, 120, "45"), "s")
+  assert.equal(typedUnit(rest, 30, "1:30"), "min")
+  assert.equal(typedUnit(rest, 120, "90 s"), "s")
   assert.equal(typedNumber("", rest, 120), null)
   assert.equal(typedNumber("abc", rest, 120), null)
   const wall = { min: 5, max: 600, step: 5, unit: "s" } as const
@@ -156,8 +164,11 @@ assert.deepEqual([withArticle("red boulder"), withArticle("orange boulder")], ["
 // ── "About": only when it's an estimate ──
 assert.equal(minutesAreExact(block({ type: "sequence" }), "new"), false)
 assert.equal(minutesAreExact(block({ type: "sequence", timeLimit: 20 }), "new"), true)
-assert.equal(minutesAreExact(block({ type: "intervals" }), "new"), true)
+// Their own screen says "About 8 min" too.
+assert.equal(minutesAreExact(block({ type: "intervals" }), "new"), false)
 assert.equal(minutesAreExact(block({ type: "sequence" }), "log"), true)
+// "Power boulders" runs its own 15 min when no limit is set.
+assert.equal(minutesAreExact(block({ type: "free_session", blockName: "Power boulders" }), "new"), true)
 
 // ── a name already in the library ──
 assert.equal(sameName([{ name: "Silent Feet" }], " silent feet ")?.name, "Silent Feet")

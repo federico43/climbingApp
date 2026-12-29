@@ -19,6 +19,7 @@ import { normalizeProjectBlock } from "@/utils/progression/projectBouldering"
 import { colourLabel } from "@/utils/boulderColours"
 import { patternGroups, SC_PLAN_RULES } from "@/utils/scPlanBuilder"
 import { FOCUS_LABEL, type Focus } from "@/utils/scProgression"
+import { isSprayBlock, spraySettings } from "@/utils/sprayBlocks"
 
 export type PhaseKey = "sc" | "warmup" | "test" | "main"
 
@@ -88,6 +89,9 @@ function settingsSeconds(b: any): number {
   // A rest can be 0: straight into the next one.
   const rest = (v: unknown, fallback: number) => (typeof v === "number" && v >= 0 ? v : fallback)
   const limited = (seconds: number) => (n(b.timeLimit, 0) > 0 ? b.timeLimit * 60 : seconds)
+  // The spray-wall blocks that run on a clock have their own minutes when none are set.
+  const spray = isSprayBlock(b) ? spraySettings(b) : null
+  if (spray?.mode === "time") return spray.minutes * 60
   switch (b.type) {
     case "project_bouldering":
       return normalizeProjectBlock(b).timeLimit * 60   // always time-capped (v2)

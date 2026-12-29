@@ -15,6 +15,11 @@ assert.equal(estimateBlockSeconds({ type: "four_by_four", sets: 4, bouldersPerSe
 assert.equal(estimateBlockSeconds({ type: "intervals", series: 4, workTime: 60, restTime: 60 }, empty), 480)
 assert.equal(estimateBlockSeconds({ type: "free_session", timeLimit: 25 }, empty), 1500)
 assert.equal(estimateBlockSeconds({ type: "exploration_session" }, empty), 1200) // no limit → 20 min
+// The spray-wall blocks on a clock run 15 min unless the coach sets another; the ones by attempts are estimated.
+assert.equal(estimateBlockSeconds({ type: "free_session", blockName: "Power boulders" }, empty), 900)
+assert.equal(estimateBlockSeconds({ type: "free_session", blockName: "Power boulders", timeLimit: 30 }, empty), 1800)
+assert.equal(estimateBlockSeconds({ type: "sequence", blockName: "Max bouldering", targetAttempts: 5, restTime: 120 }, empty), 900)
+assert.equal(estimateBlockSeconds({ type: "sequence", blockName: "Base 1", targetAttempts: 5, restTime: 120 }, empty), 900)
 // A time limit ends the block, whatever its sets and rests add up to
 assert.equal(estimateBlockSeconds({ type: "four_by_four", sets: 4, bouldersPerSet: 4, restTime: 240, timeLimit: 25 }, empty), 1500)
 assert.equal(estimateBlockSeconds({ type: "sequence", targetAttempts: 5, restTime: 120, timeLimit: 10 }, empty), 600)

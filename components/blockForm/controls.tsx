@@ -16,7 +16,15 @@ export const WidePageContext = createContext(false)
 
 const NAME = { fontFamily: font.bold, fontSize: 17, lineHeight: 21, letterSpacing: -0.1 } as const
 const HELP = { fontFamily: font.body, fontSize: 13, lineHeight: 18 } as const
-export const INPUT_TEXT = { fontFamily: font.body, fontSize: 15, lineHeight: 22 } as const
+
+/** A box with a longer text in it. */
+export function useTextBox() {
+  const wide = useContext(WidePageContext)
+  return {
+    box: { marginTop: 12, borderRadius: 16, paddingHorizontal: wide ? 16 : 14, paddingTop: wide ? 14 : 12, paddingBottom: wide ? 14 : 12 },
+    text: { fontFamily: font.body, fontSize: wide ? 16 : 15, lineHeight: wide ? 24 : 22 },
+  } as const
+}
 
 // ─── One setting ─────────────────────────────────────────────────────────────
 
@@ -178,7 +186,8 @@ export function NumberPill({ title, value, rule, onChange }: {
   const shown = numberText(value, rule.unit)
   const say = `${shown.num} ${shown.unit}`.trim()
   const step = (d: 1 | -1) => onChange((v) => stepBy(rule, v, d))
-  const unit = typing ? typedUnit(rule, typing.from) : shown.unit
+  // Beside what's typed: how it's read, unless it says so itself ("90 s").
+  const unit = typing && !/[a-z]/i.test(typing.text) ? typedUnit(rule, typing.from, typing.text) : ""
   const numStyle = { fontFamily: font.title, fontSize: 21, color: t.ink, includeFontPadding: false, fontVariant: ["tabular-nums" as const] }
   return (
     <View style={{ height: 44, borderRadius: 22, borderWidth: 1.5, borderColor: typing ? t.mintDeep : t.ink, flexDirection: "row", alignItems: "center" }}>
@@ -248,6 +257,7 @@ export function GrowBox({ label, value, onChangeText, placeholder, minHeight = 9
   onCaret?: (at: number) => void
 }) {
   const t = usePaper()
+  const { box, text } = useTextBox()
   const [focused, setFocused] = useState(false)
   const grow = useWebGrowth(minHeight, 3)
   return (
@@ -264,14 +274,7 @@ export function GrowBox({ label, value, onChangeText, placeholder, minHeight = 9
       onBlur={() => setFocused(false)}
       onSelectionChange={onCaret && ((e) => onCaret(e.nativeEvent.selection.start))}
       {...grow.props}
-      style={[
-        INPUT_TEXT,
-        {
-          marginTop: 12, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 12, borderWidth: 1.5, borderRadius: 16,
-          borderColor: focused ? t.mintDeep : t.ink, color: t.ink, textAlignVertical: "top",
-        },
-        grow.style,
-      ]}
+      style={[box, text, { borderWidth: 1.5, borderColor: focused ? t.mintDeep : t.ink, color: t.ink, textAlignVertical: "top" }, grow.style]}
     />
   )
 }
