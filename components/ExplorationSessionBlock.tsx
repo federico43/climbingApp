@@ -1,5 +1,5 @@
 import { BlockIntro } from "@/components/BlockIntro"
-import { minutesLabel } from "@/utils/blockIntro"
+import { loggerScreen } from "@/utils/blockIntro"
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { account } from "@/components/AppWrite"
 import { getBoulderLevels, logRecord } from "@/services/BoulderGraphService"
@@ -204,18 +204,10 @@ export function ExplorationSessionBlock({ block, logAttempt, goToNextBlock, goTo
   // ── Intro ───────────────────────────────────────────────────────────────────
 
   if (phase === "intro") {
-    const title = block?.blockName || "Boulder Logger"
-    const defaultDesc = "Log every boulder you try during this session: the wall, its grade and the go it went on (or not sent). Only tops score.\n\nHave fun!"
-    const description = block?.description?.trim() || defaultDesc
-
     return (
       <BlockIntro
-        title={title}
+        {...loggerScreen(block ?? {})}
         onBack={goToPreviousBlock}
-        facts={[(block?.timeLimit ?? 0) > 0 && `${block.timeLimit} min timer`]}
-        note={description}
-        notesTitle={block?.description?.trim() ? "Coach notes" : "How it works"}
-        startSub={["Boulder logger", minutesLabel(block?.timeLimit)].filter(Boolean).join(" · ")}
         onStart={() => { setPhase("active"); if (timeLimitSeconds) blockTimer.start() }}
       />
     )

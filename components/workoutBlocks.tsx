@@ -86,6 +86,7 @@ import { SafeAreaView } from "react-native-safe-area-context"
 import { LinearGradient } from "expo-linear-gradient"
 import { isSprayBlock, SPRAY_DEFAULT_REST_S } from "@/utils/sprayBlocks"
 import type { PlanBlockKey } from "@/utils/planDrills"
+import type { BlockFormRequest } from "@/components/blockForm/types"
 
 const WALL_IMAGE = require("@/assets/images/spraywall.jpg")
 
@@ -379,18 +380,25 @@ const LIBRARY_FILTER_VISIBLE_COUNT = 3
 export function BlockPickerModal({
   onAdd,
   onClose,
+  onOpenForm,
   embedded,
   initialTab = "new",
   allowSaveToLibrary = true,
+  log = false,
 }: {
-  onAdd: (block: Block) => void
+  /** `made`: written in the form just now, not picked from the library. */
+  onAdd: (block: Block, made?: boolean) => void
   onClose: () => void
+  /** A block to write or a library block to edit (null: the form closes). Whoever holds the picker draws the form over everything: components/blockForm. */
+  onOpenForm: (request: BlockFormRequest | null) => void
   /** When true, render without modal chrome (sidebar on PC). */
   embedded?: boolean
   /** Which tab opens first — callers browsing an existing library want "library". */
   initialTab?: "library" | "new"
-  /** Passed through to the "New block" form's save-to-library toggle. */
+  /** False for an athlete: they pick from the library, they don't add to it, edit it or delete from it. */
   allowSaveToLibrary?: boolean
+  /** The blocks of a session already done (Log a session). */
+  log?: boolean
 }) {
   const C = useC()
   const P = usePaperScope()
@@ -398,14 +406,17 @@ export function BlockPickerModal({
   const [tab, setTab] = useState<"library" | "new">(initialTab)
   const [libraryBlocks, setLibraryBlocks] = useState<BlockRow[]>([])
   const [loadingLibrary, setLoadingLibrary] = useState(true)
-  const [newBlockType, setNewBlockType] = useState<BlockType | null>(null)
   const [librarySearch, setLibrarySearch] = useState("")
   const [libraryTypeFilter, setLibraryTypeFilter] = useState<BlockType | null>(null)
   const [filtersExpanded, setFiltersExpanded] = useState(false)
   const [libraryCardMenuId, setLibraryCardMenuId] = useState<string | null>(null)
+  // An S&C block of the library: edited here, with its exercises.
   const [editingRow, setEditingRow] = useState<BlockRow | null>(null)
   const [editingBlock, setEditingBlock] = useState<Block | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
+  // The library as it is now, for the form that's open over this.
+  const library = useRef(libraryBlocks)
+  useEffect(() => { library.current = libraryBlocks }, [libraryBlocks])
 
   // Types actually present in the library — keeps the filter row from showing
   // chips for types with nothing in them.
@@ -468,17 +479,33 @@ export function BlockPickerModal({
   ])
 }
 
+  async function saveRow(row: BlockRow, block: Block) {
+    const updated = await updateBlock(row.$id, { name: block.blockName, type: block.type, data: withoutLibraryRef(block) })
+    setLibraryBlocks((prev) => prev.map((b) => (b.$id === updated.$id ? updated : b)))
+  }
+
   function handleEditFromLibrary(row: BlockRow) {
-    setEditingRow(row)
-    setEditingBlock(blockFromLibraryRow(row))
+    const block = blockFromLibraryRow(row)
+    if (block.type === "strength_conditioning") {
+      setEditingRow(row)
+      setEditingBlock(block)
+      return
+    }
+    onOpenForm({
+      mode: "edit",
+      block,
+      canSave: false,
+      library: () => library.current,
+      onSave: (edited) => saveRow(row, edited),
+      onDelete: () => { void handleDeleteFromLibrary(row.$id, () => onOpenForm(null)) },
+    })
   }
 
   async function handleSaveEdit() {
     if (!editingRow || !editingBlock) return
     setSavingEdit(true)
     try {
-      const updated = await updateBlock(editingRow.$id, { name: editingBlock.blockName, type: editingBlock.type, data: withoutLibraryRef(editingBlock) })
-      setLibraryBlocks((prev) => prev.map((b) => (b.$id === updated.$id ? updated : b)))
+      await saveRow(editingRow, editingBlock)
       setEditingRow(null)
       setEditingBlock(null)
     } catch (e: any) {
@@ -494,20 +521,29 @@ export function BlockPickerModal({
       loadLibrary() // so the new template shows in the library tab
       // Link the copy going into this workout to its new template, same as
       // picking it from the library would.
-      onAdd({ ...block, libraryBlockId: row.$id })
+      onAdd({ ...block, libraryBlockId: row.$id }, true)
       return
     }
-    onAdd(block)
+    onAdd(block, true)
   }
 
   const Container: any = embedded ? View : SafeAreaView
   const NEW_TYPES: BlockType[] = ["project_bouldering", "constraint_warmup", "strength_conditioning", "exploration_session", "sequence", "four_by_four", "intervals", "free_session", "route_exploration"]
   function pickNewType(type: BlockType) {
-    // S&C skips the create-then-add form — it drops straight into the
-    // protocol (auto-expanded there) since its fields are the same ones the
-    // block editor already shows.
-    if (type === "strength_conditioning") onAdd(makeDefaultBlock(type))
-    else setNewBlockType(type)
+    // S&C skips the form — it drops straight into the protocol (auto-expanded
+    // there): its exercises are picked there.
+    if (type === "strength_conditioning") { onAdd(makeDefaultBlock(type)); return }
+    const block = makeDefaultBlock(type)
+    onOpenForm({
+      mode: log ? "log" : "new",
+      block: log ? ({ ...block, description: "", timeLimit: 20 } as Block)
+        : block.type === "intervals" ? { ...block, kind: "power_endurance" }
+        : block,
+      canSave: allowSaveToLibrary,
+      library: () => library.current,
+      onSave: handleSaveNew,
+      onUse: (row) => { onAdd(blockFromLibraryRow(row)); onOpenForm(null) },
+    })
   }
   // Paper (canvas "App screens in the Home style", batch 3b): the Home-style
   // top with a close circle, the Stats toggle, an outlined search, the types
@@ -522,7 +558,7 @@ export function BlockPickerModal({
         name="Add a block"
         hero="Add a block"
         heroLines={1}
-        l2={tab === "library" ? "From your library" : newBlockType ? BLOCK_LABELS[newBlockType] : "A new block"}
+        l2={tab === "library" ? "From your library" : "A new block"}
       />
       <ScrollView contentContainerStyle={styles.pList} keyboardShouldPersistTaps="handled">
         <View accessibilityRole="tablist" style={[styles.pToggle, { borderColor: P.rail }]}>
@@ -584,9 +620,11 @@ export function BlockPickerModal({
                         accessibilityLabel={`Add ${row.name}`}
                         right={
                           <View style={styles.pRowEnd}>
-                            <Pressable onPress={() => setLibraryCardMenuId(row.$id)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Edit or delete ${row.name}`}>
-                              <Ionicons name="ellipsis-horizontal" size={18} color={P.muted} />
-                            </Pressable>
+                            {allowSaveToLibrary && (
+                              <Pressable onPress={() => setLibraryCardMenuId(row.$id)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Edit or delete ${row.name}`}>
+                                <Ionicons name="ellipsis-horizontal" size={18} color={P.muted} />
+                              </Pressable>
+                            )}
                             <View style={[styles.pAdd, { borderColor: P.outline }]}>
                               <Ionicons name="add" size={13} color={P.ink} />
                               <Text style={[styles.pAddText, { color: P.ink }]}>Add</Text>
@@ -603,7 +641,7 @@ export function BlockPickerModal({
               </SectionLabel>
             </>
           )
-        ) : newBlockType === null ? (
+        ) : (
           <>
             <SectionLabel style={{ marginTop: 24 }}>Choose a block type</SectionLabel>
             <PaperOptions
@@ -614,17 +652,7 @@ export function BlockPickerModal({
               onChange={pickNewType}
               style={{ marginTop: 10 }}
             />
-            <Text style={[styles.pEmpty, { marginTop: 14 }]}>Then its settings, as in a block&apos;s sheet, and Save to library.</Text>
           </>
-        ) : (
-          <View style={{ marginTop: 18 }}>
-            <NewBlockForm
-              type={newBlockType}
-              onBack={() => setNewBlockType(null)}
-              onSave={handleSaveNew}
-              allowSaveToLibrary={allowSaveToLibrary}
-            />
-          </View>
         )}
       </ScrollView>
     </SafeAreaView>
@@ -636,7 +664,7 @@ export function BlockPickerModal({
     <Container style={styles.safeContainer}>
       <View style={styles.modalHeader}>
         {embedded ? (
-          <View style={styles.iconBackBtn} />
+          <View style={styles.headerGap} />
         ) : (
           <Pressable onPress={onClose} style={styles.iconBackBtn} hitSlop={10}>
             <Ionicons name="chevron-back" size={20} color={C.textSecondary} />
@@ -648,7 +676,7 @@ export function BlockPickerModal({
             <Ionicons name="refresh" size={18} color={C.textSecondary} />
           </Pressable>
         ) : (
-          <View style={styles.iconBackBtn} />
+          <View style={styles.headerGap} />
         )}
       </View>
 
@@ -739,13 +767,17 @@ export function BlockPickerModal({
                             {row.name}
                           </Text>
                         </View>
-                        <Pressable
-                          onPress={() => setLibraryCardMenuId(row.$id)}
-                          style={styles.libraryCardMenuBtn}
-                          hitSlop={8}
-                        >
-                          <Ionicons name="ellipsis-horizontal" size={15} color={C.textMuted} />
-                        </Pressable>
+                        {allowSaveToLibrary && (
+                          <Pressable
+                            onPress={() => setLibraryCardMenuId(row.$id)}
+                            style={styles.libraryCardMenuBtn}
+                            hitSlop={8}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Edit or delete ${row.name}`}
+                          >
+                            <Ionicons name="ellipsis-horizontal" size={15} color={C.textMuted} />
+                          </Pressable>
+                        )}
                       </Pressable>
                     ))}
                   </View>
@@ -759,61 +791,21 @@ export function BlockPickerModal({
         )
       ) : (
         <ScrollView contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
-          {/* Embedded (PC sidebar): the type grid stays put — details open in
-              their own modal instead of taking over this narrow pane. */}
-          {embedded || newBlockType === null ? (
-            <>
-              <Text style={styles.pickerPrompt}>Choose a block type</Text>
-              <View style={styles.blockTypeGrid}>
-                {(["project_bouldering", "constraint_warmup", "strength_conditioning", "exploration_session", "sequence", "four_by_four", "intervals", "free_session", "route_exploration"] as BlockType[]).map((type) => (
-                  <Pressable
-                    key={type}
-                    style={styles.blockTypeCard}
-                    onPress={() => {
-                      // S&C skips the create-then-add form — it drops straight
-                      // into the protocol (auto-expanded there) since its fields
-                      // are the same ones the block editor already shows.
-                      if (type === "strength_conditioning") onAdd(makeDefaultBlock(type))
-                      else setNewBlockType(type)
-                    }}
-                  >
-                    <View style={styles.blockTypeIconWrap}>
-                      <Ionicons name={BLOCK_ICONS[type]} size={22} color={C.green} />
-                    </View>
-                    <Text style={styles.blockTypeCardLabel}>{BLOCK_LABELS[type]}</Text>
-                    <Text style={styles.blockTypeCardDesc}>{BLOCK_DESCRIPTIONS[type]}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </>
-          ) : (
-            <NewBlockForm
-              type={newBlockType}
-              onBack={() => setNewBlockType(null)}
-              onSave={handleSaveNew}
-              allowSaveToLibrary={allowSaveToLibrary}
-            />
-          )}
+          <Text style={styles.pickerPrompt}>Choose a block type</Text>
+          <View style={styles.blockTypeGrid}>
+            {NEW_TYPES.map((type) => (
+              <Pressable key={type} style={styles.blockTypeCard} onPress={() => pickNewType(type)} accessibilityRole="button">
+                <View style={styles.blockTypeIconWrap}>
+                  <Ionicons name={BLOCK_ICONS[type]} size={22} color={C.green} />
+                </View>
+                <Text style={styles.blockTypeCardLabel}>{BLOCK_LABELS[type]}</Text>
+                <Text style={styles.blockTypeCardDesc}>{BLOCK_DESCRIPTIONS[type]}</Text>
+              </Pressable>
+            ))}
+          </View>
         </ScrollView>
       )}
     </Container>
-    )}
-
-    {embedded && !!newBlockType && (
-    <Modal visible transparent animationType="fade" onRequestClose={() => setNewBlockType(null)}>
-      <Pressable style={styles.editBackdrop} onPress={() => setNewBlockType(null)}>
-        <Pressable style={styles.editCard} onPress={() => {}}>
-          <ScrollView contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
-            <NewBlockForm
-              type={newBlockType}
-              onBack={() => setNewBlockType(null)}
-              onSave={async (block, saveToLibrary) => { await handleSaveNew(block, saveToLibrary); setNewBlockType(null) }}
-              allowSaveToLibrary={allowSaveToLibrary}
-            />
-          </ScrollView>
-        </Pressable>
-      </Pressable>
-    </Modal>
     )}
 
     {!!editingRow && (
@@ -883,97 +875,6 @@ export function BlockPickerModal({
     </Modal>
     )}
     </>
-  )
-}
-
-// ─── New Block Form ───────────────────────────────────────────────────────────
-
-function NewBlockForm({ type, onBack, onSave, allowSaveToLibrary = true }: {
-  type: BlockType
-  onBack: () => void
-  onSave: (block: Block, saveToLibrary: boolean) => Promise<void>
-  // When false, this block is a one-off (e.g. an athlete describing a past
-  // session) — hide the toggle entirely instead of polluting the shared
-  // coach-facing library with it.
-  allowSaveToLibrary?: boolean
-}) {
-  const C = useC()
-  const styles = useSheet(stylesSheet)
-  const [block, setBlock] = useState<Block>(makeDefaultBlock(type))
-  const [saveToLibrary, setSaveToLibrary] = useState(allowSaveToLibrary)
-  const [saving, setSaving] = useState(false)
-
-  async function handleSave() {
-    if (!block.blockName.trim()) { Alert.alert("Name required", "Give this block a name."); return }
-    setSaving(true)
-    try { await onSave(block, saveToLibrary) }
-    catch (e: any) { Alert.alert("Error", e?.message ?? "Could not save block.") }
-    finally { setSaving(false) }
-  }
-
-  return (
-    <View style={{ gap: 8 }}>
-      <Pressable onPress={onBack} style={[styles.iconBackBtn, { marginBottom: 8 }]} hitSlop={10}>
-        <Ionicons name="chevron-back" size={20} color={C.textSecondary} />
-      </Pressable>
-
-      <View style={styles.newBlockTypeHeader}>
-        <Ionicons name={BLOCK_ICONS[type]} size={18} color={C.green} />
-        <Text style={styles.newBlockTypeHeaderText}>{BLOCK_LABELS[type]}</Text>
-      </View>
-
-      <View style={styles.nameRow}>
-        <View style={styles.nameField}>
-          <Text style={styles.fieldLabel}>Block name</Text>
-          <TextInput
-            style={styles.fieldInput}
-            placeholder="e.g. Silent Feet warmup"
-            value={block.blockName}
-            onChangeText={(v) => setBlock((b) => ({ ...b, blockName: v }))}
-            placeholderTextColor="#aaa"
-          />
-        </View>
-        <BlockNumerics block={block} onUpdate={setBlock} />
-      </View>
-      <TimeLimitField block={block} onUpdate={setBlock} />
-
-      {type === "project_bouldering" && (
-        <ProjectBoulderingFields block={block as ProjectBoulderingBlock} onUpdate={setBlock} />
-      )}
-      {type === "constraint_warmup" && (
-        <ConstraintWarmupFields block={block as ConstraintWarmupBlock} onUpdate={setBlock} />
-      )}
-      {type === "strength_conditioning" && (
-        <StrengthConditioningFields block={block as StrengthConditioningBlock} onUpdate={setBlock} />
-      )}
-      {type === "exploration_session" && (
-        <ExplorationSessionFields block={block as ExplorationSessionBlock} onUpdate={setBlock} />
-      )}
-      {type === "route_exploration" && (
-        <RouteExplorationFields block={block as RouteExplorationBlock} onUpdate={setBlock} />
-      )}
-      {type === "sequence" && (
-        <SequenceFields block={block as SequenceBlock} onUpdate={setBlock} />
-      )}
-      {type === "four_by_four" && (
-        <FourByFourFields block={block as FourByFourBlock} onUpdate={setBlock} />
-      )}
-      {type === "intervals" && (
-        <IntervalsFields block={block as IntervalsBlock} onUpdate={setBlock} />
-      )}
-      {type === "free_session" && (
-        <FreeSessionFields block={block as FreeSessionBlock} onUpdate={setBlock} />
-      )}
-
-      {allowSaveToLibrary && (
-        <View style={styles.switchRow}>
-          <Text style={styles.fieldLabel}>Save to library</Text>
-          <Switch value={saveToLibrary} onValueChange={setSaveToLibrary} />
-        </View>
-      )}
-
-      <CustomButton title={saving ? "Saving…" : "Add to protocol"} onPress={handleSave} />
-    </View>
   )
 }
 
@@ -1865,23 +1766,6 @@ function BlockNumerics({ block, onUpdate, standalone }: { block: Block; onUpdate
   }
   if (rows) return <>{fields}</>
   return <View style={standalone ? styles.numericsRowStandalone : styles.numericsRow}>{fields}</View>
-}
-
-// Universal time-constraint field — every block can optionally cap its duration.
-function TimeLimitField({ block, onUpdate }: { block: Block; onUpdate: (b: Block) => void }) {
-  const styles = useSheet(stylesSheet)
-  if (block.type === "project_bouldering") return null  // always timed — set in BlockNumerics
-  return (
-    <View style={styles.timeLimitRow}>
-      <FieldLabel label="Time limit (min · 0 = none)" />
-      <FieldInput
-        value={String(block.timeLimit ?? 0)}
-        onChange={(v) => onUpdate({ ...block, timeLimit: parseInt(v) || 0 })}
-        numeric
-        placeholder="0"
-      />
-    </View>
-  )
 }
 
 // Standalone editor's Time limit row: an Off/On switch, with a minutes
@@ -3242,7 +3126,7 @@ function SequenceFields({ block, onUpdate }: { block: SequenceBlock; onUpdate: (
                 {preview.row.level != null ? ` · level ${preview.row.level}` : ""}
                 {suggestion.startVariation !== "original" ? ` · ${VARIATION_LABEL[suggestion.startVariation]}` : ""}
               </Text>
-              <View style={styles.iconBackBtn} />
+              <View style={styles.headerGap} />
             </View>
             <SprayWallViewer
               imageSource={preview.wall?.imageUri ? { uri: preview.wall.imageUri } : WALL_IMAGE}
@@ -3379,7 +3263,7 @@ function FreeSessionFields({ block, onUpdate }: { block: FreeSessionBlock; onUpd
 // native modal presents from the view controller that owns it, and the
 // picker sheet's parent is already busy presenting the picker — a sibling
 // builder Modal there was silently never shown on iOS.
-function RoutePickerSheet({ visible, onClose, onSelect }: {
+export function RoutePickerSheet({ visible, onClose, onSelect }: {
   visible: boolean
   onClose: () => void
   onSelect: (route: SprayRouteRow, wall: SprayWallRow | null) => void
@@ -3525,7 +3409,7 @@ export function RoutePickerModal({ onSelect, onClose, onCreateNew }: {
           <Ionicons name="chevron-back" size={20} color={C.textSecondary} />
         </Pressable>
         <Text style={[styles.modalTitle, { textAlign: "center", marginRight: 0 }]}>Select route</Text>
-        <View style={styles.iconBackBtn} />
+        <View style={styles.headerGap} />
       </View>
 
       <Pressable style={styles.createNewRow} onPress={startCreateNew}>
@@ -3625,7 +3509,7 @@ export function RoutePickerModal({ onSelect, onClose, onCreateNew }: {
               <Text style={[styles.modalTitle, { textAlign: "center", marginRight: 0 }]} numberOfLines={1}>
                 {previewRoute.name}
               </Text>
-              <View style={styles.iconBackBtn} />
+              <View style={styles.headerGap} />
             </View>
             <SprayWallViewer
               imageSource={routeImageSource(previewRoute)}
@@ -4016,7 +3900,6 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   nameField: { flex: 1.2 },
   numericsRow: { flex: 1.8, flexDirection: "row", gap: 10, alignItems: "flex-start" },
   numField: { flex: 1 },
-  timeLimitRow: { maxWidth: 220 },
 
   // ── Standalone editor (template library) ──────────────────────────────────
   standaloneHeaderRow: {
@@ -4141,18 +4024,9 @@ const stylesSheet = paperSheet((C) => StyleSheet.create({
   blockTypeCardDesc: {
     fontSize: 11, color: C.textSecondary, lineHeight: 15,
   },
-  newBlockTypeHeader: {
-    flexDirection: "row", alignItems: "center", gap: 8,
-    paddingVertical: 10, paddingHorizontal: 12,
-    backgroundColor: C.surface, borderRadius: 10,
-    borderWidth: 1, borderColor: C.border,
-    marginBottom: 6,
-  },
-  newBlockTypeHeaderText: {
-    fontSize: 14, fontWeight: "700", color: C.textPrimary,
-  },
 
-  // ── Centered vector back button
+  // ── Centered vector back button (and nothing in its place)
+  headerGap: { width: 36, height: 36 },
   iconBackBtn: {
     width: 36, height: 36, borderRadius: 18,
     backgroundColor: C.surfaceHigh,

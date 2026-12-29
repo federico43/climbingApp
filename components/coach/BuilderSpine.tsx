@@ -1,3 +1,4 @@
+import { NewBlockRing } from "@/components/blockForm"
 import { AdaptationPicker, BLOCK_LABELS, Block, BlockSheetFields, SCLibraryContext } from "@/components/workoutBlocks"
 import { Mono, Options, StartBar, hexAlpha } from "@/components/paper"
 import { usePaper } from "@/theme/paper/PaperThemeProvider"
@@ -58,7 +59,7 @@ export function SpineWarmup({ children }: { children: React.ReactNode; hasBlocks
 // (the block's colour toned, as tall as its minutes) instead of the spine,
 // the number, type and minutes in mono, the name, the note's first line;
 // long-press to drag, tap for its sheet.
-export function SpineBlockRow({ block, index, mode, dueLabel, isActive, onOpen, onDrag }: {
+export function SpineBlockRow({ block, index, mode, dueLabel, isActive, isNew, onOpen, onDrag }: {
   block: Block
   index: number
   total?: number
@@ -66,6 +67,8 @@ export function SpineBlockRow({ block, index, mode, dueLabel, isActive, onOpen, 
   /** "Sat 29 Nov" when the block is homework. */
   dueLabel?: string
   isActive?: boolean
+  /** Just made in the form: ringed for a moment. */
+  isNew?: boolean
   onOpen: () => void
   onDrag: () => void
 }) {
@@ -106,6 +109,7 @@ export function SpineBlockRow({ block, index, mode, dueLabel, isActive, onOpen, 
         <Grip color={hexAlpha(t.ink, 0.45)} />
         <Ionicons name="chevron-forward" size={18} color={t.muted} />
       </View>
+      {isNew && <NewBlockRing radius={18} outset={12} />}
     </Pressable>
   )
 }

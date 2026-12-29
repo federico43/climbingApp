@@ -88,16 +88,19 @@ const clockText = (secs: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
 }
 
-// A mark per block: done in mint, this one in ink, the rest faint.
+// A mark per block: done in mint, this one in ink, the rest faint. In a long
+// workout they get narrower, so what's beside them is never cut.
+const MARK_MIN = 2
 function Marks({ blocks, current, width }: { blocks: number; current: number; width?: number }) {
   const t = usePaper()
   const n = Math.max(1, blocks)
   const faint = t.mode === "dark" ? "rgba(241,236,228,0.18)" : "rgba(29,20,48,0.16)"
   const w = width ?? (n > 3 ? 8 : 11)
+  const gap = n > 6 ? 1.5 : n > 4 ? 2 : 3
   return (
-    <View style={{ flexDirection: "row", gap: 3 }}>
+    <View style={{ flexDirection: "row", gap, flexShrink: 100, minWidth: n * (MARK_MIN + gap) - gap }}>
       {Array.from({ length: n }, (_, i) => (
-        <View key={i} style={{ width: w, height: 5, borderRadius: 3, backgroundColor: i < current ? t.mintDeep : i === current ? t.ink : faint }} />
+        <View key={i} style={{ width: w, minWidth: MARK_MIN, flexShrink: 1, height: 5, borderRadius: 3, backgroundColor: i < current ? t.mintDeep : i === current ? t.ink : faint }} />
       ))}
     </View>
   )
@@ -123,7 +126,8 @@ export function BlockPill({ blocks, current, text }: { blocks: number; current: 
       <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: font.mono, fontSize: 9.5, letterSpacing: 1.2, textTransform: "uppercase", color: t.ink }}>
         {words}
       </Text>
-      <Marks blocks={n} current={current} />
+      {/* Ten or more don't fit beside "Block 10 of 12", which says it too. */}
+      {(n < 10 || !!text) && <Marks blocks={n} current={current} />}
     </View>
   )
 }

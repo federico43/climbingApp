@@ -1,6 +1,8 @@
 import { useHoldUpdates } from "@/utils/updateHold"
 import { paperSheet, useSheet } from "@/theme/paper/legacy"
-import { ExerciseRow, ProtocolRow, createProtocol, updateProtocol } from "@/services/BoulderGraphService"
+import { AddBlockModal, BlockFormLayer, NewBlockRing, useJustMade } from "@/components/blockForm"
+import type { BlockFormRequest } from "@/components/blockForm/types"
+import { ExerciseRow, ProtocolRow, createProtocol, getUsers, updateProtocol } from "@/services/BoulderGraphService"
 import {
   AuthoringAthleteContext,
   Block,
@@ -15,7 +17,6 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Alert,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
@@ -80,22 +81,49 @@ export function AthleteCustomizeWorkout({
     return () => clearTimeout(t)
   }, [wide, libraryBlockId, blocks])
   const [pickerOpen, setPickerOpen] = useState(false)
+  // The "New block" form over this page (wide), and the block just made in it.
+  const [form, setForm] = useState<BlockFormRequest | null>(null)
+  const [made, showMade] = useJustMade()
+  const madeAt = made ? blocks.findIndex((b) => b.id === made) : -1
+  useEffect(() => {
+    if (madeAt < 0) return
+    const id = setTimeout(() => listRef.current?.scrollToIndex({ index: madeAt, viewPosition: 0.5, animated: true }), 350)
+    return () => clearTimeout(id)
+  }, [madeAt])
+  // Their flash colour, for the phone beside the form: read when it first opens.
+  const [flash, setFlash] = useState<string | null>()
+  const wantsFlash = !!form && flash === undefined
+  useEffect(() => {
+    if (!wantsFlash) return
+    let live = true
+    getUsers(athleteId).then((u: any) => { if (live) setFlash(u?.flashLevel ?? null) }).catch(() => { /* the phone says [flash colour] */ })
+    return () => { live = false }
+  }, [wantsFlash, athleteId])
+  const blockFor = { athlete: null, flash, you: true, workout: blocks }
 
-  function addBlock(b: Block) { setBlocks((p) => [...p, b]); setExpandedId(b.id) }
+  function addBlock(b: Block, isNew = false) {
+    setBlocks((p) => [...p, b])
+    setForm(null)
+    if (isNew) showMade(b)
+    else setExpandedId(b.id)
+  }
   function updateBlock(b: Block) { setBlocks((p) => p.map((x) => (x.id === b.id ? b : x))) }
   function deleteBlock(id: string) { setBlocks((p) => p.filter((x) => x.id !== id)) }
 
   const renderBlock = useCallback(({ item, drag, isActive }: RenderItemParams<Block>) => (
-    <BlockEditorRow
-      block={item}
-      isExpanded={expandedId === item.id}
-      isActive={isActive}
-      onToggleExpand={() => setExpandedId((p) => (p === item.id ? null : item.id))}
-      onDrag={drag}
-      onUpdate={updateBlock}
-      onDelete={() => deleteBlock(item.id)}
-    />
-  ), [expandedId])
+    <View>
+      <BlockEditorRow
+        block={item}
+        isExpanded={expandedId === item.id}
+        isActive={isActive}
+        onToggleExpand={() => setExpandedId((p) => (p === item.id ? null : item.id))}
+        onDrag={drag}
+        onUpdate={updateBlock}
+        onDelete={() => deleteBlock(item.id)}
+      />
+      {item.id === made && <NewBlockRing radius={16} />}
+    </View>
+  ), [expandedId, made])
 
   const libraryController = useMemo(() => ({ open: setLibraryBlockId }), [])
   function addExerciseToBlock(blockId: string, ex: ExerciseRow) {
@@ -213,7 +241,7 @@ export function AthleteCustomizeWorkout({
               />
             ) : (
               <SCLibraryContext.Provider value={null}>
-                <BlockPickerModal onAdd={addBlock} onClose={() => {}} embedded />
+                <BlockPickerModal onAdd={addBlock} onClose={() => {}} onOpenForm={setForm} allowSaveToLibrary={false} embedded />
               </SCLibraryContext.Provider>
             )}
           </View>
@@ -221,13 +249,16 @@ export function AthleteCustomizeWorkout({
         </View>
       </View>
 
-      {!wide && (
-        <Modal visible={pickerOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setPickerOpen(false)}>
-          <SCLibraryContext.Provider value={null}>
-            <BlockPickerModal onAdd={(b) => { addBlock(b); setPickerOpen(false) }} onClose={() => setPickerOpen(false)} />
-          </SCLibraryContext.Provider>
-        </Modal>
+      {(!wide || pickerOpen) && (
+        <AddBlockModal
+          visible={pickerOpen}
+          onAdd={(b, isNew) => { addBlock(b, isNew); setPickerOpen(false) }}
+          onClose={() => setPickerOpen(false)}
+          allowSaveToLibrary={false}
+          {...blockFor}
+        />
       )}
+      <BlockFormLayer request={form} onClose={() => setForm(null)} {...blockFor} />
     </View>
    </SCLibraryContext.Provider>
    </AuthoringAthleteContext.Provider>

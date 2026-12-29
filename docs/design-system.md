@@ -138,6 +138,37 @@ Three rules for every form, sheet and coach card on a phone. First used on the p
 
 **A form on a phone is a full-screen page**, not a floating card: `presentationStyle="fullScreen"`, its own `SafeAreaProvider` (a Modal is its own native window), the insets on the page, the nav bar (Cancel · title + mono status · Save) at the top.
 
+### The block form (Federico, 2026-12-29: intuitive, aesthetic, well organised, no UX errors)
+
+`components/blockForm/` writes a block of any type: a new one, or "Edit block" in the library (S&C has no form: its exercises are picked in the workout). What can be tested lives in `utils/blockForm.ts` (canvas "New block form redesign"). The three rules above, plus:
+
+**Order.** The name first: big, and the only thing required (mono `REQUIRED`; a text that can stay empty says `OPTIONAL`). Then how it runs, what the athlete sees, and what's for the coach. A type only shows settings its own screen reads.
+
+**The help line says what happens now**, also when a setting is off or empty: "No limit. The clock counts up until Sam taps Done.", "None. Sam gets an empty note box." With the athlete's name; "you" when they change their own workout; "the athlete" when it's nobody's.
+
+**One control per kind of answer**, 44 tall, on the row's right edge or under it:
+
+| Answer | Control |
+|---|---|
+| A number | `NumberPill`: − value + with its unit. Held down it keeps going; the value can be typed ("45", "1:30", "2 min") |
+| On or off | `PaperSwitch`. What it needs (how long, which days) appears under it only while it's on |
+| One of a few | `Options` under the name |
+| One of many, on a phone | `ChoicePill` with the current one: it opens the same `Options` under the row |
+| Something made elsewhere (a sequence, a question) | `PillButton`: Choose / Change, Write one / Remove |
+| A text | `GrowBox`: grows with what's written, the page scrolls and never the box |
+
+**Add / Save.** Outlined until there's a name, mint from then on, and never dead: without a name it goes to the name and says "Give it a name first." with an ink "!" (no red). While it saves: a spinner in the button. If it can't be saved: a line under the bar with what happened, that nothing was lost, and what to press. A name that's already in the library is said under it, with "Use that one".
+
+**Leaving** asks only when something was written, and the safe answer is the filled one ("Keep editing"). The question is drawn on the page, not in a Modal of its own (two Modals closing at once strand a blank screen on iOS).
+
+**After Add** the block is ringed in mint for 3 s where it landed (`NewBlockRing`), scrolled to if it's out of sight; its settings don't open again.
+
+**On a phone** (and any window under 900): one page, one column; Back and Add always at the top.
+
+**On the Mac: the whole window** (`WidePage`, Federico: "make use of the big screen"). Left, the workout with the new block dashed in its place and the minutes with it (300 wide). Middle, the name across and the settings in two columns (three from about 2120). Right, the athlete's phone, live (`AthletePhone`): the workout's own screens with what's written so far, on the moment being changed (Before Start, While it runs, At the end). Under 1480 the workout goes, under 1160 the phone. "Add to workout" never sits where "Send" does, and for half a second after the form closes presses do nothing: a double click can't send or close the workout.
+
+What a block says before Start is written once, in `utils/blockIntro.ts`, for the workout and for that phone: change it there.
+
 ### Older screens (until redesigned)
 
 **Primary CTA** (Start workout): height 60, radius 30, mint fill, 2px ink border, onMint text 18/800, leading 30px ink circle with a mint play triangle.

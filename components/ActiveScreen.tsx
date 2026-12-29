@@ -1,4 +1,5 @@
 import { TimerRing } from "@/components/IntervalVisuals"
+import { usePageSize } from "@/components/home/day/pageSize"
 import { StartBar, usePaper } from "@/components/paper"
 import { BigCircle, StrokeIcon } from "@/components/project/CoachParts"
 import { PartHero } from "@/components/workout/WorkoutHero"
@@ -10,7 +11,7 @@ import { clipsLabel, filmLine, filmSize } from "@/utils/freeSession"
 import { fitDialSize } from "@/utils/timerDial"
 import { Ionicons } from "@expo/vector-icons"
 import React, { useState } from "react"
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native"
+import { StyleSheet, Text, View } from "react-native"
 
 type IconName = React.ComponentProps<typeof Ionicons>["name"]
 type RingProps = React.ComponentProps<typeof TimerRing>
@@ -47,7 +48,7 @@ export function ActiveScreen({ title, meta, onBack, notes, words, chips, ring, f
   action: { label: string; next?: string; icon?: IconName; onPress: () => void }
   children?: React.ReactNode
 }) {
-  const { height: windowH } = useWindowDimensions()
+  const { height: windowH } = usePageSize()
   const t = usePaper()
   const [area, setArea] = useState({ w: 0, h: 0 })
   useHeaderBack(onBack)

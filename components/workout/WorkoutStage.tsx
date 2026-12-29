@@ -1,8 +1,9 @@
 import { HeroMelt } from "@/components/home/day/HeroMelt"
+import { usePageSize } from "@/components/home/day/pageSize"
 import type { MeltPaths } from "@/utils/meltShape"
 import { setStatusBarStyle } from "expo-status-bar"
 import React, { createContext, useContext, useEffect, useState } from "react"
-import { useWindowDimensions, View } from "react-native"
+import { View } from "react-native"
 import { usePaper } from "@/theme/paper/PaperThemeProvider"
 
 // The workout's stage (restyle canvas, batch 2, 2026-12-12): the workout
@@ -40,15 +41,20 @@ export function useStageMelt(melt: StageMelt | null) {
   }, [key, setMelt])
 }
 
-export function WorkoutStage({ contentTop, children }: { contentTop: number; children: React.ReactNode }) {
+export function WorkoutStage({ contentTop, preview = false, children }: {
+  contentTop: number
+  /** A drawing of the workout inside another screen: the status bar isn't its own. */
+  preview?: boolean
+  children: React.ReactNode
+}) {
   const t = usePaper()
-  const { width } = useWindowDimensions()
+  const { width } = usePageSize()
   const [melt, setMelt] = useState<StageMelt | null>(null)
   const on = !!melt
   useEffect(() => {
-    setStatusBarStyle(on ? "light" : t.mode === "dark" ? "light" : "dark", true)
-  }, [on, t.mode])
-  useEffect(() => () => setStatusBarStyle(t.mode === "dark" ? "light" : "dark", true), [t.mode])
+    if (!preview) setStatusBarStyle(on ? "light" : t.mode === "dark" ? "light" : "dark", true)
+  }, [preview, on, t.mode])
+  useEffect(() => () => { if (!preview) setStatusBarStyle(t.mode === "dark" ? "light" : "dark", true) }, [preview, t.mode])
   return (
     <StageContext.Provider value={{ contentTop, setMelt }}>
       {melt && (

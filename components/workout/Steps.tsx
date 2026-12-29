@@ -1,11 +1,12 @@
+import { usePageSize } from "@/components/home/day/pageSize"
 import { usePaper } from "@/theme/paper/PaperThemeProvider"
 import { font } from "@/theme/paper/tokens"
 import { noteParts, slideAt, type NoteChip } from "@/utils/blockNotes"
 import { moreBelow } from "@/utils/freeSession"
 import { Ionicons } from "@expo/vector-icons"
 import { LinearGradient } from "expo-linear-gradient"
-import React, { useState } from "react"
-import { NativeScrollEvent, NativeSyntheticEvent, ScrollView, Text, useWindowDimensions, View } from "react-native"
+import React, { useEffect, useRef, useState } from "react"
+import { NativeScrollEvent, NativeSyntheticEvent, ScrollView, Text, View } from "react-native"
 
 // The coach's steps, easy to read (Federico 2026-12-12: "too much text is
 // hard to read, play with the font weight"): the key phrase in ExtraBold
@@ -133,20 +134,28 @@ export function Chips({ chips }: { chips: NoteChip[] }) {
   )
 }
 
-export function StepDeck({ steps, words, eyebrow, hint = "Swipe for the next step", style }: {
+export function StepDeck({ steps, words, eyebrow, hint = "Swipe for the next step", index: shown, style }: {
   steps: string[]
   words?: string[]
   /** The mono line on each card; default "Step 1 of 3". */
   eyebrow?: (i: number, n: number) => string
   hint?: string | null
+  /** The card on show, when something else picks it (the coach writing it). */
+  index?: number
   style?: object
 }) {
   const t = usePaper()
-  const { width } = useWindowDimensions()
-  const [index, setIndex] = useState(0)
-  const [tallest, setTallest] = useState(0)
+  const { width } = usePageSize()
+  const [swiped, setIndex] = useState(0)
+  const [heights, setHeights] = useState<Record<number, number>>({})
+  const list = useRef<ScrollView>(null)
   const n = steps.length
+  const index = Math.max(0, Math.min(n - 1, shown ?? swiped))
+  const tallest = steps.reduce((h, _, i) => Math.max(h, heights[i] ?? 0), 0)
   const cardW = Math.min(width, 640) - SIDE * 2 - (n > 1 ? 24 : 0)
+  useEffect(() => {
+    if (shown != null) list.current?.scrollTo({ x: index * (cardW + GAP), animated: true })
+  }, [shown, index, cardW])
   const onEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => setIndex(slideAt(e.nativeEvent.contentOffset.x, cardW + GAP, n))
   const label = (i: number) => (eyebrow ? eyebrow(i, n) : `Step ${i + 1} of ${n}`)
   const card = (s: string, i: number, measure = false) => (
@@ -154,7 +163,7 @@ export function StepDeck({ steps, words, eyebrow, hint = "Swipe for the next ste
       key={i}
       accessible
       accessibilityLabel={`${label(i)}. ${s.replace(/\*/g, "")}`}
-      onLayout={measure ? (e) => { const height = Math.ceil(e.nativeEvent.layout.height); setTallest((h) => Math.max(h, height)) } : undefined}
+      onLayout={measure ? (e) => { const height = Math.ceil(e.nativeEvent.layout.height); setHeights((h) => (h[i] === height ? h : { ...h, [i]: height })) } : undefined}
       style={{
         width: cardW, minHeight: measure ? undefined : tallest || undefined, borderRadius: 26, borderWidth: 1.5, borderColor: t.outline,
         backgroundColor: t.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.55)", padding: 22,
@@ -173,6 +182,7 @@ export function StepDeck({ steps, words, eyebrow, hint = "Swipe for the next ste
         {steps.map((s, i) => card(s, i, true))}
       </View>
       <ScrollView
+        ref={list}
         horizontal
         snapToInterval={cardW + GAP}
         decelerationRate="fast"

@@ -11,11 +11,12 @@ import {
 import { shared_stylesSheet, TopBar } from "@/utils/BlockStyles"
 import { useNextBlockLabel, useNextBlockSub } from "@/utils/blockNav"
 import { useBlockSecondsLeft, useBlockTimer, useRestPause } from "@/utils/blockTimer"
+import { sprayScreen } from "@/utils/blockIntro"
 import { resumedBlockStart } from "@/utils/progression/projectBouldering"
 import { parseVariations, ROUTE_TYPE_LABEL, type RouteType, type RouteVariations } from "@/utils/sequenceVariations"
 import { BoulderLevelOptions, colourLabel } from "@/utils/boulderColours"
 import {
-  newSprayRoutes, routeRecords, SPRAY_REST_OPTIONS_S, sprayBlockSteps, sprayShowsAttempts, sprayShowsCoachNotes, SPRAY_SUGGESTION_COUNT, spraySettings, sequenceLevelColour, sprayTargetLevel, suggestSprayRoutes,
+  newSprayRoutes, routeRecords, SPRAY_REST_OPTIONS_S, SPRAY_SUGGESTION_COUNT, spraySettings, sequenceLevelColour, sprayTargetLevel, suggestSprayRoutes,
 } from "@/utils/sprayBlocks"
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { MonoLink, MonoText, OutlineButton } from "@/components/home/day/parts"
@@ -453,23 +454,10 @@ export function SprayBlock({
 
   if (phase === "intro") {
     const locked = !!(block.lockRoute && block.routeId)
+    const { steps, ...screen } = sprayScreen(block, locked)
     return (
-      <BlockIntro
-        title={title}
-        onBack={goToPreviousBlock}
-        facts={[
-          `${ROUTE_TYPE_LABEL[routeType] ?? "Spray wall"} sequences`,
-          sprayShowsAttempts(block, settings) && `${settings.attempts} attempts`,
-          timed && `${isTime ? settings.minutes : settings.timeCap} min`,
-          `${restLabel(settings.rest)} rest`,
-        ]}
-        note={sprayShowsCoachNotes(block) ? block.description : null}
-        startLabel={locked ? "Start" : "Choose sequence"}
-        startSub={`Spray wall${timed ? ` · ${isTime ? settings.minutes : settings.timeCap} min` : ""}`}
-        startIcon={locked ? "play" : "arrow-forward"}
-        onStart={() => (locked ? choose(block.routeId!) : openChooser())}
-      >
-        <StepList steps={sprayBlockSteps(block, settings).map((x) => `*${x.title}.* ${x.text}`)} style={{ paddingHorizontal: 0 }} />
+      <BlockIntro {...screen} onBack={goToPreviousBlock} onStart={() => (locked ? choose(block.routeId!) : openChooser())}>
+        <StepList steps={steps} style={{ paddingHorizontal: 0 }} />
       </BlockIntro>
     )
   }
@@ -763,10 +751,6 @@ export function SprayBlock({
 }
 
 // "2 min", "1:30".
-function restLabel(secs: number): string {
-  return secs % 60 === 0 ? `${secs / 60} min` : clock(secs)
-}
-
 // A sequence's level as the gym's colour (dot + name), not the 1–8 number
 // (coach 2026-11-12). Nothing for a sequence with no level.
 function LevelColour({ level }: { level: number | null | undefined }) {

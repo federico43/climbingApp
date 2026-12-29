@@ -1,9 +1,11 @@
+import { usePageSize } from "@/components/home/day/pageSize"
 import { MonoLink, MonoText } from "@/components/home/day/parts"
 import { StartBar, usePaper } from "@/components/paper"
 import { Facts, HoldDot, RichLine, SectionLabel, SettingHelp, SettingName } from "@/components/paper/PaperRows"
 import { AttemptBoxes } from "@/components/workout/AttemptBoxes"
 import { StepDeck } from "@/components/workout/Steps"
 import { useHeaderRest } from "@/components/workout/useHeaderRest"
+import { twoLines } from "@/components/workout/WorkoutHero"
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { font } from "@/theme/paper/tokens"
 import { BoulderLevelOptions } from "@/utils/boulderColours"
@@ -76,7 +78,6 @@ export function SequenceBlock({
   const t = usePaper()
   const targetAttempts: number = block.targetAttempts ?? 5
   const restTime: number       = block.restTime ?? 120
-  const blockTitle: string     = block.blockName || "Sequence"
   const { User } = ConsumeAuth()
 
   // The route id in effect for this run. Normally just the coach-assigned
@@ -303,8 +304,7 @@ export function SequenceBlock({
     }
   }
 
-  // Move slots, counting "match" holds as two (they show two move numbers).
-  const moveSlots = holds.filter((h) => h.type === "move").reduce((s, h) => s + (h.match ? 2 : 1), 0)
+  const moveSlots = moveCount(holds)
   // The reach to the top/finish hold isn't a "move" but you can still fall on
   // it, so add one extra step when the route has a finish hold.
   const hasFinish = holds.some((h) => h.type === "finish")
@@ -425,64 +425,21 @@ export function SequenceBlock({
   }
 
   // ── 1. Intro ──────────────────────────────────────────────────────────────────
-  // Restyle canvas (board "Sequence starts"): the photo on top, the paper
-  // over it with the block's name big, last time and next in light type
-  // (key words heavy), today's sequence as a row with its colour, then
-  // moves · attempts · rest as facts.
 
   if (phase === "intro") {
-    const level = suggestion?.route?.level ?? allRoutes.get(effectiveRouteId)?.level ?? null
-    const colour = BoulderLevelOptions.find((o) => o.value === sequenceLevelColour(level))
-    const name = suggestion?.route?.name ?? routeName
-    const steps = noteSteps(block.description)
     return (
-      <View style={shared_styles.screen}>
-        <TopBar onBack={goToPreviousBlock} />
-        <ScrollView contentContainerStyle={{ paddingBottom: 16 }} showsVerticalScrollIndicator={false}>
-          <Image source={SEQUENCE_HERO} style={{ width: "100%", height: 240 }} resizeMode="cover" />
-          <View style={{ marginTop: -30, borderTopLeftRadius: 30, borderTopRightRadius: 30, backgroundColor: t.paper, paddingHorizontal: 24, paddingTop: 26 }}>
-            <Text numberOfLines={2} adjustsFontSizeToFit style={{ fontFamily: font.black, fontSize: 56, lineHeight: 54, textTransform: "uppercase", color: t.heroInk }}>
-              {blockTitle}
-            </Text>
-            {!!suggestion && (
-              <>
-                <RichLine text={suggestion.lastTime} style={{ marginTop: 22 }} />
-                <RichLine text={suggestion.note} style={{ marginTop: 14 }} />
-              </>
-            )}
-            {!!name && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 26, paddingTop: 16, borderTopWidth: 1, borderTopColor: t.hairline }}>
-                {colour && <HoldDot color={colour.color} size={12} />}
-                <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: font.bold, fontSize: 17, color: t.ink }}>{name}</Text>
-                {level != null && <MonoText size={10}>{`Level ${level}`}</MonoText>}
-                {!!suggestion && suggestion.startVariation !== "original" && <MonoText size={10}>{`Start ${VARIATION_LABEL[suggestion.startVariation]}`}</MonoText>}
-              </View>
-            )}
-            {/* Progression suggestion — stays until the athlete chooses the
-                authored route instead (same persistent pattern as S&C). */}
-            {!!suggestion?.route && <MonoLink label="Choose my own sequence" onPress={declineSuggestion} style={{ marginTop: 18 }} />}
-            <Facts
-              style={{ marginTop: 28 }}
-              items={[
-                // Count matches as two moves — same rule as the fall tracker.
-                ...(moveSlots > 0 ? [{ value: String(moveSlots), label: "Moves" }] : []),
-                { value: String(targetAttempts), label: "Attempts" },
-                { value: restTime >= 60 ? `${Math.round(restTime / 60)}m` : `${restTime}s`, label: "Rest" },
-              ]}
-            />
-          </View>
-          {steps.length > 0 && <StepDeck steps={steps} style={{ marginTop: 26 }} />}
-        </ScrollView>
-        <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
-          {/* Wait for the suggestion so the route can't change after Start. */}
-          <StartBar
-            label={suggestionReady ? "Start" : "Loading…"}
-            sub={`Sequence · ${targetAttempts} attempts`}
-            disabled={!suggestionReady}
-            onPress={() => { blockTimer.start(); setPhase("active") }}
-          />
-        </View>
-      </View>
+      <SequenceStart
+        block={block}
+        name={suggestion?.route?.name ?? routeName}
+        level={suggestion?.route?.level ?? allRoutes.get(effectiveRouteId)?.level ?? null}
+        starts={availableVars.includes(activeVariation) ? activeVariation : "original"}
+        moves={moveSlots}
+        suggestion={suggestion}
+        onOwn={declineSuggestion}
+        ready={suggestionReady}
+        onBack={goToPreviousBlock}
+        onStart={() => { blockTimer.start(); setPhase("active") }}
+      />
     )
   }
 
@@ -721,6 +678,86 @@ export function SequenceBlock({
   }
 
   return null
+}
+
+// Restyle canvas (board "Sequence starts"): the photo on top, the paper
+// over it with the block's name big, last time and next in light type
+// (key words heavy), today's sequence as a row with its colour and the
+// version it starts on, then moves · attempts · rest as facts. The phone in
+// the coach's form shows it too (components/blockForm/AthletePhone.tsx).
+export function SequenceStart({ block, name, level, starts, moves, suggestion, onOwn, ready = true, step, onBack, onStart }: {
+  block: { blockName?: string; description?: string; targetAttempts?: number; restTime?: number }
+  name: string
+  level: number | null
+  starts: VariationKey
+  /** Count matches as two moves — same rule as the fall tracker. */
+  moves: number
+  suggestion?: SequenceSuggestion | null
+  onOwn?: () => void
+  /** Wait for the suggestion so the route can't change after Start. */
+  ready?: boolean
+  /** The step on show, when something else picks it. */
+  step?: number
+  onBack?: () => void
+  onStart: () => void
+}) {
+  const t = usePaper()
+  const shared_styles = useSheet(shared_stylesSheet)
+  const colour = BoulderLevelOptions.find((o) => o.value === sequenceLevelColour(level))
+  const steps = noteSteps(block.description)
+  const attempts = block.targetAttempts ?? 5
+  const rest = block.restTime ?? 120
+  // Sized so its longest word fits: "Sequence" itself is a hair too wide at 56.
+  const { width } = usePageSize()
+  const title = block.blockName || "Sequence"
+  const hero = twoLines(title, Math.min(345, width - 48), 56)
+  return (
+    <View style={shared_styles.screen}>
+      <TopBar onBack={onBack} />
+      <ScrollView contentContainerStyle={{ paddingBottom: 16 }} showsVerticalScrollIndicator={false}>
+        <Image source={SEQUENCE_HERO} style={{ width: "100%", height: 240 }} resizeMode="cover" />
+        <View style={{ marginTop: -30, borderTopLeftRadius: 30, borderTopRightRadius: 30, backgroundColor: t.paper, paddingHorizontal: 24, paddingTop: 26 }}>
+          <Text numberOfLines={hero.lines.length} adjustsFontSizeToFit accessibilityLabel={title} style={{ fontFamily: font.black, fontSize: hero.size, lineHeight: hero.size - 2, color: t.heroInk }}>
+            {hero.lines.join("\n")}
+          </Text>
+          {!!suggestion && (
+            <>
+              <RichLine text={suggestion.lastTime} style={{ marginTop: 22 }} />
+              <RichLine text={suggestion.note} style={{ marginTop: 14 }} />
+            </>
+          )}
+          {!!name && (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 26, paddingTop: 16, borderTopWidth: 1, borderTopColor: t.hairline }}>
+              {colour && <HoldDot color={colour.color} size={12} />}
+              <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: font.bold, fontSize: 17, color: t.ink }}>{name}</Text>
+              {level != null && <MonoText size={10}>{`Level ${level}`}</MonoText>}
+              {starts !== "original" && <MonoText size={10}>{`Start ${VARIATION_LABEL[starts]}`}</MonoText>}
+            </View>
+          )}
+          {/* Progression suggestion — stays until the athlete chooses the
+              authored route instead (same persistent pattern as S&C). */}
+          {!!suggestion?.route && onOwn && <MonoLink label="Choose my own sequence" onPress={onOwn} style={{ marginTop: 18 }} />}
+          <Facts
+            style={{ marginTop: 28 }}
+            items={[
+              ...(moves > 0 ? [{ value: String(moves), label: "Moves" }] : []),
+              { value: String(attempts), label: "Attempts" },
+              { value: rest >= 60 ? `${Math.round(rest / 60)}m` : `${rest}s`, label: "Rest" },
+            ]}
+          />
+        </View>
+        {steps.length > 0 && <StepDeck steps={steps} index={step} style={{ marginTop: 26 }} />}
+      </ScrollView>
+      <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 }}>
+        <StartBar label={ready ? "Start" : "Loading…"} sub={`Sequence · ${attempts} attempts`} disabled={!ready} onPress={onStart} />
+      </View>
+    </View>
+  )
+}
+
+/** The moves in a sequence: a hold matched with both hands counts as two (they show two move numbers). */
+export function moveCount(holds: PlacedHold[]): number {
+  return holds.filter((h) => h.type === "move").reduce((s, h) => s + (h.match ? 2 : 1), 0)
 }
 
 // Equal boxes with big labels (Sent / Fell, RPE 6–10): the picked one ink.

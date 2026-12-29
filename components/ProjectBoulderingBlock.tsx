@@ -1,5 +1,5 @@
 import { BlockIntro } from "@/components/BlockIntro"
-import { minutesLabel } from "@/utils/blockIntro"
+import { PROJECT_HOW, projectScreen } from "@/utils/blockIntro"
 import { paperSheet, useC, useSheet } from "@/theme/paper/legacy"
 import { ringFill, timerColor, TimerRing } from "@/components/IntervalVisuals"
 import CustomButton from "@/components/customButton"
@@ -290,20 +290,8 @@ function ProjectBoulderingRun({
 
   if (phase === "intro") {
     return (
-      <BlockIntro
-        title={blockTitle}
-        onBack={goToPreviousBlock}
-        facts={[minutesLabel(settings.timeLimit), `${clock(settings.restTime)} rest`, !settings.grade && "You pick the grade"]}
-        note={block.description}
-        startLabel={settings.grade ? "Start" : "Next"}
-        startSub={settings.grade ? `${colourLabel(settings.grade)} · ${minutesLabel(settings.timeLimit) ?? ""}` : "Pick the grade"}
-        startIcon={settings.grade ? "play" : "arrow-forward"}
-        onStart={() => (settings.grade ? start() : setPhase("grade"))}
-      >
-        {!!settings.grade && <View style={{ alignSelf: "flex-start" }}><GradePill grade={settings.grade} /></View>}
-        <Text style={s.hint}>
-          Tap the big button every time you come off (or top out). Rest starts on its own — use it to note what happened.
-        </Text>
+      <BlockIntro {...projectScreen(block)} onBack={goToPreviousBlock} onStart={() => (settings.grade ? start() : setPhase("grade"))}>
+        <ProjectHow grade={settings.grade} />
       </BlockIntro>
     )
   }
@@ -539,6 +527,17 @@ function TaskChoice({ on, title, sub, onPress }: { on: boolean; title: string; s
 }
 
 // ─── Shared pieces (also used by the workout summary and history) ──────────────
+
+/** What its first screen adds: the coach's colour and how it works. */
+export function ProjectHow({ grade }: { grade: string }) {
+  const s = useSheet(sheet)
+  return (
+    <>
+      {!!grade && <View style={{ alignSelf: "flex-start" }}><GradePill grade={grade} /></View>}
+      <Text style={s.hint}>{PROJECT_HOW}</Text>
+    </>
+  )
+}
 
 export function GradePill({ grade, small }: { grade: string; small?: boolean }) {
   const C = useC()

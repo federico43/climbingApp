@@ -4,9 +4,8 @@ import { shared_stylesSheet, TopBar } from "@/utils/BlockStyles"
 import type { Attempt } from "@/hooks/WorkoutHook"
 import { getSessions } from "@/services/BoulderGraphService"
 import { findBlockRuns } from "@/utils/blockHistory"
-import {
-  intervalsDescription, intervalsLog, liveWorkAfterFall, suggestNextIntervals, type IntervalsLog, type IntervalsSuggestion,
-} from "@/utils/progression/intervals"
+import { intervalsScreen, shortClock as fmt } from "@/utils/blockIntro"
+import { intervalsLog, liveWorkAfterFall, suggestNextIntervals, type IntervalsLog, type IntervalsSuggestion } from "@/utils/progression/intervals"
 import { INTERVALS_RULES } from "@/utils/progression/profiles"
 import { Audio } from "expo-av"
 import React, { useEffect, useRef, useState } from "react"
@@ -32,14 +31,6 @@ interface Props {
 type Phase = "ready" | "prepare" | "work" | "rest" | "done"
 
 const PREPARE_SECS = 5
-
-function fmt(sec: number): string {
-  if (sec >= 60) {
-    const m = Math.floor(sec / 60), s = sec % 60
-    return `${m}:${String(s).padStart(2, "0")}`
-  }
-  return `${sec}s`
-}
 
 // Configurable work/rest interval timer (a broader version of the 7/3s).
 //
@@ -264,30 +255,16 @@ export function IntervalsBlock({ block, logAttempt, attempts, goToNextBlock, goT
   // Board "1 on 1 off · before it starts": the name centred, its minutes as
   // level 2, the block's shape as three facts (no bars), the steps as cards.
   if (phase === "ready") {
-    const minutes = Math.ceil((series * workTime + (series - 1) * restTime) / 60)
-    const steps = suggestionReady
-      ? [intervalsDescription({ kind, series, workTime, restTime }), block.description].filter((x) => !!x?.trim()).join("\n")
-      : block.description
+    const { shape, ...screen } = intervalsScreen({ ...block, kind, series, workTime, restTime })
     return (
       <BlockIntro
-        title={blockTitle}
+        {...screen}
+        {...(!suggestionReady && { facts: [], note: block.description, startSub: "Intervals" })}
         onBack={goToPreviousBlock}
-        facts={suggestionReady ? [`About ${minutes} min`] : []}
-        note={steps}
-        startSub={suggestionReady ? `Intervals · about ${minutes} min` : "Intervals"}
         onStart={handleStart}
         startDisabled={!suggestionReady}
       >
-        {!suggestionReady ? <ActivityIndicator color={t.ink} /> : (
-          <Facts
-            style={{ borderTopWidth: 0, paddingTop: 0 }}
-            items={[
-              { value: String(series), label: series === 1 ? "Round" : "Rounds" },
-              { value: fmt(workTime), label: "On the wall" },
-              { value: fmt(restTime), label: "Rest" },
-            ]}
-          />
-        )}
+        {suggestionReady ? <Facts style={{ borderTopWidth: 0, paddingTop: 0 }} items={shape} /> : <ActivityIndicator color={t.ink} />}
         {/* Progression suggestion — stays until the athlete overrides it. */}
         {!!suggestion && (
           <View style={[s.suggestion, { borderTopColor: t.hairline }]}>

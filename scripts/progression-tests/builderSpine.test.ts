@@ -10,6 +10,7 @@ assert.equal(blockMode(true), "homework")
 assert.equal(blockMinutes({ type: "free_session", timeLimit: 4 }), 4)
 assert.equal(blockMinutes({ type: "route_exploration", timeLimit: 25, projectTime: 25 }), 50)
 assert.equal(blockMinutes({ type: "intervals", series: 6, workTime: 30, restTime: 30 }), 6)
+assert.equal(blockMinutes({ type: "intervals", series: 4, workTime: 60, restTime: 60 }), 7) // no rest after the last round
 assert.equal(workoutMinutes([{ type: "free_session", timeLimit: 4 }, { type: "route_exploration", timeLimit: 25, projectTime: 25 }]), 54)
 assert.equal(workoutMinutes([]), 0)
 

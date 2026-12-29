@@ -1,10 +1,11 @@
 import { bandFor, sideMeltBox } from "@/components/home/day/ComingUpPage"
+import { usePageSize } from "@/components/home/day/pageSize"
 import { HERO_PAD, heroCapOffset, HeroName } from "@/components/home/day/HeroName"
 import { Level2 } from "@/components/home/day/parts"
 import { fitHero, type HeroFit } from "@/utils/heroFit"
 import { curtainMelt, sideMelt } from "@/utils/meltShape"
 import React from "react"
-import { useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native"
+import { View, type StyleProp, type ViewStyle } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useStage, useStageMelt } from "./WorkoutStage"
 
@@ -20,7 +21,8 @@ import { useStage, useStageMelt } from "./WorkoutStage"
 
 const SIDE = 24
 
-function twoLines(title: string, maxWidth: number, max: number): HeroFit {
+/** Never more than two lines: a long name gets smaller instead. */
+export function twoLines(title: string, maxWidth: number, max: number): HeroFit {
   const fit = fitHero(title || " ", { maxWidth, max })
   return fit.lines.length > 2 ? fitHero(title || " ", { maxWidth, max, lines: 2 }) : fit
 }
@@ -33,7 +35,7 @@ export function IntroHero({ title, l2, max = 96, style }: {
 }) {
   const { contentTop } = useStage()
   const insets = useSafeAreaInsets()
-  const { width, height } = useWindowDimensions()
+  const { width, height } = usePageSize()
   const fit = twoLines(title, Math.min(345, width - SIDE * 2), max)
   // The name's last line ends where Today's does (TodayPage.tsx).
   const heroBottom = insets.top + Math.round(Math.min(239, Math.max(180, height * 0.28)))
@@ -62,7 +64,7 @@ export function PartHero({ title, l2, l2Lines = 1, max = 66, style }: {
 }) {
   const { contentTop } = useStage()
   const insets = useSafeAreaInsets()
-  const { width } = useWindowDimensions()
+  const { width } = usePageSize()
   const fit = twoLines(title, Math.min(345, width - SIDE * 2), max)
   // The canvas: the text at y 122 on a 54 pt inset, just under the top row.
   const heroTop = Math.max(contentTop, insets.top + 68 - HERO_PAD)

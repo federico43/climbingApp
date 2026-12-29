@@ -11,6 +11,7 @@ import { ConsumeAuth } from "@/components/auth-context"
 import type { Attempt } from "@/hooks/WorkoutHook"
 import { getSessions, getUsers } from "@/services/BoulderGraphService"
 import { findBlockRuns } from "@/utils/blockHistory"
+import { fourByFourScreen } from "@/utils/blockIntro"
 import { useBlockTimer, useRestPause } from "@/utils/blockTimer"
 import { useHeaderRest } from "@/components/workout/useHeaderRest"
 import { colourIndex, colourLabel } from "@/utils/boulderColours"
@@ -71,7 +72,6 @@ export function FourByFourBlock({
   const sets: number = block.sets ?? 4
   const bouldersPerSet: number = block.bouldersPerSet ?? 4
   const restTime: number = block.restTime ?? 240
-  const blockTitle: string = block.blockName || "4×4"
   const attemptsDone = attempts.length
   const isLastSet = attemptsDone + 1 >= sets
 
@@ -197,19 +197,11 @@ export function FourByFourBlock({
   // the name is just "4x4" with the rest of it ("Power endurance") small;
   // the boulders as rows with a hold dot ("Up" beside the one that went up);
   // last time folded, he opens it when he wants it.
-  const name = splitFourByFourName(blockTitle)
-  const restText = restTime >= 60 ? `${Math.round(restTime / 60)} min` : `${restTime} s`
-
   if (phase === "preview") {
-    const changed = new Set(suggestion?.changed ?? [])
-    const tag = suggestion?.direction === "increase" ? "Up" : suggestion?.direction === "decrease" ? "Down" : null
     return (
       <BlockIntro
-        title={name.hero}
+        {...fourByFourScreen(block)}
         onBack={goToPreviousBlock}
-        facts={[name.rest ?? `${sets} sets of ${bouldersPerSet}`]}
-        note={block.description}
-        startSub={`${restText} rest between sets`}
         onStart={() => { blockTimer.start(); setPhase("active") }}
         startDisabled={!ready}
       >
@@ -218,15 +210,12 @@ export function FourByFourBlock({
         {!suggestionReady ? (
           <ActivityIndicator color={t.ink} />
         ) : (ready && !pickOwn) ? (
-          <>
-            <SectionLabel right={<MonoLink label="Change colours" onPress={() => { setSuggestion(null); setPickOwn(true); setPerBoulder(true) }} />}>
-              Boulders in each set
-            </SectionLabel>
-            <BoulderList grades={grades} tagged={changed} tag={tag} />
-            {/* Progression suggestion — stays until the athlete overrides it
-                (same persistent pattern as S&C and sequence). */}
-            {!!suggestion && <MonoLink label="Choose my own colour" onPress={declineSuggestion} style={{ marginTop: 16 }} />}
-          </>
+          <BouldersInSet
+            grades={grades}
+            suggestion={suggestion}
+            onChange={() => { setSuggestion(null); setPickOwn(true); setPerBoulder(true) }}
+            onOwn={declineSuggestion}
+          />
         ) : perBoulder ? (
           <>
             {/* The athlete picks each boulder's colour separately. */}
@@ -235,21 +224,13 @@ export function FourByFourBlock({
             <MonoLink label="Same colour for every boulder" onPress={chooseOneForAll} style={{ marginTop: 12 }} />
           </>
         ) : (
-          <>
-            {/* No colours set (or the athlete overrode them): one colour for every boulder. */}
-            <SectionLabel>What grade?</SectionLabel>
-            <Options
-              columns={3}
-              label="What grade?"
-              options={BoulderLevelOptions.map((g) => ({ key: g.value, label: g.label, dot: g.color }))}
-              value={ready && grades.every((x) => x === grades[0]) ? grades[0] : null}
-              onChange={(v) => setGrades(fitGrades([v], bouldersPerSet) ?? [])}
-              style={{ marginTop: 10 }}
-            />
-            <MonoLink label="Choose a colour for each boulder" onPress={choosePerBoulder} style={{ marginTop: 16 }} />
-          </>
+          // No colours set (or the athlete overrode them): one colour for every boulder.
+          <WhatGrade
+            value={ready && grades.every((x) => x === grades[0]) ? grades[0] : null}
+            onPick={(v) => setGrades(fitGrades([v], bouldersPerSet) ?? [])}
+            onEach={choosePerBoulder}
+          />
         )}
-        {!!suggestion && suggestion.lastTime && <LastTime lastTime={suggestion.lastTime} note={suggestion.note} />}
       </BlockIntro>
     )
   }
@@ -349,12 +330,46 @@ export function FourByFourBlock({
   )
 }
 
-/** "Power endurance - 4x4" → "4x4" big and "Power endurance" small (Federico 2026-12-12). */
-function splitFourByFourName(name: string): { hero: string; rest: string | null } {
-  const m = name.match(/^(.*?)[\s·:–—-]*\b(4\s*[x×]\s*4)\b[\s·:–—-]*(.*)$/i)
-  if (!m) return { hero: name, rest: null }
-  const rest = [m[1], m[3]].map((x) => x.trim()).filter(Boolean).join(" · ")
-  return { hero: m[2].replace(/\s+/g, ""), rest: rest || null }
+// The two ways its first screen can start. The phone in the coach's form
+// (components/blockForm/AthletePhone.tsx) shows them too.
+
+/** The colours are known: the coach's, or the suggested ones. */
+export function BouldersInSet({ grades, suggestion, onChange, onOwn }: {
+  grades: string[]
+  suggestion: FourByFourSuggestion | null
+  onChange: () => void
+  onOwn: () => void
+}) {
+  const changed = new Set(suggestion?.changed ?? [])
+  const tag = suggestion?.direction === "increase" ? "Up" : suggestion?.direction === "decrease" ? "Down" : null
+  return (
+    <>
+      <SectionLabel right={<MonoLink label="Change colours" onPress={onChange} />}>Boulders in each set</SectionLabel>
+      <BoulderList grades={grades} tagged={changed} tag={tag} />
+      {/* Progression suggestion — stays until the athlete overrides it
+          (same persistent pattern as S&C and sequence). */}
+      {!!suggestion && <MonoLink label="Choose my own colour" onPress={onOwn} style={{ marginTop: 16 }} />}
+      {!!suggestion && suggestion.lastTime && <LastTime lastTime={suggestion.lastTime} note={suggestion.note} />}
+    </>
+  )
+}
+
+/** No colours yet: the athlete picks one for every boulder. */
+export function WhatGrade({ value, onPick, onEach }: { value: string | null; onPick: (value: string) => void; onEach: () => void }) {
+  return (
+    <>
+      <SectionLabel>What grade?</SectionLabel>
+      <Options
+        columns={3}
+        label="What grade?"
+        options={BoulderLevelOptions.map((g) => ({ key: g.value, label: g.label, dot: g.color }))}
+        value={value}
+        onChange={onPick}
+        style={{ marginTop: 10 }}
+      />
+      <MonoLink label="Choose a colour for each boulder" onPress={onEach} style={{ marginTop: 16 }} />
+    </>
+  )
 }
 
 // A folded row (board "4x4 · the block starts"): "Last time", the short

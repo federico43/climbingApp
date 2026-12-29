@@ -19,6 +19,7 @@ import { normalizeProjectBlock } from "@/utils/progression/projectBouldering"
 import { colourLabel } from "@/utils/boulderColours"
 import { patternGroups, SC_PLAN_RULES } from "@/utils/scPlanBuilder"
 import { FOCUS_LABEL, type Focus } from "@/utils/scProgression"
+import { isSprayBlock, spraySettings } from "@/utils/sprayBlocks"
 
 export type PhaseKey = "sc" | "warmup" | "test" | "main"
 
@@ -81,24 +82,32 @@ function median(values: number[]): number {
 
 const ATTEMPT_SECS = 60
 
-// From the block's own settings when there's no history.
+// From the block's own settings when there's no history. A time limit wins
+// over the estimate: the block ends there.
 function settingsSeconds(b: any): number {
   const n = (v: unknown, fallback: number) => (typeof v === "number" && v > 0 ? v : fallback)
+  // A rest can be 0: straight into the next one.
+  const rest = (v: unknown, fallback: number) => (typeof v === "number" && v >= 0 ? v : fallback)
+  const limited = (seconds: number) => (n(b.timeLimit, 0) > 0 ? b.timeLimit * 60 : seconds)
+  // The spray-wall blocks that run on a clock have their own minutes when none are set.
+  const spray = isSprayBlock(b) ? spraySettings(b) : null
+  if (spray?.mode === "time") return spray.minutes * 60
   switch (b.type) {
     case "project_bouldering":
       return normalizeProjectBlock(b).timeLimit * 60   // always time-capped (v2)
     case "sequence":
-      return n(b.targetAttempts, 5) * (ATTEMPT_SECS + n(b.restTime, 180))
+      return limited(n(b.targetAttempts, 5) * (ATTEMPT_SECS + rest(b.restTime, 180)))
     case "constraint_warmup":
-      return n(b.targetAttempts, 3) * 2 * ATTEMPT_SECS
+      return limited(n(b.targetAttempts, 3) * 2 * ATTEMPT_SECS)
     case "four_by_four":
-      return n(b.sets, 4) * (n(b.bouldersPerSet, 4) * ATTEMPT_SECS + n(b.restTime, 240))
+      return limited(n(b.sets, 4) * (n(b.bouldersPerSet, 4) * ATTEMPT_SECS + rest(b.restTime, 240)))
     case "intervals":
-      return n(b.series, 4) * (n(b.workTime, 60) + n(b.restTime, 60))
+      return n(b.series, 4) * (n(b.workTime, 60) + rest(b.restTime, 60))
     case "strength_conditioning":
       return n(b.rounds, 3) * ((b.exercises?.length || 2) * ATTEMPT_SECS + n(b.restBetweenRounds, 120))
     case "route_exploration":
-      return (n(b.timeLimit, EXPLORATION_PART_MIN) + n(b.projectTime, EXPLORATION_PART_MIN)) * 60
+      // The two parts, and the warm-up and breathing before them.
+      return (n(b.timeLimit, EXPLORATION_PART_MIN) + n(b.projectTime, EXPLORATION_PART_MIN) + n(b.warmupTime, 0) + n(b.breathingTime, 0)) * 60
     default: // exploration / free session
       return n(b.timeLimit, 20) * 60
   }
