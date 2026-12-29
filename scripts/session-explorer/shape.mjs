@@ -20,7 +20,13 @@ function dictionary() {
   }
 }
 
-export function shapeSessions(rows, users, now) {
+const nameKey = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase()
+
+// `library` = rows of the exercises table: where an exercise's movement
+// pattern lives. The copy inside the workout is the fallback (deleted ones).
+export function shapeSessions(rows, users, now, library = []) {
+  const libById = new Map(library.map((e) => [e.$id, e])), libByName = new Map(library.map((e) => [nameKey(e.name), e]))
+  const patternOf = new Map() // exercise index → movement type
   const byId = new Map(users.map((u) => [u.$id, u]))
   const people = [], personIndex = new Map()
   const types = dictionary(), names = dictionary(), exercises = dictionary()
@@ -40,10 +46,22 @@ export function shapeSessions(rows, users, now) {
       const own = attempts.filter((a) => a?.blockIndex === i)
       const secs = Math.max(0, Math.round(Number(secsOf?.[i]) || 0))
       if (!own.length && secs < MIN_SECS) return []
-      const done = new Set(own.map((a) => a.scData?.exerciseName).filter(Boolean).map((n) => exercises.id(n)))
+      const programmed = Array.isArray(b.exercises) ? b.exercises : []
+      const done = new Set(own.flatMap((a) => {
+        // Workouts logged afterwards ("Log past session") keep the exercise's
+        // name in the notes, with no scData.
+        const name = a.scData?.exerciseName || (!a.scData && a.notes && programmed.some((e) => nameKey(e?.name) === nameKey(a.notes)) ? a.notes : null)
+        if (!name) return []
+        const id = exercises.id(name), from = a.scData?.swappedFrom
+        const ex = programmed.find((e) => nameKey(e?.name) === nameKey(name) || (a.scData?.exerciseId && [e?.exerciseId, ...(e?.levels ?? []).map((l) => l?.exerciseId)].includes(a.scData.exerciseId)))
+          ?? (from && programmed.find((e) => e?.exerciseId === from.exerciseId || e?.name === from.exerciseName))
+        const pattern = libByName.get(nameKey(name))?.movementType || libById.get(a.scData?.exerciseId)?.movementType || ex?.movementType
+        if (pattern && !patternOf.get(id)) patternOf.set(id, pattern)
+        return [id]
+      }))
       return [[types.id(b.type), names.id(b.blockName || b.type.replaceAll("_", " ")), secs, [...done]]]
     })
     return [personIndex.get(uid), start.slice(0, 10), start.slice(11, 16), blocks]
   }).sort((a, b) => (b[1] + b[2]).localeCompare(a[1] + a[2]))
-  return { updated: new Date(now.getTime() - 5 * 3600e3).toISOString().slice(0, 10), athletes: people, types: types.values, names: names.values, exercises: exercises.values, sessions }
+  return { updated: new Date(now.getTime() - 5 * 3600e3).toISOString().slice(0, 10), athletes: people, types: types.values, names: names.values, exercises: exercises.values, patterns: exercises.values.map((_, i) => patternOf.get(i) ?? ""), sessions }
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Session explorer</title>
-<meta name="claude:search" content="Interactive explorer of saved climbing workouts. Group sessions by block type, block, exercise, athlete, length, month or weekday, filter them, and open any session to see its blocks and minutes. Calendar heat map by month, athletes-by-month heat map, bar chart, session length histogram and a session list; a training log dashboard.">
+<meta name="claude:search" content="Interactive explorer of saved climbing workouts. Group sessions by block type, block, movement pattern, exercise, athlete, length, month or weekday, filter them, and open any session to see its blocks and minutes. Calendar heat map by month, athletes-by-month heat map, bar chart, session length histogram and a session list; a training log dashboard.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800;900&family=JetBrains+Mono:wght@600&display=swap">
 <style>
@@ -78,6 +78,7 @@ details li small{display:block;color:var(--muted);font-size:13px}
 <label>Athlete<select id="fA"></select></label>
 <label>Block type<select id="fT"></select></label>
 <label>Block<select id="fN"></select></label>
+<label>Movement pattern<select id="fP"></select></label>
 <label>Exercise<select id="fE"></select></label>
 <label>Session length<select id="fL"></select></label>
 <label>From<input type="date" id="fFrom"></label>
@@ -121,6 +122,9 @@ const D=JSON.parse(document.getElementById('data').textContent),$=i=>document.ge
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const TYPE={project_bouldering:'Project bouldering',constraint_warmup:'Constraint warm-up',strength_conditioning:'Strength & conditioning',sequence:'Sequence',exploration_session:'Boulder Logger',route_exploration:'Route exploration',free_session:'Free session',four_by_four:'4x4',intervals:'Intervals'}
 const typeName=i=>TYPE[D.types[i]]||D.types[i].replace(/_/g,' ').replace(/^./,c=>c.toUpperCase())
+// Labels from utils/movementTypes.ts
+const PATTERN={pull_vertical:'Pull (vertical)',pull_horizontal:'Pull (horizontal)',carry_grip:'Fingers / grip','':'No pattern set'}
+const PAT=[...new Set(D.patterns)],patOf=D.patterns.map(p=>PAT.indexOf(p)),patName=i=>PATTERN[PAT[i]]??PAT[i].replace(/_/g,' ').replace(/^./,c=>c.toUpperCase())
 const DAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'],MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
 const LEN=[['Under 15 min',0,15,'<15'],['15 to 30 min',15,30,'15-30'],['30 to 45 min',30,45,'30-45'],['45 to 60 min',45,60,'45-60'],['60 to 75 min',60,75,'60-75'],['75 to 90 min',75,90,'75-90'],['90 min to 2 h',90,120,'90-120'],['Over 2 h',120,1e9,'120+']]
 // Over 4 hours the clock was most likely left running: such a session counts, its time doesn't.
@@ -130,7 +134,7 @@ const S=D.sessions.map(([a,date,time,blocks])=>{
   return {a,date,time,secs,raw,blocks:blocks.map(([t,n,s,ex])=>({t,n,s:raw>MAX?0:s,ex})),len:secs?LEN.findIndex(l=>m>=l[1]&&m<l[2]):-1,day:(new Date(date+'T12:00Z').getUTCDay()+6)%7}
 })
 const st={heat:'days',by:'type',measure:'count',shown:20,all:false}
-const BY=[['type','Block type'],['name','Block'],['ex','Exercise'],['athlete','Athlete'],['len','Session length'],['month','Month'],['day','Weekday']]
+const BY=[['type','Block type'],['name','Block'],['pattern','Movement pattern'],['ex','Exercise'],['athlete','Athlete'],['len','Session length'],['month','Month'],['day','Weekday']]
 const MEAS=[['count','Times done'],['time','Total time'],['median','Typical length']]
 const median=v=>{if(!v.length)return 0;const s=[...v].sort((a,b)=>a-b),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2}
 const dur=s=>{const m=Math.round(s/60);return m<60?m+' min':Math.floor(m/60)+' h'+(m%60&&m<6000?' '+m%60:'')}
@@ -140,18 +144,28 @@ const opts=(id,first,items)=>{$(id).innerHTML=`<option value="">${first}</option
 const sorted=(arr,f=x=>x)=>arr.map((x,i)=>[i,f(x,i)]).sort((a,b)=>a[1].localeCompare(b[1]))
 opts('fA','All athletes',sorted(D.athletes,x=>x.name+(x.coach?' (coach)':'')))
 opts('fT','All types',sorted(D.types,(x,i)=>typeName(i)))
-opts('fN','All blocks',sorted(D.names));opts('fE','All exercises',sorted(D.exercises))
+opts('fN','All blocks',sorted(D.names));opts('fP','All patterns',sorted(PAT,(x,i)=>patName(i)))
+// The exercise list only offers the picked pattern's exercises.
+function exerciseOptions(){
+  const p=val('fP'),e=val('fE')
+  opts('fE','All exercises',sorted(D.exercises).filter(([i])=>p===null||patOf[i]===p))
+  if(e!==null&&(p===null||patOf[e]===p))$('fE').value=e
+}
 opts('fL','Any length',[...LEN.map((l,i)=>[i,l[0]]),[-1,'No time saved']])
 const val=i=>$(i).value===''?null:+$(i).value
+exerciseOptions()
 const dates=S.map(s=>s.date).sort(),pad=n=>String(n).padStart(2,'0')
 const MONTHS=[];for(let [y,m]=dates[0].split('-').map(Number);`${y}-${pad(m)}`<=dates[dates.length-1].slice(0,7);m===12?(y++,m=1):m++)MONTHS.push(`${y}-${pad(m)}`)
 const lastDay=k=>new Date(Date.UTC(+k.slice(0,4),+k.slice(5),0)).getUTCDate(),monthName=k=>MON[k.slice(5)-1]+' '+k.slice(0,4)
 // The heat map keeps showing every month: the date filter only marks its cell.
-function drawHeat(rows,from,to,who){
+function drawHeat(rows,from,to,who,thing){
   const n=new Map(),inc=k=>n.set(k,(n.get(k)||0)+1),get=k=>n.get(k)||0
   for(const {s} of rows){inc(s.date);inc(s.date.slice(0,7));inc(s.a+'|'+s.date.slice(0,7));inc('p'+s.a)}
   const best=MONTHS.reduce((a,b)=>get(b)>get(a)?b:a)
   $('heatTitle').textContent=get(best)?`${monthName(best)} was the busiest month: ${plural(get(best),'session')}`:'No sessions match these filters'
+  // One exercise or pattern picked: say on how many days, and the last one.
+  const on=[...new Set(rows.map(x=>x.s.date))].sort()
+  if(thing&&on.length)$('heatTitle').textContent=`${who===null?'':D.athletes[who].name+', '}${thing}: done on ${plural(on.length,'day')}, last on ${nice(on[on.length-1])}`
   for(const b of $('heatBy').children)b.setAttribute('aria-pressed',b.dataset.k===st.heat)
   const people=[...new Set(rows.map(x=>x.s.a))].sort((a,b)=>get('p'+b)-get('p'+a))
   const top=Math.max(4,...people.flatMap(a=>MONTHS.map(m=>get(a+'|'+m)))),step=i=>Math.floor(top*i/4)
@@ -165,35 +179,37 @@ function drawHeat(rows,from,to,who){
   :`<div class="grid" style="grid-template-columns:minmax(84px,170px) repeat(${MONTHS.length},minmax(26px,1fr))"><span></span>${MONTHS.map(m=>`<span class="h">${MON[m.slice(5)-1]}</span>`).join('')}${people.map(a=>`<span class="n">${esc(D.athletes[a].name)}</span>`+MONTHS.map(m=>{const v=get(a+'|'+m);return cell(v,v||'',D.athletes[a].name+', '+monthName(m),`data-a="${a}" data-m="${m}"`,who===a&&from===m+'-01'&&to===m+'-'+lastDay(m))}).join('')).join('')}</div>`
 }
 function draw(){
-  const f={a:val('fA'),t:val('fT'),n:val('fN'),e:val('fE'),l:val('fL')},from=$('fFrom').value,to=$('fTo').value,coach=$('fC').checked
-  const blockOn=f.t!==null||f.n!==null||f.e!==null
-  const match=b=>(f.t===null||b.t===f.t)&&(f.n===null||b.n===f.n)&&(f.e===null||b.ex.includes(f.e))
+  const f={a:val('fA'),t:val('fT'),n:val('fN'),p:val('fP'),e:val('fE'),l:val('fL')},from=$('fFrom').value,to=$('fTo').value,coach=$('fC').checked
+  const exOn=e=>(f.e===null||e===f.e)&&(f.p===null||patOf[e]===f.p)
+  const blockOn=f.t!==null||f.n!==null||f.p!==null||f.e!==null
+  const match=b=>(f.t===null||b.t===f.t)&&(f.n===null||b.n===f.n)&&(f.e===null&&f.p===null||b.ex.some(exOn))
   const inDates=s=>(!from||s.date>=from)&&(!to||s.date<=to)
   const every=S.filter(s=>f.a!==null?s.a===f.a:coach||!D.athletes[s.a].coach).map(s=>({s,hit:s.blocks.filter(match)})).filter(x=>!blockOn||x.hit.length)
   const base=every.filter(x=>inDates(x.s))
   const rows=base.filter(x=>f.l===null||x.s.len===f.l)
   // With a block filter on, time means the time in the matching blocks.
   const timeOf=x=>blockOn?x.hit.reduce((n,b)=>n+b.s,0):x.s.secs
-  drawHeat(every.filter(x=>f.l===null||x.s.len===f.l),from,to,f.a)
+  drawHeat(every.filter(x=>f.l===null||x.s.len===f.l),from,to,f.a,f.e!==null?D.exercises[f.e]:f.p!==null?patName(f.p):'')
   const times=rows.map(timeOf).filter(Boolean)
   const what=blockOn?'in these blocks':'per session'
   $('figs').innerHTML=[[rows.length.toLocaleString('en'),'sessions'],[new Set(rows.map(x=>x.s.a)).size,'people'],[times.length?dur(median(times)):'-','typical time '+what],[times.length?dur(times.reduce((a,b)=>a+b,0)):'-','total time '+(blockOn?what:'saved')]].map(([b,l])=>`<div><b>${b}</b><span class="muted">${l}</span></div>`).join('')
-  if(st.by==='ex'&&st.measure!=='count')st.measure='count'
+  const byEx=st.by==='ex'||st.by==='pattern'
+  if(byEx&&st.measure!=='count')st.measure='count'
   $('by').innerHTML=BY.map(([k,l])=>`<button data-k="${k}" aria-pressed="${st.by===k}">${l}</button>`).join('')
-  $('measure').innerHTML=MEAS.map(([k,l])=>`<button data-k="${k}" aria-pressed="${st.measure===k}" ${st.by==='ex'&&k!=='count'?'disabled':''}>${k==='count'&&!['type','name','ex'].includes(st.by)?'Sessions':l}</button>`).join('')
+  $('measure').innerHTML=MEAS.map(([k,l])=>`<button data-k="${k}" aria-pressed="${st.measure===k}" ${byEx&&k!=='count'?'disabled':''}>${k==='count'&&!['type','name','ex','pattern'].includes(st.by)?'Sessions':l}</button>`).join('')
   const G=new Map(),add=(k,t)=>{let g=G.get(k);if(!g)G.set(k,g={n:0,t:[]});g.n++;if(t)g.t.push(t)}
   for(const x of rows){
     if(st.by==='type'||st.by==='name'){const m=new Map();for(const b of x.hit){const k=st.by==='type'?b.t:b.n;m.set(k,(m.get(k)||0)+b.s)}for(const[k,t]of m)add(k,t)}
-    else if(st.by==='ex'){for(const e of new Set(x.hit.flatMap(b=>b.ex)))if(f.e===null||e===f.e)add(e,0)}
+    else if(byEx){for(const k of new Set(x.hit.flatMap(b=>b.ex).filter(exOn).map(e=>st.by==='ex'?e:patOf[e])))add(k,0)}
     else add({athlete:x.s.a,len:x.s.len,month:x.s.date.slice(0,7),day:x.s.day}[st.by],timeOf(x))
   }
-  const label={type:typeName,name:i=>D.names[i],ex:i=>D.exercises[i],athlete:i=>D.athletes[i].name,len:i=>i<0?'No time saved':LEN[i][0],month:k=>MON[k.slice(5)-1]+' '+k.slice(0,4),day:i=>DAYS[i]}[st.by]
+  const label={type:typeName,name:i=>D.names[i],ex:i=>D.exercises[i],pattern:patName,athlete:i=>D.athletes[i].name,len:i=>i<0?'No time saved':LEN[i][0],month:k=>MON[k.slice(5)-1]+' '+k.slice(0,4),day:i=>DAYS[i]}[st.by]
   let g=[...G].map(([k,x])=>({k,n:x.n,timed:x.t.length,v:st.measure==='count'?x.n:st.measure==='time'?x.t.reduce((a,b)=>a+b,0):median(x.t)})).filter(x=>x.v>0)
   const ordered=['len','month','day'].includes(st.by)
   g.sort(ordered?(a,b)=>st.by==='month'?a.k.localeCompare(b.k):(a.k<0?99:a.k)-(b.k<0?99:b.k):(a,b)=>b.v-a.v||b.n-a.n)
   const max=Math.max(1,...g.map(x=>x.v)),top=g.reduce((a,b)=>b.v>(a?.v??0)?b:a,null),show=v=>st.measure==='count'?v.toLocaleString('en'):dur(v)
   $('chartTitle').textContent=top?label(top.k)+({count:' has the most sessions: ',time:' has the most time: ',median:' runs longest: '}[st.measure])+show(top.v):'No sessions match these filters'
-  $('hint').textContent=(st.measure==='median'?'Half of the sessions are shorter than this, half longer. ':['type','name','ex'].includes(st.by)&&st.measure==='count'?'Each session counts once per bar. ':'')+(g.length?'Tap a bar to filter by it.':'')
+  $('hint').textContent=(st.measure==='median'?'Half of the sessions are shorter than this, half longer. ':['type','name','ex','pattern'].includes(st.by)&&st.measure==='count'?'Each session counts once per bar. ':'')+(g.length?'Tap a bar to filter by it.':'')
   const vis=st.all||ordered?g:g.slice(0,15)
   $('bars').innerHTML=vis.map(x=>`<button class="bar" data-k="${esc(x.k)}" title="${esc(label(x.k))}: ${plural(x.n,'session')}, ${x.timed} with time saved"><span class="n">${esc(label(x.k))}</span><span class="track"><span class="fill" style="width:${x.v/max*100}%"></span></span><span class="v">${show(x.v)}</span></button>`).join('')
   $('allBars').hidden=ordered||g.length<=15;$('allBars').textContent=st.all?'Show the top 15':`Show all ${g.length}`
@@ -202,12 +218,12 @@ function draw(){
   $('hist').innerHTML=h.map((n,i)=>`<button data-i="${i}" aria-pressed="${f.l===i}" aria-label="${LEN[i][0]}: ${n} sessions"><b>${n}</b><span class="col"><span class="fill" style="height:${n/hm*100}%"></span></span><span class="l">${LEN[i][3]}</span></button>`).join('')
   const key=x=>x.s.date+x.s.time,so=$('sort').value,L=[...rows].sort({new:(a,b)=>key(b).localeCompare(key(a)),old:(a,b)=>key(a).localeCompare(key(b)),long:(a,b)=>b.s.secs-a.s.secs,short:(a,b)=>(a.s.secs||1e9)-(b.s.secs||1e9),blocks:(a,b)=>b.s.blocks.length-a.s.blocks.length}[so])
   $('listTitle').textContent=plural(L.length,'session')
-  $('list').innerHTML=L.slice(0,st.shown).map(({s})=>`<details><summary><span class="d">${nice(s.date)} ${s.time}</span><span class="w">${esc(D.athletes[s.a].name)}</span><span class="b">${esc(s.blocks.map(b=>D.names[b.n]).join(', ')||'Nothing logged')}</span><span class="v">${s.secs?dur(s.secs):'no time'}</span></summary><ul>${s.blocks.map(b=>`<li><span>${esc(D.names[b.n])}<small>${esc([typeName(b.t),...b.ex.map(e=>D.exercises[e])].join(' · '))}</small></span><span>${b.s?dur(b.s):''}</span></li>`).join('')}${s.raw>MAX?`<li><small>The app saved ${dur(s.raw)}, so the clock was probably left running.</small></li>`:''}</ul></details>`).join('')
+  $('list').innerHTML=L.slice(0,st.shown).map(({s,hit})=>`<details><summary><span class="d">${nice(s.date)} ${s.time}</span><span class="w">${esc(D.athletes[s.a].name)}</span><span class="b">${esc((f.e!==null||f.p!==null?[...new Set(hit.flatMap(b=>b.ex).filter(exOn))].map(e=>D.exercises[e]):s.blocks.map(b=>D.names[b.n])).join(', ')||'Nothing logged')}</span><span class="v">${s.secs?dur(s.secs):'no time'}</span></summary><ul>${s.blocks.map(b=>`<li><span>${esc(D.names[b.n])}<small>${esc([typeName(b.t),...b.ex.map(e=>D.exercises[e])].join(' · '))}</small></span><span>${b.s?dur(b.s):''}</span></li>`).join('')}${s.raw>MAX?`<li><small>The app saved ${dur(s.raw)}, so the clock was probably left running.</small></li>`:''}</ul></details>`).join('')
   $('more').hidden=L.length<=st.shown;$('more').textContent=`Show more (${(L.length-st.shown).toLocaleString('en')} left)`
 }
 $('sub').textContent=`Every workout saved in the app, ${nice(dates[0])} to ${nice(dates[dates.length-1])}. Updated ${nice(D.updated)}.`
-const IDS=['fA','fT','fN','fE','fL','fFrom','fTo']
-const fresh=()=>{st.shown=20;st.all=false;draw()}
+const IDS=['fA','fT','fN','fP','fE','fL','fFrom','fTo']
+const fresh=()=>{exerciseOptions();st.shown=20;st.all=false;draw()}
 for(const i of[...IDS,'fC','sort'])$(i).addEventListener('change',fresh)
 $('reset').onclick=()=>{for(const i of IDS)$(i).value='';$('fC').checked=false;fresh()}
 $('heatBy').onclick=e=>{const b=e.target.closest('button');if(b){st.heat=b.dataset.k;draw()}}
@@ -222,11 +238,11 @@ $('by').onclick=e=>{const b=e.target.closest('button');if(b){st.by=b.dataset.k;s
 $('measure').onclick=e=>{const b=e.target.closest('button');if(b&&!b.disabled){st.measure=b.dataset.k;draw()}}
 $('bars').onclick=e=>{
   const b=e.target.closest('button');if(!b)return
-  const k=b.dataset.k,id={type:'fT',name:'fN',ex:'fE',athlete:'fA',len:'fL'}[st.by]
+  const k=b.dataset.k,id={type:'fT',name:'fN',ex:'fE',pattern:'fP',athlete:'fA',len:'fL'}[st.by]
   if(id)$(id).value=$(id).value===k?'':k
   else if(st.by==='month'){const y=+k.slice(0,4),m=+k.slice(5);$('fFrom').value=k+'-01';$('fTo').value=k+'-'+new Date(Date.UTC(y,m,0)).getUTCDate()}
   else return
-  if(st.by==='type')st.by='name';else if(st.by==='name')st.by='athlete';else if(id!=='fL')st.by='type'
+  if(st.by==='type')st.by='name';else if(st.by==='pattern')st.by='ex';else if(st.by==='name'||st.by==='ex')st.by='athlete';else if(id!=='fL')st.by='type'
   fresh()
 }
 $('hist').onclick=e=>{const b=e.target.closest('button');if(b){$('fL').value=$('fL').value===b.dataset.i?'':b.dataset.i;fresh()}}

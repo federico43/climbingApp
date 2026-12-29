@@ -27,7 +27,8 @@ async function rows(table, columns) {
 const users = await rows("users", ["$id", "username", "role", "active"])
 // userId is a relationship: ask for its id.
 const sessions = await rows("workoutsession", ["$id", "$createdAt", "userId.$id", "protocol", "attempts", "blockDurations"])
-const data = shapeSessions(sessions, users, new Date())
+const library = await rows("exercises", ["$id", "name", "movementType"])
+const data = shapeSessions(sessions, users, new Date(), library)
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 const out = here("../diagnose/out/session-explorer.html")
@@ -43,4 +44,5 @@ console.log(`${data.sessions.length} sessions (${sessions.length} rows) · ${dat
 console.log(`No block done: ${data.sessions.filter((s) => !s[3].length).length} · no time saved: ${secs.filter((s) => !s).length} · over 4 h: ${secs.filter((s) => s > 14400).length}`)
 console.log(`Session minutes: 10% ${at(0.1)} · half ${at(0.5)} · 90% ${at(0.9)} · longest ${at(1)}`)
 for (const [i, t] of data.types.entries()) console.log(`  ${t}: ${data.sessions.filter((s) => s[3].some((b) => b[0] === i)).length} sessions`)
+console.log(`Exercises done: ${data.exercises.length} · without a movement pattern: ${data.exercises.filter((_, i) => !data.patterns[i]).join(", ") || "none"}`)
 console.log(`Page: ${out}`)
