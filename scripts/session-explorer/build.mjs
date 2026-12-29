@@ -24,11 +24,15 @@ async function rows(table, columns) {
   }
 }
 
-const users = await rows("users", ["$id", "username", "role", "active"])
+const users = await rows("users", ["$id", "username", "role", "active", "gymAccess", "gymId"])
 // userId is a relationship: ask for its id.
 const sessions = await rows("workoutsession", ["$id", "$createdAt", "userId.$id", "protocol", "attempts", "blockDurations"])
 const library = await rows("exercises", ["$id", "name", "movementType"])
-const data = shapeSessions(sessions, users, new Date(), library)
+// Boulder colours: old project blocks point at a project; own gyms rename them.
+const optional = (table, columns) => rows(table, columns).catch((e) => { console.log(`Skipped ${table}: ${e.message}`); return [] })
+const projects = await optional("projects", ["$id", "grade"])
+const gyms = await optional("gyms", ["$id", "colours"])
+const data = shapeSessions(sessions, users, new Date(), library, projects, gyms)
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 const out = here("../diagnose/out/session-explorer.html")
@@ -44,5 +48,9 @@ console.log(`${data.sessions.length} sessions (${sessions.length} rows) · ${dat
 console.log(`No block done: ${data.sessions.filter((s) => !s[3].length).length} · no time saved: ${secs.filter((s) => !s).length} · over 4 h: ${secs.filter((s) => s > 14400).length}`)
 console.log(`Session minutes: 10% ${at(0.1)} · half ${at(0.5)} · 90% ${at(0.9)} · longest ${at(1)}`)
 for (const [i, t] of data.types.entries()) console.log(`  ${t}: ${data.sessions.filter((s) => s[3].some((b) => b[0] === i)).length} sessions`)
+const project = data.types.indexOf("project_bouldering"), pb = data.sessions.flatMap((s) => s[3].filter((b) => b[0] === project).map((b) => ({ day: s[1], c: b[4] })))
+const none = pb.filter((b) => !b.c)
+console.log(`Project bouldering blocks: ${pb.length} · with a colour: ${pb.length - none.length} · without: ${none.length}${none.length ? ` (${none.at(-1).day} to ${none[0].day})` : ""}`)
+for (const [i, [name]] of data.colours.entries()) console.log(`  ${name}: ${pb.filter((b) => b.c?.includes(i)).length} blocks`)
 console.log(`Exercises done: ${data.exercises.length} · without a movement pattern: ${data.exercises.filter((_, i) => !data.patterns[i]).join(", ") || "none"}`)
 console.log(`Page: ${out}`)

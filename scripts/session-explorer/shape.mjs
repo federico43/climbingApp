@@ -22,11 +22,44 @@ function dictionary() {
 
 const nameKey = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase()
 
+// The app's boulder colours, easiest first (utils/boulderColours.ts). An
+// athlete's own gym keeps the same keys by position, with its own names and
+// swatches (utils/gymScale.ts), so its row replaces them for that athlete.
+const SCALE = ["orange", "blue", "green", "yellow", "red", "black", "step7", "step8"]
+const SOUL = [["Orange", "#CE8546"], ["Blue", "#517ABE"], ["Green", "#458C56"], ["Yellow", "#E3BB64"], ["Red", "#B14D50"], ["Black", "#1D1430"]]
+  .map(([name, swatch]) => ({ name, swatch }))
+
+// The colours worked in a Project bouldering block, as scale keys: what the
+// attempts say, else (first versions) the project they were on, else the
+// colour the coach set on the block.
+export function projectColours(block, attempts, projects = new Map()) {
+  if (block?.type !== "project_bouldering") return []
+  const key = (v) => { const k = String(v ?? "").trim().toLowerCase(); return SCALE.includes(k) ? k : null }
+  const found = (values) => [...new Set(values.map(key).filter(Boolean))]
+  for (const values of [
+    attempts.map((a) => a.pe?.start?.colour),
+    attempts.map((a) => a.level),
+    attempts.map((a) => projects.get(a.projectId)?.grade),
+    [block.grade],
+  ]) { const c = found(values); if (c.length) return c }
+  return []
+}
+
 // `library` = rows of the exercises table: where an exercise's movement
 // pattern lives. The copy inside the workout is the fallback (deleted ones).
-export function shapeSessions(rows, users, now, library = []) {
+export function shapeSessions(rows, users, now, library = [], projectRows = [], gyms = []) {
   const libById = new Map(library.map((e) => [e.$id, e])), libByName = new Map(library.map((e) => [nameKey(e.name), e]))
   const patternOf = new Map() // exercise index → movement type
+  const projects = new Map(projectRows.map((p) => [p.$id, p])), gymById = new Map(gyms.map((g) => [g.$id, list(g.colours)]))
+  const colours = [], colourIndex = new Map() // [name, swatch, position]
+  const colourId = (key, u) => {
+    const at = SCALE.indexOf(key), own = u?.gymAccess === "on" ? gymById.get(u.gymId) : null
+    const c = (own?.length ? own : SOUL)[at]
+    if (!c?.name || !/^#[0-9a-f]{6}$/i.test(c.swatch)) return null
+    const k = `${c.name}|${c.swatch}|${at}`
+    if (!colourIndex.has(k)) { colourIndex.set(k, colours.length); colours.push([c.name, c.swatch, at]) }
+    return colourIndex.get(k)
+  }
   const byId = new Map(users.map((u) => [u.$id, u]))
   const people = [], personIndex = new Map()
   const types = dictionary(), names = dictionary(), exercises = dictionary()
@@ -59,9 +92,10 @@ export function shapeSessions(rows, users, now, library = []) {
         if (pattern && !patternOf.get(id)) patternOf.set(id, pattern)
         return [id]
       }))
-      return [[types.id(b.type), names.id(b.blockName || b.type.replaceAll("_", " ")), secs, [...done]]]
+      const worked = projectColours(b, own, projects).map((c) => colourId(c, byId.get(uid))).filter((c) => c !== null)
+      return [[types.id(b.type), names.id(b.blockName || b.type.replaceAll("_", " ")), secs, [...done], ...(worked.length ? [worked] : [])]]
     })
     return [personIndex.get(uid), start.slice(0, 10), start.slice(11, 16), blocks]
   }).sort((a, b) => (b[1] + b[2]).localeCompare(a[1] + a[2]))
-  return { updated: new Date(now.getTime() - 5 * 3600e3).toISOString().slice(0, 10), athletes: people, types: types.values, names: names.values, exercises: exercises.values, patterns: exercises.values.map((_, i) => patternOf.get(i) ?? ""), sessions }
+  return { updated: new Date(now.getTime() - 5 * 3600e3).toISOString().slice(0, 10), athletes: people, types: types.values, names: names.values, exercises: exercises.values, patterns: exercises.values.map((_, i) => patternOf.get(i) ?? ""), colours, sessions }
 }
