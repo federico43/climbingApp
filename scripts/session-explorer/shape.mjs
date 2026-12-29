@@ -24,7 +24,8 @@ const nameKey = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase()
 
 // The app's boulder colours, easiest first (utils/boulderColours.ts). An
 // athlete's own gym keeps the same keys by position, with its own names and
-// swatches (utils/gymScale.ts), so its row replaces them for that athlete.
+// swatches (utils/gymScale.ts), so its row replaces them for that athlete, in
+// sessions since that gym was set up: older ones were logged on these colours.
 const SCALE = ["orange", "blue", "green", "yellow", "red", "black", "step7", "step8"]
 const SOUL = [["Orange", "#CE8546"], ["Blue", "#517ABE"], ["Green", "#458C56"], ["Yellow", "#E3BB64"], ["Red", "#B14D50"], ["Black", "#1D1430"]]
   .map(([name, swatch]) => ({ name, swatch }))
@@ -50,10 +51,11 @@ export function projectColours(block, attempts, projects = new Map()) {
 export function shapeSessions(rows, users, now, library = [], projectRows = [], gyms = []) {
   const libById = new Map(library.map((e) => [e.$id, e])), libByName = new Map(library.map((e) => [nameKey(e.name), e]))
   const patternOf = new Map() // exercise index → movement type
-  const projects = new Map(projectRows.map((p) => [p.$id, p])), gymById = new Map(gyms.map((g) => [g.$id, list(g.colours)]))
+  const projects = new Map(projectRows.map((p) => [p.$id, p])), gymById = new Map(gyms.map((g) => [g.$id, g]))
   const colours = [], colourIndex = new Map() // [name, swatch, position]
-  const colourId = (key, u) => {
-    const at = SCALE.indexOf(key), own = u?.gymAccess === "on" ? gymById.get(u.gymId) : null
+  const colourId = (key, u, when) => {
+    const at = SCALE.indexOf(key), gym = u?.gymAccess === "on" ? gymById.get(u.gymId) : null
+    const own = gym && when >= gym.$createdAt ? list(gym.colours) : null
     const c = (own?.length ? own : SOUL)[at]
     if (!c?.name || !/^#[0-9a-f]{6}$/i.test(c.swatch)) return null
     const k = `${c.name}|${c.swatch}|${at}`
@@ -92,7 +94,7 @@ export function shapeSessions(rows, users, now, library = [], projectRows = [], 
         if (pattern && !patternOf.get(id)) patternOf.set(id, pattern)
         return [id]
       }))
-      const worked = projectColours(b, own, projects).map((c) => colourId(c, byId.get(uid))).filter((c) => c !== null)
+      const worked = projectColours(b, own, projects).map((c) => colourId(c, byId.get(uid), s.$createdAt)).filter((c) => c !== null)
       return [[types.id(b.type), names.id(b.blockName || b.type.replaceAll("_", " ")), secs, [...done], ...(worked.length ? [worked] : [])]]
     })
     return [personIndex.get(uid), start.slice(0, 10), start.slice(11, 16), blocks]

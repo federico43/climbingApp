@@ -145,7 +145,7 @@ const LEN=[['Under 15 min',0,15,'<15'],['15 to 30 min',15,30,'15-30'],['30 to 45
 const MAX=14400
 const S=D.sessions.map(([a,date,time,blocks])=>{
   const raw=blocks.reduce((n,b)=>n+b[2],0),secs=raw>MAX?0:raw,m=secs/60
-  return {a,date,time,secs,raw,blocks:blocks.map(([t,n,s,ex,c=[]])=>({t,n,s:raw>MAX?0:s,ex,c})),len:secs?LEN.findIndex(l=>m>=l[1]&&m<l[2]):-1,day:(new Date(date+'T12:00Z').getUTCDay()+6)%7}
+  return {a,date,time,secs,raw,blocks:blocks.map(([t,n,s,ex,c=[]])=>({t,n,s:raw>MAX?0:s,ex,c:c.map(k=>COL.findIndex(x=>x[0]===COL[k][0]&&x[1]===COL[k][1]))})),len:secs?LEN.findIndex(l=>m>=l[1]&&m<l[2]):-1,day:(new Date(date+'T12:00Z').getUTCDay()+6)%7}
 })
 const st={heat:'month',m:null,by:'type',measure:'count',shown:20,all:false}
 const BY=[['type','Block type'],['name','Block'],['pattern','Movement pattern'],['ex','Exercise'],['athlete','Athlete'],['len','Session length'],['month','Month'],['day','Weekday']]

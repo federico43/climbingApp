@@ -31,7 +31,7 @@ const library = await rows("exercises", ["$id", "name", "movementType"])
 // Boulder colours: old project blocks point at a project; own gyms rename them.
 const optional = (table, columns) => rows(table, columns).catch((e) => { console.log(`Skipped ${table}: ${e.message}`); return [] })
 const projects = await optional("projects", ["$id", "grade"])
-const gyms = await optional("gyms", ["$id", "colours"])
+const gyms = await optional("gyms", ["$id", "$createdAt", "colours"])
 const data = shapeSessions(sessions, users, new Date(), library, projects, gyms)
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
