@@ -1,4 +1,5 @@
 import { BoulderLevelOptions, colourIndex } from "@/utils/boulderColours"
+import { WALLS } from "@/utils/routeExploration"
 
 // The athlete's flash colour from their Density test (coach 2026-11-10).
 // The Density test (exploration_session block) logs one attempt per boulder:
@@ -96,4 +97,59 @@ export function densityFlashColour(climbs: DensityClimb[], min = DENSITY_FLASHES
     if (s.flashes >= min && colourIndex(s.colour) > colourIndex(best)) best = s.colour
   }
   return best
+}
+
+// ─── One test in detail (components/coach/DensityDetail.tsx) ─────────────────
+
+export interface DensityTally {
+  key: string        // the colour or the wall
+  tried: number
+  sent: number
+  flash: number
+  second: number     // sent on the 2nd go
+  third: number      // sent on the 3rd go or later
+  missed: number
+}
+
+function tally(key: string, climbs: DensityClimb[]): DensityTally {
+  const on = (go: number) => climbs.filter((c) => c.sent && c.tries === go).length
+  const sent = climbs.filter((c) => c.sent).length
+  return { key, tried: climbs.length, sent, flash: on(1), second: on(2), third: on(3), missed: climbs.length - sent }
+}
+
+// Per colour tried, hardest first.
+export function densityByColour(climbs: DensityClimb[]): DensityTally[] {
+  return BoulderLevelOptions
+    .map((o) => tally(o.value, climbs.filter((c) => c.colour === o.value)))
+    .filter((r) => r.tried > 0)
+    .reverse()
+}
+
+// Per wall tried, in the gym's order. Empty for tests from before the wall
+// was asked.
+export function densityByWall(climbs: DensityClimb[]): (DensityTally & { hardest: string | null })[] {
+  return WALLS
+    .map((w) => {
+      const here = climbs.filter((c) => c.wall === w.key)
+      return { ...tally(w.key, here), hardest: hardestOf(here.filter((c) => c.sent)) }
+    })
+    .filter((r) => r.tried > 0)
+}
+
+export function hardestOf(climbs: DensityClimb[]): string | null {
+  return climbs.reduce<string | null>((best, c) => (colourIndex(c.colour) > colourIndex(best) ? c.colour : best), null)
+}
+
+// "4 flash · 1 on the 2nd go · 1 not sent"
+export function densityGoes(r: DensityTally): string {
+  return [
+    r.flash && `${r.flash} flash`,
+    r.second && `${r.second} on the 2nd go`,
+    r.third && `${r.third} on the 3rd or later`,
+    r.missed && `${r.missed} not sent`,
+  ].filter(Boolean).join(" · ")
+}
+
+export function densityGo(c: DensityClimb): string {
+  return !c.sent ? "Not sent" : c.tries === 1 ? "Flash" : c.tries === 2 ? "2nd go" : "3rd go or later"
 }

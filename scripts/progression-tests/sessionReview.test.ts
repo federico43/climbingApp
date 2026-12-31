@@ -184,3 +184,17 @@ assert.equal(roundsText([{ repsLeft: 11, repsRight: 12 }], false), "11/12 each s
   assert.deepEqual(review({ $id: "x", $createdAt: "", protocol: "oops", attempts: "" } as any).blocks, [])
 }
 console.log("sessionReview: ok")
+
+// ── density test: tops against the one before; its notes aren't their words ──
+{
+  const DT = [{ type: "exploration_session", blockName: "Density test" }]
+  const b = (notes: string, success = true) => ({ type: "exploration_session", notes, success })
+  const old = session(20, DT, [b("Blue · Flash")])
+  const now = session(0, DT, [b("Blue · Flash"), b("Green · 2nd go"), b("Yellow · Not sent", false)])
+  const r = review(now, [old])
+  assert.equal(r.blocks[0].line, "2 of 3 sent, 1 flashed.")
+  assert.deepEqual(r.blocks[0].chip, { text: "▲ 1 top", tone: "up" })
+  assert.deepEqual(r.blocks[0].body, { kind: "log" })
+  assert.deepEqual(r.words, [])
+  assert.deepEqual(review(now).blocks[0].chip, { text: "First time", tone: "same" })
+}

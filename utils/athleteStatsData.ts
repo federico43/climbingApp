@@ -5,6 +5,7 @@ import type {
   DensitySessionStat, PeriodStats, ProjectSessionStat, ScExerciseStats, ScPatternStats, StatFocus, StatMetric, StatPoint, WarmupSessionStat,
 } from "@/utils/athleteStats"
 import { colourIndex } from "@/utils/boulderColours"
+import { densityClimbs } from "@/utils/densityFlash"
 import { parseMaxLog } from "@/utils/edgeWarmup"
 import { MOVEMENT_TYPES, type MovementType } from "@/utils/movementTypes"
 import { donePlanWorkouts, sessionLocalDate, type ProgressWorkout } from "@/utils/planProgress"
@@ -183,7 +184,8 @@ export function warmupSessions(sessions: ParsedSession[], from: string, to: stri
 
 // Density test: the Boulder Logger block the plan gives as homework
 // (TEST_BLOCK). Its score is what the athlete saw at the end: the sum of
-// the difficulty of every boulder logged (attempt.level = the level's id).
+// the difficulty of every boulder sent (attempt.level = the level's id).
+// One that didn't go counts as tried and scores nothing.
 export function isDensityTest(block: any): boolean {
   return block?.type === "exploration_session" && /density/i.test(String(block?.blockName ?? ""))
 }
@@ -198,8 +200,8 @@ export function densitySessions(
   return blockLogs(sessions, from, to, isDensityTest).flatMap((log) => {
     const climbs = log.attempts.filter((a) => typeof a?.level === "string" && a.level !== "")
     if (climbs.length === 0) return []
-    const score = climbs.reduce((sum, a) => sum + (levelDifficulty[a.level!] ?? 0), 0)
-    return [{ label: shortDay(log.date), score, climbs: climbs.length }]
+    const score = climbs.reduce((sum, a) => sum + (a.success === false ? 0 : levelDifficulty[a.level!] ?? 0), 0)
+    return [{ label: shortDay(log.date), score, climbs: climbs.length, boulders: densityClimbs(climbs) }]
   })
 }
 

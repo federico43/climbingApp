@@ -220,9 +220,18 @@ console.log("athleteStatsData: all tests passed")
     session("2026-10-23", [density], []),   // started, nothing logged
   ] as any)
   assert.deepEqual(densitySessions(parsed, "2026-10-01", "2026-10-31", difficulty), [
-    { label: "Oct 8", score: 7, climbs: 3 },
-    { label: "Oct 22", score: 10, climbs: 3 },   // an unknown level counts 0
+    { label: "Oct 8", score: 7, climbs: 3, boulders: [] },
+    { label: "Oct 22", score: 10, climbs: 3, boulders: [] },   // an unknown level counts 0
   ])
+  // One that didn't go: tried, no points
+  const missed = parseSessions([session("2026-10-08", [density], [
+    { ...climb("2026-10-08", "lv3", 1), notes: "Green · Flash" },
+    { ...climb("2026-10-08", "lv5", 2), success: false, notes: "Yellow · Not sent", wall: "slab", tries: 3 },
+  ])] as any)
+  assert.deepEqual(densitySessions(missed, "2026-10-01", "2026-10-31", difficulty), [{
+    label: "Oct 8", score: 3, climbs: 2,
+    boulders: [{ colour: "green", tries: 1, sent: true }, { colour: "yellow", wall: "slab", tries: 3, sent: false }],
+  }])
   // Levels not loaded yet: nothing shown (rather than zeros)
   assert.deepEqual(densitySessions(parsed, "2026-10-01", "2026-10-31", undefined), [])
   const stats = buildBlockStats({ athlete: {}, sessions: [

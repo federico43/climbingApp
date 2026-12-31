@@ -1,7 +1,9 @@
 import type { SessionRow } from "@/services/BoulderGraphService"
 import { adaptationColor } from "@/utils/adaptations"
+import { isDensityTest } from "@/utils/athleteStatsData"
 import { findBlockRuns } from "@/utils/blockHistory"
 import { colourIndex, colourLabel } from "@/utils/boulderColours"
+import { DENSITY_BLOCK_TYPE, densityClimbs, type DensityClimb } from "@/utils/densityFlash"
 import { attemptGrades } from "@/utils/progression/fourByFour"
 import { fallReasonLabel } from "@/utils/progression/projectBouldering"
 import { projectChoices, type ChoiceStep } from "@/utils/projectChoices"
@@ -145,6 +147,10 @@ function readBlock(c: BlockContext): BlockResult {
   if (type === "route_exploration") return readExploration(c)
   if (type === "project_bouldering" && c.attempts.some((a) => isCoachEvent(a.pe))) return readProject(c)
   if (type === "four_by_four") return readFourByFour(c)
+  if (type === DENSITY_BLOCK_TYPE) {
+    const climbs = densityClimbs(c.attempts)
+    if (climbs.length > 0) return readDensity(c, climbs)
+  }
   if (type === "strength_conditioning") return readStrength(c)
   const tries = c.attempts.filter((a) => !spray || a.routeId)
   const sent = tries.filter((a) => a.success).length
@@ -211,6 +217,8 @@ function wordsOfBlock(attempts: any[], block: any, name: string): ReviewWord[] {
   const add = (text: unknown, from: string) => {
     if (typeof text === "string" && text.trim()) words.push({ text: text.trim(), from })
   }
+  // A boulder log's notes are the app's own ("Blue · Flash"), not their words.
+  if (block?.type === DENSITY_BLOCK_TYPE) return words
   for (const a of attempts) {
     if (block?.type === "route_exploration") {
       add(a.notes, `${name} · went wrong`)
@@ -283,6 +291,25 @@ function deltaChip(delta: number, unit: string): ReviewChip {
   if (delta === 0) return { text: "Same", tone: "same" }
   const n = Math.abs(delta)
   return { text: `${delta > 0 ? "▲" : "▼"} ${formatPoints(n)} ${unit}${n === 1 ? "" : "s"}`, tone: delta > 0 ? "up" : "down" }
+}
+
+// ─── Density test (and any Boulder Logger) ────────────────────────────────────
+
+// The body is the log's own view: colours, walls, every boulder. A Density
+// test is also compared with the one before it.
+function readDensity(c: BlockContext, climbs: DensityClimb[]): BlockResult {
+  const tops = climbs.filter((b) => b.sent).length
+  const flashes = climbs.filter((b) => b.sent && b.tries === 1).length
+  const line = `${tops} of ${climbs.length} sent, ${flashes} flashed.`
+  if (!isDensityTest(c.block) || !c.before) return { line, body: { kind: "log" } }
+  for (const s of c.before) {
+    const index = parseList(s.protocol).findIndex(isDensityTest)
+    if (index < 0) continue
+    const last = densityClimbs(parseList(s.attempts).filter((a) => a?.blockIndex === index))
+    if (last.length === 0) continue
+    return { line, chip: deltaChip(tops - last.filter((b) => b.sent).length, "top"), body: { kind: "log" } }
+  }
+  return { line, chip: { text: "First time", tone: "same" }, body: { kind: "log" } }
 }
 
 // ─── Project bouldering ───────────────────────────────────────────────────────

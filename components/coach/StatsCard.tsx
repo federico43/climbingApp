@@ -1,6 +1,8 @@
 import { onInk, paperSheet, useC, usePaperScope, useSheet, type Palette } from "@/theme/paper/legacy"
 import { font } from "@/theme/paper/tokens"
 import { cardSheet } from "@/components/coach/styles"
+import { DensityDetail } from "@/components/coach/DensityDetail"
+import { MonoLink } from "@/components/home/day/parts"
 import { BlockReviewView } from "@/components/BlockReviewView"
 import type { useAthleteStats } from "@/hooks/useAthleteStats"
 import type { TrainingPlanRow } from "@/services/BoulderGraphService"
@@ -596,7 +598,8 @@ function WarmupPanel({ sessions, outer, width }: { sessions: WarmupSessionStat[]
 }
 
 // One bar per Density test: height = score (sum of the grades sent), the
-// score on top, the boulders logged under it in the legend.
+// score on top. Tap a bar for that test's details, anywhere else for the
+// latest one's.
 function DensityPanel({ sessions, outer, width }: { sessions: DensitySessionStat[]; outer: number; width: number }) {
   const C = useC()
   const styles = useSheet(stylesSheet)
@@ -604,8 +607,13 @@ function DensityPanel({ sessions, outer, width }: { sessions: DensitySessionStat
   const first = sessions[0].score
   const last = sessions[sessions.length - 1].score
   const diff = last - first
+  const latest = sessions[sessions.length - 1]
+  // The test the details page shows; null = closed.
+  const [open, setOpen] = useState<number | null>(null)
+  const openLatest = () => setOpen(sessions.length - 1)
   return (
-    <View style={[styles.panel, { width: outer }]}>
+    <>
+    <Pressable onPress={openLatest} accessible={false} style={({ pressed }) => [styles.panel, { width: outer }, pressed && { opacity: 0.7 }]}>
       <View style={styles.panelHead}>
         <Text style={styles.panelTitle}>Density test</Text>
         {sessions.length > 1 && (
@@ -618,6 +626,7 @@ function DensityPanel({ sessions, outer, width }: { sessions: DensitySessionStat
           label: s.label,
           topLabelComponent: () => <Text style={styles.pointText}>{s.score}</Text>,
         }))}
+        onPress={(_: unknown, index: number) => setOpen(index)}
         width={width}
         height={110}
         barWidth={BAR}
@@ -639,9 +648,13 @@ function DensityPanel({ sessions, outer, width }: { sessions: DensitySessionStat
         scrollToEnd
       />
       <Text style={styles.legendText}>
-        Score per test · last: {last} pts, {sessions[sessions.length - 1].climbs} boulder{sessions[sessions.length - 1].climbs === 1 ? "" : "s"}
+        {`Score per test${latest.boulders.length ? ` · last: ${latest.boulders.filter((b) => b.sent).length} of ${latest.boulders.length} sent` : ""}`}
       </Text>
-    </View>
+      <MonoLink label="See details" onPress={openLatest} style={{ marginTop: 2 }} />
+    </Pressable>
+    {/* Outside the panel: a tap on the page isn't a tap on the panel. */}
+    <DensityDetail tests={sessions} index={open} onPick={setOpen} onClose={() => setOpen(null)} />
+    </>
   )
 }
 
