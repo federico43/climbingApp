@@ -1,4 +1,5 @@
 import { BoulderLevelOptions, colourLabel } from "@/utils/boulderColours"
+import type { DensityClimb } from "@/utils/densityFlash"
 import type { MovementType } from "@/utils/movementTypes"
 import { FOCUS_COLOR, FOCUS_LABEL, type Focus } from "@/utils/scProgression"
 
@@ -155,7 +156,8 @@ export interface WarmupSessionStat {
 export interface DensitySessionStat {
   label: string    // session date ("Oct 7")
   score: number
-  climbs: number   // boulders logged
+  climbs: number   // boulders tried, sent or not
+  boulders: DensityClimb[]  // each one, in the order logged (the details page)
 }
 
 export interface PeriodStats {
@@ -260,6 +262,26 @@ const dated = (labels: string[], values: number[]) => values.map((value, i) => (
 const blockDates = ["Oct 6", "Oct 13", "Oct 20", "Oct 27", "Nov 3"]
 const blockLabels = ["B1", "B2", "B3", "B4"]
 
+// "b1" = a blue flashed, "g2" = a green on the 2nd go, "y0" = a yellow not sent.
+function sampleDensity(label: string, log: string): DensitySessionStat {
+  const colours = ["orange", "blue", "green", "yellow"]
+  const walls = ["placa1", "placa2", "desplome", "slab"]
+  const boulders = log.split(" ").map((b, i) => {
+    const go = Number(b[1])
+    return { colour: colours.find((c) => c[0] === b[0])!, wall: walls[i % walls.length], tries: go || 3, sent: go > 0 }
+  })
+  const score = boulders.reduce((sum, b) => sum + (b.sent ? colours.indexOf(b.colour) + 1 : 0), 0)
+  return { label, score, climbs: boulders.length, boulders }
+}
+
+const SAMPLE_DENSITY = [
+  sampleDensity("Aug 6", "o1 b1 b1 b2 g3 g0"),
+  sampleDensity("Sep 3", "o1 b1 b1 b2 g2 g3 y0"),
+  sampleDensity("Oct 8", "b1 b1 b1 b2 g1 g2 y0"),
+  sampleDensity("Oct 22", "b1 b1 b1 g1 g1 g2 g3 y0"),
+  sampleDensity("Nov 5", "b1 b1 g1 g1 g1 g1 y2 y3 y0"),
+]
+
 export const SAMPLE_STATS: Record<StatsPeriod, PeriodStats> = {
   block: {
     metrics: [
@@ -312,11 +334,7 @@ export const SAMPLE_STATS: Record<StatsPeriod, PeriodStats> = {
       { label: "Oct 23", minutes: 10 },
       { label: "Oct 30", minutes: 10 },
     ],
-    density: [
-      { label: "Oct 8", score: 18, climbs: 7 },
-      { label: "Oct 22", score: 22, climbs: 8 },
-      { label: "Nov 5", score: 25, climbs: 8 },
-    ],
+    density: SAMPLE_DENSITY.slice(-3),
   },
   all: {
     metrics: [
@@ -363,12 +381,6 @@ export const SAMPLE_STATS: Record<StatsPeriod, PeriodStats> = {
       { label: "Oct 16", minutes: 9 },
       { label: "Oct 30", minutes: 10 },
     ],
-    density: [
-      { label: "Aug 6", score: 12, climbs: 5 },
-      { label: "Sep 3", score: 15, climbs: 6 },
-      { label: "Oct 8", score: 18, climbs: 7 },
-      { label: "Oct 22", score: 22, climbs: 8 },
-      { label: "Nov 5", score: 25, climbs: 8 },
-    ],
+    density: SAMPLE_DENSITY,
   },
 }

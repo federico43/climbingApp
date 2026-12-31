@@ -2,7 +2,9 @@
 //   node --import ./scripts/progression-tests/alias-hook.mjs scripts/progression-tests/densityFlash.test.ts
 
 import assert from "node:assert/strict"
-import { colourFromLabel, densityClimbs, densityFlashColour, densitySummary, latestDensityTest } from "@/utils/densityFlash"
+import {
+  colourFromLabel, densityByColour, densityByWall, densityClimbs, densityFlashColour, densityGoes, densitySummary, hardestOf, latestDensityTest, type DensityClimb,
+} from "@/utils/densityFlash"
 
 assert.equal(colourFromLabel("Blue"), "blue")
 assert.equal(colourFromLabel(" verde "), "green")
@@ -44,3 +46,20 @@ assert.equal(latest?.at, "2026-11-05T10:00:00Z")
 assert.equal(latestDensityTest([]), null)
 
 console.log("densityFlash tests passed")
+
+// ── one test in detail ──
+{
+  const test: DensityClimb[] = [
+    { colour: "blue", wall: "slab", tries: 1, sent: true },
+    { colour: "green", wall: "slab", tries: 2, sent: true },
+    { colour: "green", wall: "placa1", tries: 3, sent: false },
+    { colour: "green", tries: 3, sent: true },
+  ]
+  const [green, blue] = densityByColour(test)
+  assert.deepEqual(green, { key: "green", tried: 3, sent: 2, flash: 0, second: 1, third: 1, missed: 1 })
+  assert.equal(blue.key, "blue")
+  assert.equal(densityGoes(green), "1 on the 2nd go · 1 on the 3rd or later · 1 not sent")
+  assert.deepEqual(densityByWall(test).map((w) => [w.key, w.sent, w.tried, w.hardest]), [["placa1", 0, 1, null], ["slab", 2, 2, "green"]])
+  assert.deepEqual(densityByWall([test[3]]), [])   // before the wall was asked
+  assert.equal(hardestOf([]), null)
+}

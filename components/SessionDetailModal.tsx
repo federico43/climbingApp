@@ -11,6 +11,8 @@ import { ProjectSummaryCard } from "@/components/ProjectBoulderingBlock"
 import { CoachSummaryCard, MomentsRow } from "@/components/project/CoachSummaryView"
 import { isCoachEvent, logNotes, replay, summarize } from "@/utils/projectCoach"
 import { colourName, wallName } from "@/utils/projects"
+import { DensityBreakdown } from "@/components/coach/DensityDetail"
+import { DENSITY_BLOCK_TYPE, densityClimbs } from "@/utils/densityFlash"
 import { SessionReview } from "@/components/coach/SessionReview"
 import { VideoPlayerModal } from "@/components/VideoPlayerModal"
 import { getVideoById, type VideoRow } from "@/services/videoStorage"
@@ -768,6 +770,8 @@ function BlockLog({ block, attempts: blockAttempts, canGiveFeedback, onOpenExerc
   const styles = useSheet(stylesSheet)
   const sends = blockAttempts.filter((a) => a.success).length
   const total = blockAttempts.length
+  // Density test / Boulder Logger: colours, walls and each boulder.
+  const boulders = block.blockType === DENSITY_BLOCK_TYPE ? densityClimbs(blockAttempts) : []
   const spray = isSprayBlock(block.block)
   const coached = !!block.block?.coached && !spray
   return (
@@ -789,6 +793,8 @@ function BlockLog({ block, attempts: blockAttempts, canGiveFeedback, onOpenExerc
         <FreeSessionBlockView block={block.block} attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
       ) : block.blockType === "route_exploration" ? (
         <ExplorationBlockView attempts={blockAttempts} />
+      ) : boulders.length > 0 ? (
+        <DensityBreakdown climbs={boulders} />
       ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => isCoachEvent(a.pe)) ? (
         <CoachBlockView attempts={blockAttempts} canGiveFeedback={canGiveFeedback} />
       ) : block.blockType === "project_bouldering" && blockAttempts.some((a) => a.pbv === PROJECT_V2) ? (
