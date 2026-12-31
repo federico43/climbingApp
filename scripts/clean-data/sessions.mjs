@@ -92,10 +92,11 @@ export const hoursLate = (x) => x.stamps.length && !x.typed ? (x.saved - Math.ma
 const activeMinutes = (stamps) => [...stamps].sort((a, b) => a - b)
   .reduce((sum, t, i, all) => (i && t - all[i - 1] <= 30 * 60e3 ? sum + (t - all[i - 1]) / 60e3 : sum), 0)
 
-// The minutes of each block of a session, and how good they are:
-//   timed    saved by the app
+// The minutes of each block of a session, and where they come from:
+//   timed    the app timed it: the only ones to use as the length of a block
 //   entries  the app lost part of it (closed halfway, or before May 27), so from
-//            the block's first entry to its last
+//            the block's first entry to its last. Too short: next to the app's own
+//            times that is about 3/4 of a strength block and half of a climbing one
 //   ticked   under 3 minutes (a warm-up under 1): ticked off, not timed
 //   open     over 2 hours: left open
 //   none     nothing saved
@@ -110,17 +111,18 @@ export function blockTimes(x) {
   })
 }
 
-// How long a training lasted: its blocks added up. "at least" when part of it has no
-// time, "no" when it comes to under 5 minutes a block, so it was ticked off.
+// How long a training lasted: its blocks added up. "full" when the app timed every
+// block done, "at least" when it missed one. "none" when it comes to under 5 minutes
+// a block: the whole training was ticked off or typed in later.
 export function trainingTime(t) {
-  let minutes = 0, timed = 0, lost = 0
+  let minutes = 0, blocks = 0, full = true
   for (const x of t.sessions) {
-    const times = blockTimes(x), done = times.filter((b) => b.done), noTime = done.filter((b) => ["open", "none", "typed"].includes(b.how)).length
+    const times = blockTimes(x), done = times.filter((b) => b.done)
+    if (x.total > 0 && !x.typed) minutes += times.reduce((sum, b) => sum + (b.how === "open" ? 0 : b.minutes), 0)
     // Before May 27 no time was saved: from the session's first entry to its last.
-    const old = !x.typed && !(x.total > 0)
-    minutes += x.typed ? 0 : old ? activeMinutes(x.stamps) : times.reduce((a, b) => a + (b.how === "open" ? 0 : b.minutes), 0)
-    timed += done.length - noTime
-    lost += old ? 1 : noTime
+    else if (!x.typed) minutes += activeMinutes(x.stamps)
+    blocks += done.filter((b) => !["open", "none", "typed"].includes(b.how)).length
+    full &&= done.every((b) => b.how === "timed")
   }
-  return { minutes, good: minutes < 5 || minutes < 5 * timed ? "no" : lost ? "at least" : "yes" }
+  return { minutes, length: minutes < 5 || minutes < 5 * blocks ? "none" : full ? "full" : "at least" }
 }
