@@ -126,3 +126,14 @@ export function trainingTime(t) {
   }
   return { minutes, length: minutes < 5 || minutes < 5 * blocks ? "none" : full ? "full" : "at least" }
 }
+
+// Step 5: the strength sets of a session. Before May 14 the app wrote the whole set
+// in the notes ("Bar Row · round 1 · 15 reps · 20kg · RPE 7"). The answers to the
+// review at the end of a block are entries too, but not sets.
+export const setsOf = (x) => x.attempts.filter((a) => a?.type === "strength_conditioning" && !a.scReview).flatMap((a) => {
+  const [exercise, round, ...rest] = String(a.notes ?? "").split("·").map((s) => s.trim())
+  if (a.scData?.exerciseName) return [{ ...a.scData, exercise: a.scData.exerciseName, block: a.blockIndex }]
+  if (!/^round \d/.test(round ?? "")) return exercise ? [{ exercise, block: a.blockIndex }] : []
+  const read = (re) => rest.map((r) => re.exec(r)?.[1]).find(Boolean)
+  return [{ exercise, block: a.blockIndex, round: Number(round.slice(6)), repsCompleted: read(/^([\d-]+) reps/), seriesDone: read(/^(\d+) series/), edge: read(/^(\d+ ?mm.*)/), weight: read(/^([\d.,]+) ?kg/), weightUnit: "kg", rpe: read(/^RPE ([\d.]+)/) }]
+})
