@@ -27,7 +27,7 @@ console.log("\nDAYS WITH MORE THAN ONE SESSION")
 const days = new Map()
 for (const t of trainings) days.set(`${t.uid}|${t.day}`, [...(days.get(`${t.uid}|${t.day}`) ?? []), t])
 for (const ts of [...days.values()].filter((ts) => ts.flatMap((t) => t.sessions).length > 1))
-  console.log(`  ${who(ts[0])} | ${ts[0].day} | ${ts.map((t) => t.sessions.map((x) => x.n).join(" + ")).join("  and  ")} | breaks ${ts.flatMap((t) => [...(t.after === null ? [] : [t.after]), ...t.breaks]).join(", ")} min`)
+  console.log(`  ${who(ts[0])} | ${ts[0].day} | ${ts.map((t) => t.sessions.map((x) => x.n).join(" + ")).join("  and  ")} | breaks ${ts.flatMap((t) => [...(t.after === null ? [] : [t.after]), ...t.breaks]).join(", ") || "?"} min`)
 
 // How sure the two hours are: the answer is the same wherever the line goes in a wide gap.
 console.log("\nTRAININGS IF THE BREAK WERE (minutes): " + [30, 60, 90, 120, 180, 240, 300, 360].map((m) => `${m} → ${intoTrainings(kept, m).length}`).join(" · "))

@@ -15,9 +15,11 @@ export function readRaw(file) {
     const attempts = list(s.attempts), blocks = list(s.protocol), secs = parse(s.blockDurations) ?? {}
     const stamps = attempts.map((a) => new Date(a?.timestamp).getTime()).filter((t) => t > 0)
     const total = Object.values(secs).reduce((a, x) => a + (Number(x) || 0), 0) // seconds
+    // Typed in later on the "log a past session" screen: every entry says noon.
+    const typed = stamps.length > 0 && stamps.every((t) => local(t).slice(11, 19) === "12:00:00")
     const saved = Date.parse(s.$createdAt), start = stamps.length ? Math.min(...stamps) : saved - total * 1000
     return {
-      s, attempts, blocks, stamps, total, saved, start, uid: s.userId?.$id ?? s.userId ?? null,
+      s, attempts, blocks, secs, stamps, typed, total, saved, start, uid: s.userId?.$id ?? s.userId ?? null,
       // Six hours at most: a block left open all night doesn't stretch the day.
       end: Math.max(stamps.length ? Math.max(...stamps) : saved, start + Math.min(total, 6 * 3600) * 1000),
       // Done: it has an entry or at least a minute of time.
@@ -56,14 +58,16 @@ export function sessionsOut(sessions) {
 
 // One visit can be saved as several sessions (strength first, then climbing).
 // Those of one athlete and day with less than two hours between them are one
-// training: a list of its sessions, in the order they were done.
+// training: a list of its sessions, in the order they were done. One typed in
+// later has no real time, so it goes with whatever else there is that day.
 export function intoTrainings(sessions, breakMinutes = 120) {
   const trainings = [], open = new Map()
-  for (const x of [...sessions].sort((a, b) => a.start - b.start)) {
+  for (const x of [...sessions].sort((a, b) => a.typed - b.typed || a.start - b.start)) {
     const key = `${x.uid}|${x.day}`, last = open.get(key)
-    if (last && x.start - last.end < breakMinutes * 60e3) {
-      last.breaks.push(Math.max(0, Math.round((x.start - last.end) / 60e3)))
+    if (last && (x.typed || x.start - last.end < breakMinutes * 60e3)) {
       last.sessions.push(x)
+      if (x.typed) continue
+      last.breaks.push(Math.max(0, Math.round((x.start - last.end) / 60e3)))
       last.end = Math.max(last.end, x.end)
     } else {
       const t = { uid: x.uid, day: x.day, sessions: [x], breaks: [], start: x.start, end: x.end, after: last ? Math.round((x.start - last.end) / 60e3) : null }
@@ -72,4 +76,51 @@ export function intoTrainings(sessions, breakMinutes = 120) {
     }
   }
   return trainings
+}
+
+// Step 4 rules.
+// The "log a past session" screen takes today from UTC, and after 7 PM in Bogota
+// that is tomorrow. So a session typed in at that time goes one day back.
+export const rightDay = (x) => x.typed && local(x.saved).slice(0, 10) !== new Date(x.saved).toISOString().slice(0, 10)
+  ? new Date(Date.parse(x.day) - 24 * 3600e3).toISOString().slice(0, 10) : x.day
+
+// Saved long after its last entry: the athlete left without pressing Finish, and
+// the app saved it the next time it was opened (contexts/WorkoutContext.tsx).
+export const hoursLate = (x) => x.stamps.length && !x.typed ? (x.saved - Math.max(...x.stamps)) / 3600e3 : 0
+
+// Minutes from the first entry to the last, without pauses of over half an hour.
+const activeMinutes = (stamps) => [...stamps].sort((a, b) => a - b)
+  .reduce((sum, t, i, all) => (i && t - all[i - 1] <= 30 * 60e3 ? sum + (t - all[i - 1]) / 60e3 : sum), 0)
+
+// The minutes of each block of a session, and how good they are:
+//   timed    saved by the app
+//   entries  the app lost part of it (closed halfway, or before May 27), so from
+//            the block's first entry to its last
+//   ticked   under 3 minutes (a warm-up under 1): ticked off, not timed
+//   open     over 2 hours: left open
+//   none     nothing saved
+//   typed    typed in later, so never timed
+export function blockTimes(x) {
+  const byHand = Date.parse(x.s.$updatedAt) - x.saved > 60e3 // corrected in the app afterwards
+  return x.blocks.map((b, j) => {
+    const stamps = x.attempts.filter((a) => a?.blockIndex === j).map((a) => new Date(a.timestamp).getTime())
+    const saved = (Number(x.secs[j]) || 0) / 60, entries = byHand ? 0 : activeMinutes(stamps), minutes = Math.max(saved, entries)
+    const how = x.typed ? "typed" : minutes > 120 ? "open" : minutes >= (b?.type === "constraint_warmup" ? 1 : 3) ? (entries > saved + 1 ? "entries" : "timed") : saved ? "ticked" : "none"
+    return { block: j + 1, type: b?.type, name: b?.blockName?.trim() ?? "", done: !!b?.type && (stamps.length > 0 || saved >= 1), minutes, how }
+  })
+}
+
+// How long a training lasted: its blocks added up. "at least" when part of it has no
+// time, "no" when it comes to under 5 minutes a block, so it was ticked off.
+export function trainingTime(t) {
+  let minutes = 0, timed = 0, lost = 0
+  for (const x of t.sessions) {
+    const times = blockTimes(x), done = times.filter((b) => b.done), noTime = done.filter((b) => ["open", "none", "typed"].includes(b.how)).length
+    // Before May 27 no time was saved: from the session's first entry to its last.
+    const old = !x.typed && !(x.total > 0)
+    minutes += x.typed ? 0 : old ? activeMinutes(x.stamps) : times.reduce((a, b) => a + (b.how === "open" ? 0 : b.minutes), 0)
+    timed += done.length - noTime
+    lost += old ? 1 : noTime
+  }
+  return { minutes, good: minutes < 5 || minutes < 5 * timed ? "no" : lost ? "at least" : "yes" }
 }
