@@ -2,29 +2,14 @@
 // snapshot.mjs. Counts only, changes nothing, needs no Appwrite key.
 // Prints account names: never commit the output.
 //   node scripts/clean-data/1-stock.mjs <raw-YYYY-MM-DD.json>
-import { readFileSync } from "node:fs"
+import { parse, readRaw, tally } from "./sessions.mjs"
 
-const { takenAt, data } = JSON.parse(readFileSync(process.argv[2], "utf8"))
-const parse = (s) => { try { return JSON.parse(s) } catch { return undefined } }
-const list = (s) => { const v = parse(s); return Array.isArray(v) ? v : [] }
-const local = (t) => new Date(new Date(t).getTime() - 5 * 3600e3).toISOString() // Bogota
-const tally = (xs) => [...xs.reduce((m, x) => m.set(x, (m.get(x) ?? 0) + 1), new Map())].sort((a, b) => b[1] - a[1])
+const { takenAt, data, users, sessions } = readRaw(process.argv[2])
 const show = (t) => t.map(([k, n]) => `${k} ${n}`).join(" · ")
 
 console.log(`Raw copy of ${takenAt}`)
 for (const [t, r] of Object.entries(data)) console.log(`  ${t}: ${r.length}`)
 
-const users = new Map(data.users.map((u) => [u.$id, u]))
-const sessions = data.workoutsession.map((s) => {
-  const attempts = list(s.attempts), blocks = list(s.protocol), secs = parse(s.blockDurations) ?? {}
-  const stamps = attempts.map((a) => new Date(a?.timestamp).getTime()).filter((t) => t > 0)
-  const done = blocks.filter((b, i) => b?.type && (attempts.some((a) => a?.blockIndex === i) || Number(secs[i]) >= 60)).length
-  return {
-    s, attempts, blocks, uid: s.userId?.$id ?? s.userId ?? null, done, stamps,
-    total: Object.values(secs).reduce((n, x) => n + (Number(x) || 0), 0),
-    day: local(stamps.length ? Math.min(...stamps) : s.$createdAt).slice(0, 10),
-  }
-})
 const n = (f) => sessions.filter(f).length
 
 console.log(`\nSESSIONS ${sessions.length}`)

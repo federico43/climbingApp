@@ -7,7 +7,8 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 
-const { APPWRITE_ENDPOINT: E, APPWRITE_PROJECT_ID: P, APPWRITE_API_KEY: K, APPWRITE_DATABASE_ID: DB } = process.env
+const E = process.env.APPWRITE_ENDPOINT, P = process.env.APPWRITE_PROJECT_ID
+const K = process.env.APPWRITE_API_KEY, DB = process.env.APPWRITE_DATABASE_ID
 for (const [n, v] of Object.entries({ E, P, K, DB })) if (!v) { console.error("Missing variable", n); process.exit(1) }
 const folder = resolve(process.argv[2] ?? join(homedir(), "Documents/Proyectos_VS/soul-data"))
 for (let d = folder; ; d = dirname(d)) {
