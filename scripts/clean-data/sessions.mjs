@@ -2,6 +2,7 @@
 // one object per session, and holds the rules agreed so far. Changes nothing,
 // needs no Appwrite key.
 import { readFileSync } from "node:fs"
+import { key } from "./names.mjs"
 
 export const parse = (s) => { try { return JSON.parse(s) } catch { return undefined } }
 const list = (s) => { const v = parse(s); return Array.isArray(v) ? v : [] }
@@ -130,10 +131,18 @@ export function trainingTime(t) {
 // Step 5: the strength sets of a session. Before May 14 the app wrote the whole set
 // in the notes ("Bar Row · round 1 · 15 reps · 20kg · RPE 7"). The answers to the
 // review at the end of a block are entries too, but not sets.
-export const setsOf = (x) => x.attempts.filter((a) => a?.type === "strength_conditioning" && !a.scReview).flatMap((a) => {
-  const [exercise, round, ...rest] = String(a.notes ?? "").split("·").map((s) => s.trim())
-  if (a.scData?.exerciseName) return [{ ...a.scData, exercise: a.scData.exerciseName, block: a.blockIndex }]
-  if (!/^round \d/.test(round ?? "")) return exercise ? [{ exercise, block: a.blockIndex }] : []
-  const read = (re) => rest.map((r) => re.exec(r)?.[1]).find(Boolean)
-  return [{ exercise, block: a.blockIndex, round: Number(round.slice(6)), repsCompleted: read(/^([\d-]+) reps/), seriesDone: read(/^(\d+) series/), edge: read(/^(\d+ ?mm.*)/), weight: read(/^([\d.,]+) ?kg/), weightUnit: "kg", rpe: read(/^RPE ([\d.]+)/) }]
-})
+export function setsOf(x) {
+  const sets = x.attempts.filter((a) => a?.type === "strength_conditioning" && !a.scReview).flatMap((a) => {
+    const [exercise, round, ...rest] = String(a.notes ?? "").split("·").map((s) => s.trim())
+    if (a.scData?.exerciseName) return [{ ...a.scData, exercise: a.scData.exerciseName, block: a.blockIndex }]
+    if (!/^round \d/.test(round ?? "")) return exercise ? [{ exercise, block: a.blockIndex }] : []
+    const read = (re) => rest.map((r) => re.exec(r)?.[1]).find(Boolean)
+    return [{ exercise, block: a.blockIndex, round: Number(round.slice(6)), repsCompleted: read(/^([\d-]+) reps/), seriesDone: read(/^(\d+) series/), edge: read(/^(\d+ ?mm.*)/), weight: read(/^([\d.,]+) ?kg/), weightUnit: "kg", rpe: read(/^RPE ([\d.]+)/) }]
+  })
+  // Step 6: a set done again (Back, or the block opened again) replaces the first one,
+  // as in the app (utils/scRedo.ts). A block can have the same exercise twice.
+  const planned = (s) => s.swappedFrom?.exerciseName ?? s.exercise
+  const place = (s) => `${s.block}|${s.round}|${s.slot ?? key(planned(s))}`, byPlace = Map.groupBy(sets.filter((s) => s.round != null), place)
+  const times = (s) => (s.slot == null && x.blocks[s.block]?.exercises?.filter((e) => key(e.name) === key(planned(s))).length) || 1
+  return sets.filter((s) => s.round == null || byPlace.get(place(s)).slice(-times(s)).includes(s))
+}
