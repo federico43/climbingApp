@@ -2,16 +2,17 @@
 // One row for each block of each session, the ones that were planned and not done too, and
 // one for each strength exercise of a session. Then the gaps: what the data can't tell.
 // Changes nothing. The rows have account names: never commit the output.
-//   node scripts/clean-data/7-clean-table.mjs <raw-YYYY-MM-DD.json> [--leave-out name,name] [--json rows.json]
-import { writeFileSync } from "node:fs"
+//   node scripts/clean-data/7-clean-table.mjs <raw-YYYY-MM-DD.json> [--more more-YYYY-MM-DD.json] [--leave-out name,name] [--json rows.json]
+// --more: the check-ins and the classes (snapshot.mjs --only checkins,classes,class_requests).
+import { readFileSync, writeFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 import { blockColours } from "../session-explorer/shape.mjs"
 import { blockName, colourStep, COLOURS, constraintNames, edgeMm, exerciseNames, inKg, key, TRAINS } from "./names.mjs"
 import { amount, asked, climbed, isLost, minutesPlanned, plansOf } from "./results.mjs"
-import { blockTimes, hoursLate, inScope, intoTrainings, nameOf, readRaw, rightDay, sessionsOut, setsOf, tally } from "./sessions.mjs"
+import { blockTimes, hoursLate, inScope, intoTrainings, local, nameOf, readRaw, rightDay, sessionsOut, setsOf, tally } from "./sessions.mjs"
 
-const { values: o, positionals: [file] } = parseArgs({ allowPositionals: true, options: { "leave-out": { type: "string", default: "" }, json: { type: "string" } } })
-const raw = readRaw(file)
+const { values: o, positionals: [file] } = parseArgs({ allowPositionals: true, options: { "leave-out": { type: "string", default: "" }, json: { type: "string" }, more: { type: "string" } } })
+const raw = readRaw(file), more = o.more ? JSON.parse(readFileSync(o.more, "utf8")).data : {}
 const all = inScope(raw, { leaveOut: o["leave-out"].split(",") }), out = sessionsOut(all), kept = all.filter((x) => !out.has(x))
 const exercise = exerciseNames(raw.data.exercises), plans = plansOf(raw.data.protocol, kept, exercise)
 for (const x of kept) x.day = rightDay(x)
@@ -20,6 +21,16 @@ const byId = (rows) => new Map(rows.map((r) => [r.$id, r])), refs = { projects: 
 const who = (x) => nameOf(raw.users, x.uid), flash = (x) => colourStep(raw.users.get(x.uid)?.flashLevel)
 const monday = (day) => { const t = Date.parse(day); return new Date(t - ((new Date(t).getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10) }
 const mean = (v) => (v.length ? Math.round(10 * v.reduce((a, b) => a + b, 0) / v.length) / 10 : null), number = (v) => { const t = String(v ?? "").trim().replace(",", "."); return /^\d+(\.\d+)?$/.test(t) && Number(t) ? Number(t) : null }
+
+// How rested they came that day, 1 to 5. By the time it was saved, because the check-in
+// takes its date from UTC too.
+const rested = new Map((more.checkins ?? []).map((r) => [`${r.userId}|${local(r.$createdAt).slice(0, 10)}`, Number(r.restRating) || null]))
+// The classes each athlete was in, without the ones they skipped. A training was in class
+// when it lies within half an hour of one (they last two hours and a half).
+const skips = new Set((more.class_requests ?? []).filter((r) => r.kind === "skip" && r.status === "accepted").map((r) => `${r.athleteId}|${r.fromClassId}`))
+const classes = (more.classes ?? []).filter((c) => /^\d{4}-\d\d-\d\d$/.test(c.weekStart)).flatMap((c) => (c.roster ?? []).filter((uid) => !skips.has(`${uid}|${c.$id}`)).map((uid) => ({ uid, start: Date.parse(c.weekStart) + (c.day * 24 + c.start + 5) * 3600e3 })))
+  .map((c) => ({ ...c, day: local(c.start).slice(0, 10) })).filter((c) => kept.some((x) => x.uid === c.uid)).sort((a, b) => a.start - b.start)
+const inClass = (t) => (!classes.length || t.day < classes[0].day || t.sessions.every((x) => x.typed) ? null : classes.some((c) => c.uid === t.uid && t.start < c.start + 3 * 3600e3 && t.end > c.start - 1800e3) ? "Yes" : "No")
 
 // ─── One row for each block ──────────────────────────────────────────────────
 // What the block was about, where its one name doesn't say it. For these the written name does.
@@ -47,7 +58,7 @@ const blocks = [], strength = []
 trainings.forEach((t, i) => {
   let before = 0 // minutes of training done so far that day; null once one of them isn't known
   for (const x of t.sessions) {
-    const times = blockTimes(x), sets = setsOf(x), last = times.map((d) => d.done).lastIndexOf(true), same = { athlete: who(x), day: x.day, week: monday(x.day), training: i + 1, session: x.n }
+    const times = blockTimes(x), sets = setsOf(x), last = times.map((d) => d.done).lastIndexOf(true), same = { athlete: who(x), day: x.day, week: monday(x.day), training: i + 1, session: x.n, rested: rested.get(`${x.uid}|${x.day}`) ?? null, inClass: inClass(t) }
     for (const { j, b, p, place, of } of blocksOf(x)) {
       const time = times[j], entries = x.attempts.filter((a) => j != null && a?.blockIndex === j), own = sets.filter((s) => s.block === j), name = blockName(b, exercise)
       const done = time?.done ? "Yes" : p?.what === "homework" ? "Later" : j != null && isLost(x, j, times) ? "Can't tell" : "No"
@@ -83,4 +94,30 @@ console.log(`  done: ${list(blocks.map((r) => r.done))} | planned: ${list(blocks
 console.log(`  of the ${mine.length} planned: ${list(mine.map((r) => r.done))} | ${list(mine.filter((r) => r.done === "No").map((r) => r.what))}`)
 console.log(`  minutes on ${count(yes, (r) => r.minutes != null)}, minutes before on ${count(yes, (r) => r.before != null)} | sent ${sum(blocks.filter((r) => r.type !== "four_by_four"), "sent")} and ${sum(blocks.filter((r) => r.type === "four_by_four"), "sent")} boulders of a 4x4`)
 console.log(`STRENGTH ${strength.length} rows, ${sum(strength, "sets")} sets`)
-if (o.json) writeFileSync(o.json, JSON.stringify({ blocks, strength, trainings: trainings.length }))
+
+// ─── The gaps ────────────────────────────────────────────────────────────────
+// Blocks climbed for a result, so one without it is a gap. Warm-ups and technique aren't.
+const CLIMBED = new Set(["Project bouldering", "Max bouldering", "Power boulders", "Coordination boulders", "4x4", "Base 1", "Pyramid", "Route exploration", "Density test", "Benchmark", "Slab"])
+// They can't be done without a weight.
+const WEIGHED = new Set(["Edge Lifts", "Bench press", "Bar Row", "Deadlift", "KettleBell Deadlift", "KettleBell Squat", "Weighted pull-ups", "pinch lifts"])
+const LAST = kept.at(-1).day.slice(0, 7), lastMonth = (rows) => rows.filter((r) => r.day.startsWith(LAST)), share = (rows, f) => ({ n: count(rows, f), of: rows.length, last: count(lastMonth(rows), f), lastOf: lastMonth(rows).length })
+const climbing = yes.filter((r) => CLIMBED.has(r.block)), noResult = (r) => r.sent == null, sessions = kept.map((x) => ({ x, day: x.day, late: hoursLate(x) > 1, plan: !!plans.get(x) }))
+const noLevel = [...new Set(kept.map((x) => x.uid))].filter((uid) => !raw.users.get(uid)?.flashLevel), lifts = strength.filter((r) => r.pattern !== "mobility")
+const gaps = {
+  month: LAST,
+  plan: { ...share(sessions, (r) => !r.plan), since: count(sessions, (r) => !r.plan && r.day >= "2026-10-07") },
+  open: { ...share(sessions, (r) => r.late), lost: count(blocks, (r) => r.done === "Can't tell"), early: count(blocks, (r) => r.what === "No times kept yet") },
+  result: { ...share(climbing, noResult), free: count(climbing, (r) => noResult(r) && r.type === "free_session"), kinds: tally(climbing.filter(noResult).map((r) => r.block)) },
+  misses: count(yes, (r) => r.sent != null && r.tried == null), taps: count(yes, (r) => r.block === "Project bouldering" && kept.find((x) => x.n === r.session).attempts.some((a) => a.pe && a.blockIndex != null)),
+  minutes: { ...share(yes, (r) => r.minutes == null), why: tally(yes.filter((r) => r.minutes == null).map((r) => r.how)), may: count(yes, (r) => r.minutes == null && r.day < "2026-05-27") },
+  colour: { ...share(climbing.filter((r) => !noResult(r)), (r) => !r.colour) },
+  flash: { athletes: noLevel.map((uid) => nameOf(raw.users, uid)), sessions: count(kept, (x) => noLevel.includes(x.uid)) },
+  kilos: { ...share(strength.filter((r) => WEIGHED.has(r.exercise)), (r) => r.kg == null), which: tally(strength.filter((r) => WEIGHED.has(r.exercise) && r.kg == null).map((r) => r.exercise)) },
+  effort: share(lifts, (r) => r.effort == null),
+  typed: kept.filter((x) => x.typed).map((x) => x.n),
+  rested: { trainings: count(trainings, (t) => rested.get(`${t.uid}|${t.day}`)), from: [...rested.keys()].map((k) => k.slice(-10)).sort()[0] ?? null, rows: rested.size },
+  // Classes given (until the copy was made) with no training saved that day.
+  classes: ((past) => ({ from: classes[0]?.day ?? null, given: past.length, missing: count(past, (c) => !trainings.some((t) => t.uid === c.uid && t.day === c.day)), inClass: count(trainings, (t) => inClass(t) === "Yes"), alone: count(trainings, (t) => inClass(t) === "No") }))(classes.filter((c) => c.start < Date.parse(raw.takenAt))),
+}
+console.log("GAPS"); for (const [k, v] of Object.entries(gaps)) console.log(`  ${k}: ${JSON.stringify(k === "flash" ? { ...v, athletes: v.athletes.length } : v)}`)
+if (o.json) writeFileSync(o.json, JSON.stringify({ blocks, strength, trainings: trainings.length, gaps }))
