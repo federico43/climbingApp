@@ -110,7 +110,7 @@ export function plannedBlocks(workout, x, { exercise, homework = () => null }) {
     const hw = homework(b, x)
     if (hw?.done) return { ...at, what: "homework" }
     if (j != null && isLost(x, j, times)) return { ...at, what: "unknown" }
-    return { ...at, what: "skipped", how: hw ? "homework, not done yet" : j == null ? "skipped" : hoursLate(x) > 1 && j > lastDone(times) ? "not reached" : "closed within a minute" }
+    return { ...at, what: "skipped", how: hw ? "homework, not done yet" : j == null ? "skipped" : !Number(x.secs[j]) && j > lastDone(times) ? "not reached" : "closed within a minute" }
   })
   return { blocks, added: [...S.keys()].filter((j) => !used.has(j) && times[j].done).map((j) => ({ j, name: name(S[j]), own: ownTask(S[j]) })) }
 }
