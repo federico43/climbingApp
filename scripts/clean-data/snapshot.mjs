@@ -35,7 +35,7 @@ async function rows(table, columns) {
 }
 
 const TABLES = {
-  users: ["$id", "$createdAt", "username", "role", "active", "flashLevel", "gymAccess", "gymId", "dayStatus"], // no emails or push tokens
+  users: ["$id", "$createdAt", "username", "role", "active", "flashLevel", "gymAccess", "gymId"], // no emails or push tokens
   // userId is a relationship: ask for its id.
   workoutsession: ["$id", "$createdAt", "$updatedAt", "userId.$id", "protocol", "attempts", "blockDurations", "protocolId", "planId", "planIndex"],
   protocol: ["*"], training_plans: ["*"], cardio_sessions: ["*"],
