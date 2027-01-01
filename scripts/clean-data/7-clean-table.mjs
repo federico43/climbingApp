@@ -123,4 +123,6 @@ const gaps = {
   classes: { ...share(classes.filter((c) => c.start < Date.parse(raw.takenAt)), (c) => !trainings.some((t) => t.uid === c.uid && t.day === c.day)), inClass: count(trainings, (t) => inClass(t) === "Yes"), alone: count(trainings, (t) => inClass(t) === "No") },
 }
 console.log("GAPS"); for (const [k, v] of Object.entries(gaps)) console.log(`  ${k}: ${JSON.stringify(k === "flash" ? { ...v, athletes: v.athletes.length } : v)}`)
-if (o.json) writeFileSync(o.json, JSON.stringify({ blocks, strength, trainings: trainings.length, gaps }))
+// Each class an athlete was in, and if a training was saved that day.
+const visits = classes.filter((c) => c.start < Date.parse(raw.takenAt)).map((c) => ({ athlete: nameOf(raw.users, c.uid), day: c.day, week: monday(c.day), saved: trainings.some((t) => t.uid === c.uid && t.day === c.day) }))
+if (o.json) writeFileSync(o.json, JSON.stringify({ blocks, strength, trainings: trainings.length, gaps, visits }))
