@@ -74,7 +74,8 @@ trainings.forEach((t, i) => {
       blocks.push({ ...same, place, of, block: name, trains: TRAINS[name] || null, detail: detail(b, entries, own, name), planned, done, what, minutesPlanned: minutesPlanned(b), minutes: minutes && Math.round(minutes),
         before: done !== "Yes" || x.typed || before == null ? null : Math.round(before), asked: did?.planned ?? null, did: did?.done ?? null, tried: result?.tried ?? null, sent: result?.sent ?? null, flashed: result?.flashed ?? null,
         colour: colour && (COLOURS[colour - 1] ?? `Step ${colour}`), againstFlash: colour && flash(x) ? colour - flash(x) : null, type: b.type, how: time?.how ?? null, entries: entries.length })
-      if (done === "Yes" && !x.typed) before = minutes == null || before == null ? null : before + minutes
+      if (done === "Can't tell") before = null
+      else if (done === "Yes" && !x.typed) before = minutes == null || before == null ? null : before + minutes
 
       for (const [one, of] of Map.groupBy(own, (s) => exercise(s.exercise).name)) {
         const e = (b.exercises ?? []).find((e) => [one, exercise(of[0].swappedFrom?.exerciseName).name].includes(exercise(e.name).name)), series = of.some((s) => s.seriesDone != null), { pattern, unit } = exercise(one)
