@@ -55,7 +55,9 @@ const workouts = new Map(raw.data.protocol.map((p) => [p.$id, p])), ownerOf = (p
 const left = raw.data.protocol.flatMap((p) => (parse(p.blocks) ?? []).filter((b) => b.leftAsHomework).map((b) => ({ uid: ownerOf(p), on: b.leftAsHomework.on, key: key(b.blockName), done: done.some((r) => r.x.s.protocolId === p.$id && key(r.b.blockName) === key(b.blockName)) })))
 const homework = (b, x) => left.find((h) => h.uid === x.uid && h.on === x.day && h.key === key(b.blockName)) ?? null
 const linked = kept.filter((x) => x.s.protocolId), plans = linked.map((x) => ({ x, plan: plannedBlocks(workouts.get(x.s.protocolId), x, { exercise, homework }) })).filter((p) => p.plan)
-const planned = plans.flatMap(({ x, plan }) => plan.blocks.map((b) => ({ ...b, x }))), OUTCOMES = ["done", "swapped", "homework", "unknown", "skipped"]
+// A block left as homework comes back as a workout of its own. It was planned once, so
+// it counts where it was left and not again in the session it was done in.
+const planned = plans.flatMap(({ x, plan }) => plan.blocks.filter((b) => !b.block.leftAsHomework).map((b) => ({ ...b, x }))), OUTCOMES = ["done", "swapped", "homework", "unknown", "skipped"]
 const split = (list) => Object.fromEntries(OUTCOMES.map((k) => [k, list.filter((b) => b.what === k).length]))
 console.log(`\nPLANNED ${planned.length} blocks in ${plans.length} sessions (${linked.length} came from a saved workout; ${linked.length - plans.length} without it: deleted or changed later)`, split(planned))
 console.log("  skipped:", tally(planned.filter((b) => b.what === "skipped").map((b) => b.how)).map(([k, n]) => `${k} ${n}`).join(", "), "| swapped:", planned.filter((b) => b.what === "swapped").map((b) => `#${b.x.n} ${b.name} → ${b.as}`).join(", "))
