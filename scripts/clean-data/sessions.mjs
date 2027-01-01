@@ -112,6 +112,21 @@ export function blockTimes(x) {
   })
 }
 
+// The longest stretch of each block without touching the app, in minutes: before its first entry,
+// between two, or after its last. The whole block when nothing was saved in it. The app keeps how
+// long a block took but not when it started, so the workout starts at the latest moment that leaves
+// every entry inside its own block. When there is none (a stop between two blocks), only the
+// stretches between two entries are known.
+export function quietMinutes(x) {
+  const secs = x.blocks.map((_, j) => (Number(x.secs[j]) || 0) * 1000), from = secs.map((_, j) => secs.slice(0, j).reduce((a, s) => a + s, 0))
+  const entries = x.attempts.map((a) => ({ j: a?.blockIndex, t: new Date(a?.timestamp).getTime() })).filter((a) => a.t > 0 && secs[a.j] != null).sort((a, b) => a.t - b.t)
+  const start = Math.min(x.saved - x.total * 1000, ...entries.map((a) => a.t - from[a.j])), fits = entries.every((a) => a.t - from[a.j] - secs[a.j] <= start + 60e3)
+  return secs.map((long, j) => {
+    const own = entries.filter((a) => a.j === j).map((a) => a.t), edges = fits ? [start + from[j], ...own, start + from[j] + long] : own
+    return (own.length ? Math.min(long, Math.max(0, ...edges.slice(1).map((t, i) => t - edges[i]))) : long) / 60e3
+  })
+}
+
 // How long a training lasted: its blocks added up. "full" when the app timed every
 // block done, "at least" when it missed one. "none" when it comes to under 5 minutes
 // a block: the whole training was ticked off or typed in later.

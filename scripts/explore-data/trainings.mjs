@@ -1,10 +1,9 @@
 // One row for each training (one athlete, one visit), from the clean table that
 // scripts/clean-data/7-clean-table.mjs writes with --json. Shared by the scripts here.
 import { readFileSync } from "node:fs"
+import { NOT_CLIMBING } from "../clean-data/names.mjs"
 
 export const WORK = ["Strength", "Conditioning", "Power endurance", "Mental", "Warm-up", "Power", "Technique", "Test", "Mobility", "Cardio"]
-// A training with only these is not climbing, as in step 4 of the cleaning.
-const OFF_WALL = new Set(["strength_conditioning", "intervals"])
 
 export const readClean = (file) => JSON.parse(readFileSync(file, "utf8"))
 export const sum = (v) => v.reduce((a, b) => a + b, 0), mean = (v) => (v.length ? sum(v) / v.length : null)
@@ -19,11 +18,11 @@ export function trainingsOf({ blocks, strength }) {
     return {
       athlete, day, week, training, workouts: new Set(rows.map((b) => b.session)).size, blocks: done.length,
       planned: planned.length || null, plannedDone: planned.length ? planned.filter((b) => b.done === "Yes" || b.done === "Later").length : null,
-      climbing: done.some((b) => !OFF_WALL.has(b.type)) ? "Yes" : "No",
+      climbing: done.some((b) => !NOT_CLIMBING.has(b.trains)) ? "Yes" : "No",
       // Only when the app timed every block of it.
       minutes: timed ? sum(done.map((b) => b.minutes)) : null, per,
       sent: done.some((b) => b.sent != null && b.block !== "4x4") ? sum(done.filter((b) => b.block !== "4x4").map((b) => b.sent ?? 0)) : null,
-      exercises: lifts.length || null, movements: lifts.length ? new Set(lifts.map((s) => s.pattern)).size : null, effort: efforts.length ? Math.round(10 * mean(efforts)) / 10 : null, rested, inClass,
+      exercises: lifts.length || null, movements: lifts.length ? new Set(lifts.map((s) => s.pattern)).size : null, effort: efforts.length ? Math.round(10 * mean(efforts)) / 10 : null, rested, inClass, odd: done.find((b) => b.odd === "Clock left running")?.odd ?? null,
     }
   })
 }

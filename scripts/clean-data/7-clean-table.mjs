@@ -9,7 +9,7 @@ import { parseArgs } from "node:util"
 import { blockColours } from "../session-explorer/shape.mjs"
 import { blockName, colourStep, COLOURS, constraintNames, edgeMm, exerciseNames, inKg, key, TRAINS } from "./names.mjs"
 import { amount, asked, climbed, isLost, minutesPlanned, plansOf } from "./results.mjs"
-import { blockTimes, hoursLate, inScope, intoTrainings, local, nameOf, readRaw, rightDay, sessionsOut, setsOf, tally } from "./sessions.mjs"
+import { blockTimes, hoursLate, inScope, intoTrainings, local, nameOf, quietMinutes, readRaw, rightDay, sessionsOut, setsOf, tally } from "./sessions.mjs"
 
 const { values: o, positionals: [file] } = parseArgs({ allowPositionals: true, options: { "leave-out": { type: "string", default: "" }, json: { type: "string" }, more: { type: "string" } } })
 const raw = readRaw(file), more = o.more ? JSON.parse(readFileSync(o.more, "utf8")).data : {}
@@ -60,7 +60,7 @@ const blocks = [], strength = []
 trainings.forEach((t, i) => {
   let before = 0 // minutes of training done so far that day; null once one of them isn't known
   for (const x of t.sessions) {
-    const times = blockTimes(x), sets = setsOf(x), last = times.map((d) => d.done).lastIndexOf(true), same = { athlete: who(x), day: x.day, week: monday(x.day), training: i + 1, session: x.n, rested: rested.get(`${x.uid}|${x.day}`) ?? null, inClass: inClass(t) }
+    const times = blockTimes(x), quiet = quietMinutes(x), sets = setsOf(x), last = times.map((d) => d.done).lastIndexOf(true), same = { athlete: who(x), day: x.day, week: monday(x.day), training: i + 1, session: x.n, rested: rested.get(`${x.uid}|${x.day}`) ?? null, inClass: inClass(t) }
     for (const { j, b, p, place, of } of blocksOf(x)) {
       const time = times[j], entries = x.attempts.filter((a) => j != null && a?.blockIndex === j), own = sets.filter((s) => s.block === j), name = blockName(b, exercise)
       const done = time?.done ? "Yes" : p?.what === "homework" ? "Later" : j != null && isLost(x, j, times) ? "Can't tell" : "No"
@@ -73,7 +73,7 @@ trainings.forEach((t, i) => {
       const colour = done === "Yes" && !x.typed ? Math.max(0, ...blockColours(b, entries, refs).map(colourStep)) || null : null
       blocks.push({ ...same, place, of, block: name, trains: TRAINS[name] || null, detail: detail(b, entries, own, name), planned, done, what, minutesPlanned: minutesPlanned(b), minutes: minutes && Math.round(minutes),
         before: done !== "Yes" || x.typed || before == null ? null : Math.round(before), asked: did?.planned ?? null, did: did?.done ?? null, tried: result?.tried ?? null, sent: result?.sent ?? null, flashed: result?.flashed ?? null,
-        colour: colour && (COLOURS[colour - 1] ?? `Step ${colour}`), againstFlash: colour && flash(x) ? colour - flash(x) : null, type: b.type, how: time?.how ?? null, entries: entries.length })
+        colour: colour && (COLOURS[colour - 1] ?? `Step ${colour}`), againstFlash: colour && flash(x) ? colour - flash(x) : null, type: b.type, how: time?.how ?? null, entries: entries.length, quiet: minutes && Math.round(quiet[j]), odd: null })
       if (done === "Can't tell") before = null
       else if (done === "Yes" && !x.typed) before = minutes == null || before == null ? null : before + minutes
 
@@ -84,11 +84,30 @@ trainings.forEach((t, i) => {
         const kilos = of.flatMap((s) => [s.weight, s.weightLeft, s.weightRight].map((w) => inKg(w, s.weightUnit))).filter(Boolean), edge = edgeMm(of.find((s) => s.edge)?.edge ?? e?.edge), band = of.find((s) => s.band)?.band
         strength.push({ ...same, exercise: one, pattern, goal: of.find((s) => s.focus)?.focus ?? null, asked: b.rounds ? (e?.series || e?.reps ? `${b.rounds} × ${e.series ? `${e.series} series` : e.reps}` : `${b.rounds} sets`) : null, sets: of.length, each: of.map(said).join(" · "),
           average: mean(of.map(value).filter(Boolean)), unit: series ? "series" : unit, kg: kilos.length ? Math.max(...kilos) : null, setup: [edge && `${edge} mm`, band && `${band} band`].filter(Boolean).join(", ") || null,
-          effort: mean(of.flatMap((s) => [s.rpe, s.rpeLeft, s.rpeRight].map(number)).filter(Boolean)), insteadOf: of[0].swappedFrom ? exercise(of[0].swappedFrom.exerciseName).name : null })
+          effort: mean(of.flatMap((s) => [s.rpe, s.rpeLeft, s.rpeRight].map(number)).filter(Boolean)), insteadOf: of[0].swappedFrom ? exercise(of[0].swappedFrom.exerciseName).name : null, odd: null })
       }
     }
   }
 })
+
+// ─── The odd ones ────────────────────────────────────────────────────────────
+// Values that are probably wrong, found in the third part of Explore (scripts/explore-data/3-odd.mjs).
+// They stay in the table with a mark, so that what comes after can leave them out.
+const at = (v, p) => { const s = [...v].sort((a, b) => a - b), i = p * (s.length - 1), j = Math.floor(i); return s[j] + (s[Math.min(j + 1, s.length - 1)] - s[j]) * (i - j) }
+// A block far longer than its kind: past the highest quarter by three times the middle half. With
+// half an hour or more of it without touching the app, the clock was left running.
+const FAR = 3, QUIET = 30
+for (const own of Map.groupBy(blocks.filter((b) => b.minutes != null), (b) => b.block).values()) {
+  const [low, high] = [0.25, 0.75].map((p) => at(own.map((b) => b.minutes), p))
+  if (own.length >= 15) for (const b of own) if (b.minutes > high + FAR * (high - low)) b.odd = b.quiet >= QUIET ? "Clock left running" : "Very long"
+}
+// A number three times over or under all the others of that day, and not in the last set, where
+// they get tired. Mobility at 2.5 times their own usual number, or 0.4: seconds and reps mixed up.
+const slip = (each) => { const sets = each.split(" · ").map((s) => s.split("/").map(number).filter(Boolean)).filter((v) => v.length), all = sets.flat(); return all.length > 2 && sets.slice(0, -1).flat().some((n) => { const rest = all.toSpliced(all.indexOf(n), 1); return rest.every((m) => m >= 3 * n) || rest.every((m) => n >= 3 * m) }) }
+for (const own of Map.groupBy(strength.filter((s) => s.average != null), (s) => [s.athlete, s.exercise, s.unit].join("|")).values()) {
+  const usual = at(own.map((s) => s.average), 0.5)
+  for (const s of own) s.odd = s.kg && s.kg < 1 ? "Half a kilo" : slip(s.each) ? "One set doesn't fit" : s.pattern === "mobility" && own.length > 2 && (s.average >= 2.5 * usual || s.average <= 0.4 * usual) ? "Seconds and reps mixed" : null
+}
 
 const count = (rows, f) => rows.filter(f).length, sum = (rows, k) => rows.reduce((n, r) => n + (r[k] ?? 0), 0), list = (xs) => tally(xs).map(([k, n]) => `${k} ${n}`).join(", ")
 const yes = blocks.filter((r) => r.done === "Yes"), mine = blocks.filter((r) => r.planned === "Yes")
@@ -97,6 +116,7 @@ console.log(`  done: ${list(blocks.map((r) => r.done))} | planned: ${list(blocks
 console.log(`  of the ${mine.length} planned: ${list(mine.map((r) => r.done))} | ${list(mine.filter((r) => r.done === "No").map((r) => r.what))}`)
 console.log(`  minutes on ${count(yes, (r) => r.minutes != null)}, minutes before on ${count(yes, (r) => r.before != null)} | sent ${sum(blocks.filter((r) => r.type !== "four_by_four"), "sent")} and ${sum(blocks.filter((r) => r.type === "four_by_four"), "sent")} boulders of a 4x4`)
 console.log(`STRENGTH ${strength.length} rows, ${sum(strength, "sets")} sets`)
+console.log(`ODD blocks: ${list(blocks.map((r) => r.odd).filter(Boolean))} | strength: ${list(strength.map((r) => r.odd).filter(Boolean))}`)
 
 // ─── The gaps ────────────────────────────────────────────────────────────────
 // Blocks climbed for a result, so one without it is a gap. Warm-ups and technique aren't.

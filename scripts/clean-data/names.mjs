@@ -54,6 +54,9 @@ export const TRAINS = {
   "4x4": "Power endurance", "Base 1": "Power endurance", Pyramid: "Power endurance",
   "S&C": "Conditioning", Mobility: "Mobility", Cardio: "Cardio", "Density test": "Test", Benchmark: "Test", Other: "",
 }
+// A training with only these is not climbing. A warm-up alone isn't either: part 3 of Explore
+// found 36 trainings that were only a warm-up with S&C or cardio, and counted as climbing.
+export const NOT_CLIMBING = new Set(["Warm-up", "Conditioning", "Mobility", "Cardio"])
 // Whatever the block's type is.
 const ANY_TYPE = lookUp({
   Benchmark: [], "Density test": ["Boulder Density Test"], "Fall practice": ["Falling Practice", "Fear falling"], Cardio: ["HIIT Cardio", "jump Rope", "Jump rope 2"],
