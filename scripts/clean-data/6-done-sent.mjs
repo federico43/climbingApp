@@ -3,9 +3,9 @@
 //   node scripts/clean-data/6-done-sent.mjs <raw-YYYY-MM-DD.json> [--leave-out name,name] [--json rows.json]
 import { writeFileSync } from "node:fs"
 import { parseArgs } from "node:util"
-import { blockName, exerciseNames, key } from "./names.mjs"
-import { amount, climbed, isLost, isTick, minutesPlanned, plannedBlocks } from "./results.mjs"
-import { blockTimes, inScope, parse, readRaw, rightDay, sessionsOut, setsOf, tally } from "./sessions.mjs"
+import { blockName, exerciseNames } from "./names.mjs"
+import { amount, climbed, isLost, isTick, minutesPlanned, plansOf } from "./results.mjs"
+import { blockTimes, inScope, readRaw, rightDay, sessionsOut, setsOf, tally } from "./sessions.mjs"
 
 const { values: o, positionals: [file] } = parseArgs({ allowPositionals: true, options: { "leave-out": { type: "string", default: "" }, json: { type: "string" } } })
 const raw = readRaw(file)
@@ -51,15 +51,13 @@ console.log(`SETS ${sets.length} (${logged} entries, ${logged - sets.length} of 
 console.log(`EXERCISES SWAPPED ${changed.length} sets in ${rows.filter((r) => r.sets.some((s) => s.swappedFrom)).length} blocks: ${tally(changed.map((s) => `${exercise(s.swappedFrom.exerciseName).name} → ${exercise(s.exercise).name}`)).map(([k, n]) => `${k} ${n}`).join(", ")}`)
 
 // ─── Planned against done, since Oct 7 ───────────────────────────────────────
-const workouts = new Map(raw.data.protocol.map((p) => [p.$id, p])), ownerOf = (p) => p.athleteId?.$id ?? p.athleteId
-const left = raw.data.protocol.flatMap((p) => (parse(p.blocks) ?? []).filter((b) => b.leftAsHomework).map((b) => ({ uid: ownerOf(p), on: b.leftAsHomework.on, key: key(b.blockName), done: done.some((r) => r.x.s.protocolId === p.$id && key(r.b.blockName) === key(b.blockName)) })))
-const homework = (b, x) => left.find((h) => h.uid === x.uid && h.on === x.day && h.key === key(b.blockName)) ?? null
-const linked = kept.filter((x) => x.s.protocolId), plans = linked.map((x) => ({ x, plan: plannedBlocks(workouts.get(x.s.protocolId), x, { exercise, homework }) })).filter((p) => p.plan)
+const ownerOf = (p) => p.athleteId?.$id ?? p.athleteId, linked = plansOf(raw.data.protocol, kept, exercise)
+const plans = [...linked].filter(([, plan]) => plan).map(([x, plan]) => ({ x, plan }))
 // A block left as homework comes back as a workout of its own. It was planned once, so
 // it counts where it was left and not again in the session it was done in.
 const planned = plans.flatMap(({ x, plan }) => plan.blocks.filter((b) => !b.block.leftAsHomework).map((b) => ({ ...b, x }))), OUTCOMES = ["done", "swapped", "homework", "unknown", "skipped"]
 const split = (list) => Object.fromEntries(OUTCOMES.map((k) => [k, list.filter((b) => b.what === k).length]))
-console.log(`\nPLANNED ${planned.length} blocks in ${plans.length} sessions (${linked.length} came from a saved workout; ${linked.length - plans.length} without it: deleted or changed later)`, split(planned))
+console.log(`\nPLANNED ${planned.length} blocks in ${plans.length} sessions (${linked.size} came from a saved workout; ${linked.size - plans.length} without it: deleted or changed later)`, split(planned))
 console.log("  skipped:", tally(planned.filter((b) => b.what === "skipped").map((b) => b.how)).map(([k, n]) => `${k} ${n}`).join(", "), "| swapped:", planned.filter((b) => b.what === "swapped").map((b) => `#${b.x.n} ${b.name} → ${b.as}`).join(", "))
 console.log("  added:", tally(plans.flatMap((p) => p.plan.added.map((a) => `${a.own ? "the athlete's own task" : "other"}`))).map(([k, n]) => `${k} ${n}`).join(", "))
 const byKind = [...new Set(tally(planned.map((b) => b.name)).map(([k]) => k))].map((name) => { const of = planned.filter((b) => b.name === name); return { name, planned: of.length, ...split(of) } })
@@ -77,6 +75,6 @@ console.log(`WORKOUTS OF A PLAN since Nov 4: ${places.size} made, ${started.leng
 if (o.json) writeFileSync(o.json, JSON.stringify({
   blocks: { all: rows.length, done: done.length, lost: rows.filter((r) => r.lost).length }, entries: { all: entries.length, success: successes.length, sent: real.length, meaning }, results, finished, minutes,
   sets: { all: sets.length, logged, blank: sets.filter((s) => !numbers(s).length).length, swapped: changed.length, swappedBlocks: rows.filter((r) => r.sets.some((s) => s.swappedFrom)).length },
-  planned: { sessions: plans.length, linked: linked.length, all: planned.length, ...split(planned), byKind, own: sum(plans, (p) => p.plan.added.filter((a) => a.own).length), whole: whole.length, open: open.length }, workouts: { made: places.size, started: started.length, passed: passed.length },
+  planned: { sessions: plans.length, linked: linked.size, all: planned.length, ...split(planned), byKind, own: sum(plans, (p) => p.plan.added.filter((a) => a.own).length), whole: whole.length, open: open.length }, workouts: { made: places.size, started: started.length, passed: passed.length },
   rows: planned.map((b) => ({ n: b.x.n, day: rightDay(b.x), uid: b.x.uid, i: b.i + 1, of: b.of, name: b.name, what: b.what, how: b.how ?? null, as: b.as ?? null })),
 }))

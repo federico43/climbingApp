@@ -47,12 +47,19 @@ export function climbed(block, entries, typed = false) {
 }
 
 // ─── Finished ────────────────────────────────────────────────────────────────
-// How much the block asked for and how much was done. null when it only has a time
-// (climb for 20 minutes), or a project, which ends when it is sent.
+// How much a block asks for. null when it only has a time (climb for 20 minutes), or a
+// project, which ends when it is sent.
+export function asked(block) {
+  const [unit, planned] = { strength_conditioning: ["set", block.rounds * block.exercises?.length], constraint_warmup: ["boulder", block.targetAttempts], four_by_four: ["set", block.sets], sequence: ["go", block.timeLimit ? 0 : block.targetAttempts] }[block?.type] ?? []
+  return planned > 0 ? { unit, planned } : null
+}
+
+// And how much of it was done. null when nothing was logged, or it was typed in later.
 export function amount(block, entries, sets, typed = false) {
-  if (typed || !entries.length || (block?.type !== "constraint_warmup" && entries.length === 1 && isTick(entries[0]))) return null
-  const of = { strength_conditioning: ["set", block.rounds * block.exercises?.length, sets.length], constraint_warmup: ["boulder", block.targetAttempts, entries.length], four_by_four: ["set", block.sets, entries.length], sequence: ["go", block.timeLimit ? 0 : block.targetAttempts, entries.length] }[block?.type]
-  return of?.[1] > 0 ? { unit: of[0], planned: of[1], done: of[2], finished: of[2] >= of[1] } : null
+  const of = asked(block)
+  if (!of || typed || !entries.length || (block.type !== "constraint_warmup" && entries.length === 1 && isTick(entries[0]))) return null
+  const done = block.type === "strength_conditioning" ? sets.length : entries.length
+  return { ...of, done, finished: done >= of.planned }
 }
 
 // The minutes a block was given, all its parts together. null when it had no limit.
@@ -90,7 +97,7 @@ export const isLost = (x, j, times = blockTimes(x)) => !times[j].done && !Number
 //   homework  left as homework, and done later
 //   unknown   the app lost it (isLost)
 //   skipped   not done: skipped, not reached, or closed within a minute
-// `homework(block, x)` gives the row that the block was left in, and whether it was done.
+// `homework(block, x)` says if the block was left that day, and the session it was done in.
 export function plannedBlocks(workout, x, { exercise, homework = () => null }) {
   const P = parse(workout?.blocks) ?? []
   if (!P.length) return null
@@ -108,9 +115,21 @@ export function plannedBlocks(workout, x, { exercise, homework = () => null }) {
     const j = to.get(i), at = { i, j: j ?? null, of: P.length, block: b, name: name(b) }
     if (j != null && times[j].done) return { ...at, what: swapped.has(i) ? "swapped" : "done", as: name(S[j]) }
     const hw = homework(b, x)
-    if (hw?.done) return { ...at, what: "homework" }
+    if (hw?.done) return { ...at, what: "homework", later: hw.done }
     if (j != null && isLost(x, j, times)) return { ...at, what: "unknown" }
     return { ...at, what: "skipped", how: hw ? "homework, not done yet" : j == null ? "skipped" : !Number(x.secs[j]) && j > lastDone(times) ? "not reached" : "closed within a minute" }
   })
   return { blocks, added: [...S.keys()].filter((j) => !used.has(j) && times[j].done).map((j) => ({ j, name: name(S[j]), own: ownTask(S[j]) })) }
+}
+
+// The same for every session that came from a saved workout: a Map, session to blocks
+// (null when the workout is gone or was changed).
+export function plansOf(workouts, sessions, exercise) {
+  const byId = new Map(workouts.map((w) => [w.$id, w]))
+  const left = workouts.flatMap((w) => (parse(w.blocks) ?? []).filter((b) => b.leftAsHomework).map((b) => ({
+    uid: w.athleteId?.$id ?? w.athleteId, on: b.leftAsHomework.on, key: key(b.blockName),
+    done: sessions.find((x) => x.s.protocolId === w.$id && blockTimes(x).some((t) => t.done && key(t.name) === key(b.blockName))) ?? null,
+  })))
+  const homework = (b, x) => left.find((h) => h.uid === x.uid && h.on === x.day && h.key === key(b.blockName)) ?? null
+  return new Map(sessions.filter((x) => x.s.protocolId).map((x) => [x, plannedBlocks(byId.get(x.s.protocolId), x, { exercise, homework })]))
 }

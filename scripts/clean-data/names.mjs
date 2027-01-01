@@ -32,11 +32,14 @@ const EXERCISES = lookUp({
 // No longer in the library, so their movement pattern is kept here.
 const RETIRED = { "explosive pull-ups": "pull_vertical", "Bar Row": "pull_horizontal", "Campus board": "carry_grip" }
 
+// Reps in the library, but held for 30 to 45 seconds.
+const HELD = new Set(["deepsquat", "kneelinglungestretch"])
+
 export function exerciseNames(library) {
   const inLibrary = new Map(library.map((e) => [key(e.name), e])), retired = lookUp(Object.fromEntries(Object.keys(RETIRED).map((n) => [n, []])))
   return (written) => {
     const k = key(EXERCISES.get(key(written)) ?? written), row = inLibrary.get(k), old = retired.get(k)
-    return { name: tidy(row?.name ?? old ?? written), pattern: row?.movementType ?? RETIRED[old] ?? null, known: !!(row || old) }
+    return { name: tidy(row?.name ?? old ?? written), pattern: row?.movementType ?? RETIRED[old] ?? null, unit: HELD.has(k) || row?.unit === "seconds" ? "seconds" : "reps", known: !!(row || old) }
   }
 }
 
@@ -105,7 +108,7 @@ export const colourStep = (saved) => ["orange", "blue", "green", "yellow", "red"
 const WALLS = lookUp({ Slab: [], Vertical: ["placa1", "placa2", "vertical_wall_1", "vertical_wall_2"], Overhang: ["desplome"] })
 export const wallName = (saved) => WALLS.get(key(saved)) ?? null
 
-// Names whose match is a guess, for the coach to confirm. Take one out once he has.
+// Names whose match was a guess. The coach has seen these eight and left them (2026-12-31).
 export const TO_CONFIRM = [
   "shoulder stretch", "Standing Hamstring stretch", "ladder jumps", "High step", "hangBoard", "Salto con mancuerna", "Exploration session", "project sequence in spraywall",
 ]
