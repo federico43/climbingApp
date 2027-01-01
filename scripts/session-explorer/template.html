@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Session explorer</title>
+<meta name="claude:search" content="Interactive explorer of saved climbing workouts. Group sessions by block type, block, movement pattern, exercise, athlete, length, month or weekday, filter them, and open any session to see its blocks and minutes. Calendar heat map by month, athletes-by-month heat map, bar chart, session length histogram and a session list; a training log dashboard.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800;900&family=JetBrains+Mono:wght@600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f1f0,#0e0c12);--ink:light-dark(#1d1430,#f1ece4);--muted:light-dark(#5e5866,#b9b0c6);--bar:light-dark(#3a1572,#c3a8ff);--track:light-dark(#e3e0e4,#211c2b);--line:light-dark(#d3cfd6,#352e42);--mint:#8ad6a2}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1120px;margin:auto;padding:28px 16px 64px}
+h1{font-weight:900;font-size:clamp(34px,6vw,52px);line-height:1;margin:0 0 6px}
+h2{font-weight:800;font-size:21px;margin:0}
+p{margin:0}.muted{color:var(--muted);font-size:14px}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:22px 0 12px}
+label{display:grid;gap:4px;font-size:13px;font-weight:600;color:var(--muted)}
+select,input[type=date]{width:100%;height:44px;font:600 16px Archivo,sans-serif;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:0 10px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-content:space-between}
+.check{display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px}
+.check input{width:20px;height:20px;accent-color:var(--bar)}
+.link{text-decoration:underline;font-weight:600;min-height:44px;font-size:14px}
+.figs{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;border-block:2px solid var(--ink);padding:16px 0;margin:8px 0 30px}
+.figs b{display:block;font-weight:900;font-size:clamp(26px,5vw,40px);line-height:1.05}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.pick button{min-height:44px;padding:0 14px;border:1.5px solid var(--line);border-radius:22px;font-weight:600;font-size:15px}
+.pick button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pick button:disabled{opacity:.4;cursor:default}
+.bar{display:grid;grid-template-columns:minmax(96px,210px) 1fr 74px;gap:12px;align-items:center;width:100%;min-height:44px;text-align:start;padding:0}
+.bar:hover .fill{opacity:.8}
+.bar .n{font-weight:600;font-size:15px;line-height:1.2;overflow-wrap:anywhere}
+.track{height:18px;background:var(--track);border-radius:0 4px 4px 0}
+.fill{display:block;height:100%;background:var(--bar);border-radius:0 4px 4px 0;min-width:2px}
+.v{text-align:end;font-weight:800;font-variant-numeric:tabular-nums}
+section{margin-bottom:44px}
+.hist{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-top:14px}
+.hist button{display:grid;grid-template-rows:22px 130px auto;text-align:center;padding:0;font-size:13px}
+.hist .col{display:flex;align-items:end;border-bottom:1.5px solid var(--ink)}
+.hist .fill{width:100%;border-radius:4px 4px 0 0;min-height:0}
+.hist b{font-weight:800}
+.hist span.l{padding-top:6px;color:var(--muted);line-height:1.2}
+.hist [aria-pressed=true] .l{color:var(--ink);font-weight:800;text-decoration:underline}
+[data-l="0"]{--c:var(--track)}[data-l="1"]{--c:color-mix(in srgb,var(--bar) 24%,var(--track))}[data-l="2"]{--c:color-mix(in srgb,var(--bar) 45%,var(--track))}[data-l="3"]{--c:color-mix(in srgb,var(--bar) 76%,var(--track))}[data-l="4"]{--c:var(--bar)}
+.cell{background:var(--c);border-radius:4px;padding:0;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;display:grid;place-items:center}
+.cell[data-l="0"]{color:var(--muted);cursor:default}.cell[data-l="3"],.cell[data-l="4"]{color:var(--bg)}
+.cell[aria-pressed=true]{outline:3px solid var(--mint);outline-offset:1px}
+.months{display:grid;grid-template-columns:repeat(auto-fill,minmax(232px,1fr));gap:26px 28px}
+.months h3{display:flex;justify-content:space-between;font-size:16px;font-weight:800;margin:0 0 6px}
+.months h3 span{font-weight:400;font-size:14px;color:var(--muted)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.cal i{font-style:normal;font-size:13px;color:var(--muted);text-align:center}
+.cal .cell{aspect-ratio:1}
+.grid{display:grid;gap:3px;align-items:center;overflow-x:auto;padding:4px}
+.grid .cell{height:36px;min-width:26px;font-size:14px}.grid .h{font-size:13px;color:var(--muted);text-align:center}
+.grid .n{font-size:14px;font-weight:600;overflow-wrap:anywhere;line-height:1.15;padding-right:6px}
+.nav{display:flex;align-items:center;gap:8px;margin:4px 0 12px}
+.nav b{font-weight:800;font-size:21px;min-width:112px;text-align:center}
+.nav button{width:44px;height:44px;border:1.5px solid var(--line);border-radius:22px;font-size:20px;font-weight:800}.nav button:disabled{opacity:.35;cursor:default}
+.big{gap:5px}.big .cell{aspect-ratio:auto;min-height:88px;display:block;justify-items:start;align-content:start;padding:7px 8px;text-align:start;font-size:16px;font-weight:800;overflow:hidden}
+.big small{display:block;font-size:13px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}
+.big .chip{border-radius:5px;padding:2px 6px;margin:4px 0;font-weight:800;background:var(--p);max-width:100%;color:var(--o);box-shadow:0 0 0 1.5px var(--bg)}
+.big .many{background:var(--bg);color:var(--ink)}.many i{display:inline-block;width:11px;height:11px;border-radius:6px;margin:0 0 -1px 3px;box-shadow:0 0 0 1px var(--line)}
+.dot{display:inline-block;width:12px;height:12px;border-radius:6px;background:var(--p);box-shadow:0 0 0 1px var(--line);margin-right:5px}
+.cell.band{background:linear-gradient(to right,var(--g)) bottom/100% 45% no-repeat,var(--c);color:var(--ink);place-items:start center}
+.did{display:none;list-style:none;margin:14px 0 0;padding:0}.did li{padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}.did b{display:inline-block;width:104px}
+@media(max-width:620px){.big .cell{min-height:46px;text-align:center;padding:4px;justify-items:stretch}.big small{display:none}.big .chip{display:block;height:9px;padding:0;font-size:0;border-radius:3px;background:linear-gradient(to right,var(--g))}.many i{display:none}.did{display:block}}
+.key{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 0 16px;font-size:14px;color:var(--muted)}
+.key span{display:flex;align-items:center;gap:6px}.key i{width:16px;height:16px;border-radius:4px;background:var(--c)}
+details{border-bottom:1px solid var(--line)}
+summary{display:grid;grid-template-columns:108px minmax(90px,170px) 1fr 74px;gap:12px;align-items:center;min-height:52px;padding:8px 0;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary .d{font:600 13px JetBrains Mono,monospace}
+summary .w{font-weight:800}summary .b{font-size:14px;color:var(--muted)}
+details ul{margin:0;padding:0 0 14px;list-style:none}
+details li{display:grid;grid-template-columns:1fr auto;gap:12px;padding:5px 0;font-size:15px}
+details li small{display:block;color:var(--muted);font-size:13px}
+@media(max-width:620px){.figs{grid-template-columns:1fr 1fr}.bar{grid-template-columns:112px 1fr 62px;gap:10px}summary{grid-template-columns:1fr auto}summary .d{grid-row:1;grid-column:1}summary .v{grid-row:1;grid-column:2}summary .w,summary .b{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<main>
+<h1>Session explorer</h1>
+<p class="muted" id="sub"></p>
+<div class="filters">
+<label>Athlete<select id="fA"></select></label>
+<label>Exercise<select id="fE"></select></label>
+<label>Movement pattern<select id="fP"></select></label>
+<label>Block type<select id="fT"></select></label>
+<label>Boulder colour<select id="fK"></select></label>
+<label>Block<select id="fN"></select></label>
+<label>Session length<select id="fL"></select></label>
+<label>From<input type="date" id="fFrom"></label>
+<label>To<input type="date" id="fTo"></label>
+</div>
+<div class="row"><label class="check"><input type="checkbox" id="fC">Include coach accounts</label><button class="link" id="reset">Clear filters</button></div>
+<div class="figs" id="figs" aria-live="polite"></div>
+
+<section>
+<h2 id="heatTitle"></h2>
+<div class="pick" id="heatBy" role="group" aria-label="Heat map view"><button data-k="month" aria-pressed="true">One month</button><button data-k="days" aria-pressed="false">All months</button><button data-k="people" aria-pressed="false">Athletes by month</button></div>
+<div class="key" id="heatKey"></div>
+<div class="nav" id="nav"><button id="prev" aria-label="Previous month">&#8249;</button><b id="navName"></b><button id="next" aria-label="Next month">&#8250;</button></div>
+<div id="heat"></div>
+</section>
+
+<section>
+<h2 id="chartTitle"></h2>
+<div class="pick" id="by" role="group" aria-label="Group by"></div>
+<div class="pick" id="measure" role="group" aria-label="Measure"></div>
+<p class="muted" id="hint"></p>
+<div id="bars"></div>
+<button class="link" id="allBars" hidden></button>
+</section>
+
+<section>
+<h2>How long sessions last</h2>
+<p class="muted" id="histNote"></p>
+<div class="hist" id="hist"></div>
+</section>
+
+<section>
+<div class="row"><h2 id="listTitle"></h2><label>Sort by<select id="sort"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="long">Longest first</option><option value="short">Shortest first</option><option value="blocks">Most blocks first</option></select></label></div>
+<div id="list"></div>
+<button class="link" id="more" hidden></button>
+</section>
+</main>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+{
+const D=JSON.parse(document.getElementById('data').textContent),$=i=>document.getElementById(i)
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const TYPE={project_bouldering:'Project bouldering',constraint_warmup:'Constraint warm-up',strength_conditioning:'Strength & conditioning',sequence:'Sequence',exploration_session:'Boulder Logger',route_exploration:'Route exploration',free_session:'Free session',four_by_four:'4x4',intervals:'Intervals'}
+const typeName=i=>TYPE[D.types[i]]||D.types[i].replace(/_/g,' ').replace(/^./,c=>c.toUpperCase())
+// Labels from utils/movementTypes.ts
+const PATTERN={pull_vertical:'Pull (vertical)',pull_horizontal:'Pull (horizontal)',carry_grip:'Fingers / grip','':'No pattern set'}
+const PAT=[...new Set(D.patterns)],patOf=D.patterns.map(p=>PAT.indexOf(p)),patName=i=>PATTERN[PAT[i]]??PAT[i].replace(/_/g,' ').replace(/^./,c=>c.toUpperCase())
+// Boulder colours: [name, swatch, position on the scale]
+const COL=D.colours||[],swatch=c=>`--p:${COL[c][1]};--o:${parseInt(COL[c][1].slice(1,3),16)*.299+parseInt(COL[c][1].slice(3,5),16)*.587+parseInt(COL[c][1].slice(5),16)*.114>153?'#1D1430':'#F2F1F0'}`
+const hardest=cs=>[...new Set(cs)].sort((a,b)=>COL[b][2]-COL[a][2])
+// One colour's stripes: "red 0% 50%,green 50% 100%"
+const stripes=c=>c.map((k,i)=>`${COL[k][1]} ${i/c.length*100}% ${(i+1)/c.length*100}%`).concat(c.length>1?[]:[`${COL[c[0]][1]} 100%`]).join(',')
+const DAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'],MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+const LEN=[['Under 15 min',0,15,'<15'],['15 to 30 min',15,30,'15-30'],['30 to 45 min',30,45,'30-45'],['45 to 60 min',45,60,'45-60'],['60 to 75 min',60,75,'60-75'],['75 to 90 min',75,90,'75-90'],['90 min to 2 h',90,120,'90-120'],['Over 2 h',120,1e9,'120+']]
+// Over 4 hours the clock was most likely left running: such a session counts, its time doesn't.
+const MAX=14400
+const S=D.sessions.map(([a,date,time,blocks])=>{
+  const raw=blocks.reduce((n,b)=>n+b[2],0),secs=raw>MAX?0:raw,m=secs/60
+  return {a,date,time,secs,raw,blocks:blocks.map(([t,n,s,ex,c=[]])=>({t,n,s:raw>MAX?0:s,ex,c:c.map(k=>COL.findIndex(x=>x[0]===COL[k][0]&&x[1]===COL[k][1]))})),len:secs?LEN.findIndex(l=>m>=l[1]&&m<l[2]):-1,day:(new Date(date+'T12:00Z').getUTCDay()+6)%7}
+})
+const st={heat:'month',m:null,by:'type',measure:'count',shown:20,all:false}
+const BY=[['type','Block type'],['name','Block'],['pattern','Movement pattern'],['ex','Exercise'],['colour','Boulder colour'],['athlete','Athlete'],['len','Session length'],['month','Month'],['day','Weekday']]
+const MEAS=[['count','Times done'],['time','Total time'],['median','Typical length']]
+const median=v=>{if(!v.length)return 0;const s=[...v].sort((a,b)=>a-b),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2}
+const dur=s=>{const m=Math.round(s/60);return m<60?m+' min':Math.floor(m/60)+' h'+(m%60&&m<6000?' '+m%60:'')}
+const nice=d=>{const x=d.split('-');return MON[x[1]-1]+' '+ +x[2]}
+const plural=(n,w)=>n.toLocaleString('en')+' '+w+(n===1?'':'s')
+const opts=(id,first,items)=>{$(id).innerHTML=`<option value="">${first}</option>`+items.map(([v,l])=>`<option value="${v}">${esc(l)}</option>`).join('')}
+const sorted=(arr,f=x=>x)=>arr.map((x,i)=>[i,f(x,i)]).sort((a,b)=>a[1].localeCompare(b[1]))
+opts('fA','All athletes',sorted(D.athletes,x=>x.name+(x.coach?' (coach)':'')))
+opts('fT','All types',sorted(D.types,(x,i)=>typeName(i)))
+opts('fN','All blocks',sorted(D.names));opts('fP','All patterns',sorted(PAT,(x,i)=>patName(i)))
+// The exercise list only offers the picked pattern's exercises.
+function exerciseOptions(){
+  const p=val('fP'),e=val('fE')
+  opts('fE','All exercises',sorted(D.exercises).filter(([i])=>p===null||patOf[i]===p))
+  if(e!==null&&(p===null||patOf[e]===p))$('fE').value=e
+}
+const usedCols=hardest(S.flatMap(s=>s.blocks.flatMap(b=>b.c))).reverse(),colouredTypes=new Set(S.flatMap(s=>s.blocks.filter(b=>b.c.length).map(b=>b.t)))
+opts('fK','All colours',usedCols.map(c=>[c,COL[c][0]]))
+opts('fL','Any length',[...LEN.map((l,i)=>[i,l[0]]),[-1,'No time saved']])
+const val=i=>$(i).value===''?null:+$(i).value
+exerciseOptions()
+const dates=S.map(s=>s.date).sort(),pad=n=>String(n).padStart(2,'0')
+const MONTHS=[];for(let [y,m]=dates[0].split('-').map(Number);`${y}-${pad(m)}`<=dates[dates.length-1].slice(0,7);m===12?(y++,m=1):m++)MONTHS.push(`${y}-${pad(m)}`)
+const lastDay=k=>new Date(Date.UTC(+k.slice(0,4),+k.slice(5),0)).getUTCDate(),monthName=k=>MON[k.slice(5)-1]+' '+k.slice(0,4)
+// The heat map keeps showing every month: the date filter only marks its cell.
+function drawHeat(rows,from,to,who,thing,exOn,blockOn,about,colourOn){
+  const n=new Map(),inc=k=>n.set(k,(n.get(k)||0)+1),get=k=>n.get(k)||0
+  for(const {s} of rows){inc(s.date);inc(s.date.slice(0,7));inc(s.a+'|'+s.date.slice(0,7));inc('p'+s.a)}
+  const best=MONTHS.reduce((a,b)=>get(b)>get(a)?b:a)
+  $('heatTitle').textContent=get(best)?`${monthName(best)} was the busiest month: ${plural(get(best),'session')}`:'No sessions match these filters'
+  // One exercise or pattern picked: say on how many days, and the last one.
+  const on=[...new Set(rows.map(x=>x.s.date))].sort()
+  if(about&&on.length)$('heatTitle').textContent=`${who===null?'':D.athletes[who].name+', '}${about}: done on ${plural(on.length,'day')}, last on ${nice(on[on.length-1])}`
+  for(const b of $('heatBy').children)b.setAttribute('aria-pressed',b.dataset.k===st.heat)
+  // Opens on the last month that has the picked exercise; the arrows move it.
+  if(!st.m)st.m=on.length?on[on.length-1].slice(0,7):MONTHS[MONTHS.length-1]
+  const one=st.heat==='month',mi=MONTHS.indexOf(st.m)
+  $('nav').style.display=one?'':'none';$('navName').textContent=monthName(st.m);$('prev').disabled=mi<=0;$('next').disabled=mi>=MONTHS.length-1
+  if(one&&about&&on.length){const k=on.filter(d=>d.startsWith(st.m));$('heatTitle').textContent=`${who===null?'':D.athletes[who].name+', '}${about} in ${monthName(st.m)}: ${k.length?plural(k.length,'day'):'no days, last on '+nice(on[on.length-1])}`}
+  const people=[...new Set(rows.map(x=>x.s.a))].sort((a,b)=>get('p'+b)-get('p'+a))
+  const top=Math.max(4,...people.flatMap(a=>MONTHS.map(m=>get(a+'|'+m)))),step=i=>Math.floor(top*i/4)
+  const days=st.heat!=='people',level=v=>!v?0:days&&thing?4:days?v<3?v:v<5?3:4:Math.min(4,[1,2,3,4].find(i=>v<=step(i)))
+  const range=i=>{const a=step(i-1)+1,b=step(i);return a===b?a:a+' to '+b}
+  $('heatKey').innerHTML=days&&thing?`<span><i data-l="4"></i>Did ${esc(thing)}</span><span><i data-l="0"></i>Didn't</span>`:(days?['No sessions','1 session','2','3 to 4','5 or more']:['No sessions',range(1)+' in the month',range(2),range(3),range(4)]).map((l,i)=>`<span><i data-l="${i}"></i>${l}</span>`).join('')
+  // The colours climbed: with a block filter on, only in the matching blocks.
+  // `colourOn`: a type with colours, or a colour, is picked, so the cells
+  // step back and the colours lead.
+  const colsIn=b=>b.c.filter(c=>val('fK')===null||c===val('fK')),colsOf=x=>(blockOn?x.hit:x.s.blocks).flatMap(colsIn)
+  const seen=days?hardest(rows.filter(x=>!one||x.s.date.startsWith(st.m)).flatMap(colsOf)).reverse():[]
+  if(days&&colourOn)$('heatKey').innerHTML='<span><i data-l="1"></i>Day done</span>'
+  if(seen.length&&(one||colourOn))$('heatKey').innerHTML+='<span>Boulder colour:</span>'+seen.map(c=>`<span><i style="background:${COL[c][1]};box-shadow:0 0 0 1px var(--line)"></i>${esc(COL[c][0])}</span>`).join('')
+  const cell=(v,text,name,data,on,band='')=>`<button class="cell${band&&' band'}" ${band&&`style="--g:${band}"`} data-l="${v&&colourOn&&days?1:level(v)}" ${data} title="${esc(name)}: ${plural(v,'session')}" aria-label="${esc(name)}: ${plural(v,'session')}" aria-pressed="${on}" ${v?'':'disabled'}>${text}</button>`
+  if(one){
+    const m=st.m,gap=(new Date(m+'-01T12:00Z').getUTCDay()+6)%7,by=new Map()
+    for(const x of rows)if(x.s.date.startsWith(m)){if(!by.has(x.s.date))by.set(x.s.date,[]);by.get(x.s.date).push(x)}
+    const exs=x=>[...new Set(x.hit.flatMap(b=>b.ex).filter(exOn))].map(e=>D.exercises[e])
+    // All athletes: who trained. One athlete: what they did.
+    // Whatever has boulder colours goes first, wearing them.
+    const what=xs=>{
+      const m=new Map(),put=(t,c=[])=>m.set(t,[...(m.get(t)||[]),...c])
+      for(const x of xs){
+        if(who===null)put(D.athletes[x.s.a].name,colsOf(x))
+        else if(thing)for(const t of exs(x))put(t)
+        else for(const b of blockOn?x.hit:x.s.blocks)put(D.names[b.n],colsIn(b))
+      }
+      return[...m].map(([t,c])=>({t,c:hardest(c)})).sort((a,b)=>!a.c.length-!b.c.length)
+    }
+    const line=w=>!w.c.length?`<small>${esc(w.t)}</small>`:`<small class="chip${w.c.length>1?' many':''}" style="${swatch(w.c[0])};--g:${stripes(w.c)}">${esc(w.t)}${w.c.length>1?w.c.map(c=>`<i style="background:${COL[c][1]}"></i>`).join(''):''}</small>`
+    const lines=xs=>{const w=what(xs);return w.slice(0,4).map(line).join('')+(w.length>4?`<small>+${w.length-4} more</small>`:'')}
+    $('heat').innerHTML=`<div class="cal big">${[...'MTWTFSS'].map(d=>`<i>${d}</i>`).join('')}${'<b></b>'.repeat(gap)}${Array.from({length:lastDay(m)},(_,i)=>{const d=m+'-'+pad(i+1),xs=by.get(d)||[];return cell(xs.length,(i+1)+lines(xs),nice(d),`data-d="${d}"`,from===d&&to===d)}).join('')}</div><ul class="did">${[...by].sort((a,b)=>a[0].localeCompare(b[0])).map(([d,xs])=>`<li><b>${DAYS[xs[0].s.day].slice(0,3)} ${nice(d)}</b>${what(xs).map(w=>w.c.map(c=>`<span class="dot" style="${swatch(c)}"></span>`).join('')+esc(w.t+(w.c.length?' ('+w.c.map(c=>COL[c][0]).join(', ')+')':''))).join(', ')}</li>`).join('')}</ul>`
+    return
+  }
+  const dayCols=new Map();for(const x of rows)dayCols.set(x.s.date,[...(dayCols.get(x.s.date)||[]),...colsOf(x)])
+  const bandOf=d=>{const c=hardest(dayCols.get(d)||[]);return c.length?stripes(c):''}
+  $('heat').innerHTML=days?`<div class="months">${MONTHS.map(m=>{
+    const gap=(new Date(m+'-01T12:00Z').getUTCDay()+6)%7
+    return `<div><h3>${monthName(m)}<span>${plural(get(m),'session')}</span></h3><div class="cal">${[...'MTWTFSS'].map(d=>`<i>${d}</i>`).join('')}${'<b></b>'.repeat(gap)}${Array.from({length:lastDay(m)},(_,i)=>{const d=m+'-'+pad(i+1);return cell(get(d),i+1,nice(d),`data-d="${d}"`,from===d&&to===d,colourOn?bandOf(d):'')}).join('')}</div></div>`}).join('')}</div>`
+  :`<div class="grid" style="grid-template-columns:minmax(84px,170px) repeat(${MONTHS.length},minmax(26px,1fr))"><span></span>${MONTHS.map(m=>`<span class="h">${MON[m.slice(5)-1]}</span>`).join('')}${people.map(a=>`<span class="n">${esc(D.athletes[a].name)}</span>`+MONTHS.map(m=>{const v=get(a+'|'+m);return cell(v,v||'',D.athletes[a].name+', '+monthName(m),`data-a="${a}" data-m="${m}"`,who===a&&from===m+'-01'&&to===m+'-'+lastDay(m))}).join('')).join('')}</div>`
+}
+function draw(){
+  const f={a:val('fA'),t:val('fT'),n:val('fN'),p:val('fP'),e:val('fE'),k:val('fK'),l:val('fL')},from=$('fFrom').value,to=$('fTo').value,coach=$('fC').checked
+  const exOn=e=>(f.e===null||e===f.e)&&(f.p===null||patOf[e]===f.p)
+  const blockOn=f.t!==null||f.n!==null||f.p!==null||f.e!==null||f.k!==null
+  const match=b=>(f.t===null||b.t===f.t)&&(f.n===null||b.n===f.n)&&(f.e===null&&f.p===null||b.ex.some(exOn))&&(f.k===null||b.c.includes(f.k))
+  const inDates=s=>(!from||s.date>=from)&&(!to||s.date<=to)
+  const every=S.filter(s=>f.a!==null?s.a===f.a:coach||!D.athletes[s.a].coach).map(s=>({s,hit:s.blocks.filter(match)})).filter(x=>!blockOn||x.hit.length)
+  const base=every.filter(x=>inDates(x.s))
+  const rows=base.filter(x=>f.l===null||x.s.len===f.l)
+  // With a block filter on, time means the time in the matching blocks.
+  const timeOf=x=>blockOn?x.hit.reduce((n,b)=>n+b.s,0):x.s.secs
+  const thing=f.e!==null?D.exercises[f.e]:f.p!==null?patName(f.p):'',kind=f.n!==null?D.names[f.n]:f.t!==null?typeName(f.t):''
+  const about=thing||[f.k!==null?COL[f.k][0]:'',kind||(f.k!==null?'boulders':'')].filter(Boolean).join(' · ').replace(' · boulders',' boulders')
+  const colourOn=!thing&&(f.k!==null||colouredTypes.has(f.t))
+  drawHeat(every.filter(x=>f.l===null||x.s.len===f.l),from,to,f.a,thing,exOn,blockOn,about,colourOn)
+  const times=rows.map(timeOf).filter(Boolean)
+  const what=blockOn?'in these blocks':'per session'
+  $('figs').innerHTML=[[rows.length.toLocaleString('en'),'sessions'],[new Set(rows.map(x=>x.s.a)).size,'people'],[times.length?dur(median(times)):'-','typical time '+what],[times.length?dur(times.reduce((a,b)=>a+b,0)):'-','total time '+(blockOn?what:'saved')]].map(([b,l])=>`<div><b>${b}</b><span class="muted">${l}</span></div>`).join('')
+  const byEx=['ex','pattern','colour'].includes(st.by)
+  if(byEx&&st.measure!=='count')st.measure='count'
+  $('by').innerHTML=BY.map(([k,l])=>`<button data-k="${k}" aria-pressed="${st.by===k}">${l}</button>`).join('')
+  $('measure').innerHTML=MEAS.map(([k,l])=>`<button data-k="${k}" aria-pressed="${st.measure===k}" ${byEx&&k!=='count'?'disabled':''}>${k==='count'&&!['type','name','ex','pattern','colour'].includes(st.by)?'Sessions':l}</button>`).join('')
+  const G=new Map(),add=(k,t)=>{let g=G.get(k);if(!g)G.set(k,g={n:0,t:[]});g.n++;if(t)g.t.push(t)}
+  for(const x of rows){
+    if(st.by==='type'||st.by==='name'){const m=new Map();for(const b of x.hit){const k=st.by==='type'?b.t:b.n;m.set(k,(m.get(k)||0)+b.s)}for(const[k,t]of m)add(k,t)}
+    else if(st.by==='colour'){for(const k of new Set(x.hit.flatMap(b=>b.c)))if(f.k===null||k===f.k)add(k,0)}
+    else if(byEx){for(const k of new Set(x.hit.flatMap(b=>b.ex).filter(exOn).map(e=>st.by==='ex'?e:patOf[e])))add(k,0)}
+    else add({athlete:x.s.a,len:x.s.len,month:x.s.date.slice(0,7),day:x.s.day}[st.by],timeOf(x))
+  }
+  const label={type:typeName,name:i=>D.names[i],ex:i=>D.exercises[i],colour:i=>COL[i][0],pattern:patName,athlete:i=>D.athletes[i].name,len:i=>i<0?'No time saved':LEN[i][0],month:k=>MON[k.slice(5)-1]+' '+k.slice(0,4),day:i=>DAYS[i]}[st.by]
+  let g=[...G].map(([k,x])=>({k,n:x.n,timed:x.t.length,v:st.measure==='count'?x.n:st.measure==='time'?x.t.reduce((a,b)=>a+b,0):median(x.t)})).filter(x=>x.v>0)
+  const ordered=['len','month','day','colour'].includes(st.by)
+  g.sort(ordered?(a,b)=>st.by==='month'?a.k.localeCompare(b.k):st.by==='colour'?COL[a.k][2]-COL[b.k][2]:(a.k<0?99:a.k)-(b.k<0?99:b.k):(a,b)=>b.v-a.v||b.n-a.n)
+  const max=Math.max(1,...g.map(x=>x.v)),top=g.reduce((a,b)=>b.v>(a?.v??0)?b:a,null),show=v=>st.measure==='count'?v.toLocaleString('en'):dur(v)
+  $('chartTitle').textContent=top?label(top.k)+({count:' has the most sessions: ',time:' has the most time: ',median:' runs longest: '}[st.measure])+show(top.v):'No sessions match these filters'
+  $('hint').textContent=(st.measure==='median'?'Half of the sessions are shorter than this, half longer. ':['type','name','ex','pattern','colour'].includes(st.by)&&st.measure==='count'?'Each session counts once per bar. ':'')+(g.length?'Tap a bar to filter by it.':'')
+  const vis=st.all||ordered?g:g.slice(0,15)
+  $('bars').innerHTML=vis.map(x=>`<button class="bar" data-k="${esc(x.k)}" title="${esc(label(x.k))}: ${plural(x.n,'session')}, ${x.timed} with time saved"><span class="n">${esc(label(x.k))}</span><span class="track"><span class="fill" style="width:${x.v/max*100}%${st.by==='colour'?`;background:${COL[x.k][1]};box-shadow:0 0 0 1px var(--line)`:''}"></span></span><span class="v">${show(x.v)}</span></button>`).join('')
+  $('allBars').hidden=ordered||g.length<=15;$('allBars').textContent=st.all?'Show the top 15':`Show all ${g.length}`
+  const h=LEN.map((l,i)=>base.filter(x=>x.s.len===i).length),hm=Math.max(1,...h),no=base.filter(x=>x.s.len<0)
+  $('histNote').textContent=`Whole sessions, by the time saved in the app.${no.length?` ${plural(no.length,'session')} left out: no time saved, or over 4 hours (clock left running).`:''}`
+  $('hist').innerHTML=h.map((n,i)=>`<button data-i="${i}" aria-pressed="${f.l===i}" aria-label="${LEN[i][0]}: ${n} sessions"><b>${n}</b><span class="col"><span class="fill" style="height:${n/hm*100}%"></span></span><span class="l">${LEN[i][3]}</span></button>`).join('')
+  const key=x=>x.s.date+x.s.time,so=$('sort').value,L=[...rows].sort({new:(a,b)=>key(b).localeCompare(key(a)),old:(a,b)=>key(a).localeCompare(key(b)),long:(a,b)=>b.s.secs-a.s.secs,short:(a,b)=>(a.s.secs||1e9)-(b.s.secs||1e9),blocks:(a,b)=>b.s.blocks.length-a.s.blocks.length}[so])
+  $('listTitle').textContent=plural(L.length,'session')
+  $('list').innerHTML=L.slice(0,st.shown).map(({s,hit})=>`<details><summary><span class="d">${nice(s.date)} ${s.time}</span><span class="w">${esc(D.athletes[s.a].name)}</span><span class="b">${esc((f.e!==null||f.p!==null?[...new Set(hit.flatMap(b=>b.ex).filter(exOn))].map(e=>D.exercises[e]):s.blocks.map(b=>D.names[b.n])).join(', ')||'Nothing logged')}</span><span class="v">${s.secs?dur(s.secs):'no time'}</span></summary><ul>${s.blocks.map(b=>`<li><span>${esc(D.names[b.n])}<small>${esc([typeName(b.t),...b.c.map(c=>COL[c][0]),...b.ex.map(e=>D.exercises[e])].join(' · '))}</small></span><span>${b.s?dur(b.s):''}</span></li>`).join('')}${s.raw>MAX?`<li><small>The app saved ${dur(s.raw)}, so the clock was probably left running.</small></li>`:''}</ul></details>`).join('')
+  $('more').hidden=L.length<=st.shown;$('more').textContent=`Show more (${(L.length-st.shown).toLocaleString('en')} left)`
+}
+$('sub').textContent=`Every workout saved in the app, ${nice(dates[0])} to ${nice(dates[dates.length-1])}. Updated ${nice(D.updated)}.`
+const IDS=['fA','fT','fK','fN','fP','fE','fL','fFrom','fTo']
+const fresh=()=>{st.m=st.keep||null;st.keep=null;exerciseOptions();st.shown=20;st.all=false;draw()}
+for(const i of[...IDS,'fC','sort'])$(i).addEventListener('change',fresh)
+$('reset').onclick=()=>{for(const i of IDS)$(i).value='';$('fC').checked=false;fresh()}
+$('prev').onclick=()=>{st.m=MONTHS[MONTHS.indexOf(st.m)-1];draw()}
+$('next').onclick=()=>{st.m=MONTHS[MONTHS.indexOf(st.m)+1];draw()}
+$('heatBy').onclick=e=>{const b=e.target.closest('button');if(b){st.heat=b.dataset.k;draw()}}
+$('heat').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return
+  const on=b.getAttribute('aria-pressed')==='true',{d,a,m}=b.dataset
+  st.keep=st.m
+  if(a!==undefined)$('fA').value=on?'':a
+  $('fFrom').value=on?'':d||m+'-01';$('fTo').value=on?'':d||m+'-'+lastDay(m)
+  fresh()
+}
+$('by').onclick=e=>{const b=e.target.closest('button');if(b){st.by=b.dataset.k;st.all=false;draw()}}
+$('measure').onclick=e=>{const b=e.target.closest('button');if(b&&!b.disabled){st.measure=b.dataset.k;draw()}}
+$('bars').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return
+  const k=b.dataset.k,id={type:'fT',name:'fN',ex:'fE',pattern:'fP',colour:'fK',athlete:'fA',len:'fL'}[st.by]
+  if(id)$(id).value=$(id).value===k?'':k
+  else if(st.by==='month'){const y=+k.slice(0,4),m=+k.slice(5);$('fFrom').value=k+'-01';$('fTo').value=k+'-'+new Date(Date.UTC(y,m,0)).getUTCDate()}
+  else return
+  if(st.by==='type')st.by='name';else if(st.by==='pattern')st.by='ex';else if(st.by==='name'||st.by==='ex')st.by='athlete';else if(id!=='fL')st.by='type'
+  fresh()
+}
+$('hist').onclick=e=>{const b=e.target.closest('button');if(b){$('fL').value=$('fL').value===b.dataset.i?'':b.dataset.i;fresh()}}
+$('allBars').onclick=()=>{st.all=!st.all;draw()}
+$('more').onclick=()=>{st.shown+=40;draw()}
+draw()
+}
+</script>
+</body>
+</html>

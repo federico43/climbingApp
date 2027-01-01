@@ -41,3 +41,6 @@ app-example
 # generated native folders
 /ios
 /android
+
+# local exports with athletes' data (this repo is public)
+scripts/diagnose/out/
