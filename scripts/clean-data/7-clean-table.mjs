@@ -26,11 +26,13 @@ const mean = (v) => (v.length ? Math.round(10 * v.reduce((a, b) => a + b, 0) / v
 // takes its date from UTC too.
 const rested = new Map((more.checkins ?? []).map((r) => [`${r.userId}|${local(r.$createdAt).slice(0, 10)}`, Number(r.restRating) || null]))
 // The classes each athlete was in, without the ones they skipped. A training was in class
-// when it lies within half an hour of one (they last two hours and a half).
+// when it lies within half an hour of one (they last two hours and a half; the first entry
+// comes some 50 minutes after it starts). Before Nov 13 the calendar was hardly used.
+const CALENDAR = "2026-11-13"
 const skips = new Set((more.class_requests ?? []).filter((r) => r.kind === "skip" && r.status === "accepted").map((r) => `${r.athleteId}|${r.fromClassId}`))
 const classes = (more.classes ?? []).filter((c) => /^\d{4}-\d\d-\d\d$/.test(c.weekStart)).flatMap((c) => (c.roster ?? []).filter((uid) => !skips.has(`${uid}|${c.$id}`)).map((uid) => ({ uid, start: Date.parse(c.weekStart) + (c.day * 24 + c.start + 5) * 3600e3 })))
-  .map((c) => ({ ...c, day: local(c.start).slice(0, 10) })).filter((c) => kept.some((x) => x.uid === c.uid)).sort((a, b) => a.start - b.start)
-const inClass = (t) => (!classes.length || t.day < classes[0].day || t.sessions.every((x) => x.typed) ? null : classes.some((c) => c.uid === t.uid && t.start < c.start + 3 * 3600e3 && t.end > c.start - 1800e3) ? "Yes" : "No")
+  .map((c) => ({ ...c, day: local(c.start).slice(0, 10) })).filter((c) => c.day >= CALENDAR && kept.some((x) => x.uid === c.uid))
+const inClass = (t) => (!classes.length || t.day < CALENDAR || t.sessions.every((x) => x.typed) ? null : classes.some((c) => c.uid === t.uid && t.start < c.start + 3 * 3600e3 && t.end > c.start - 1800e3) ? "Yes" : "No")
 
 // ─── One row for each block ──────────────────────────────────────────────────
 // What the block was about, where its one name doesn't say it. For these the written name does.
@@ -115,9 +117,10 @@ const gaps = {
   kilos: { ...share(strength.filter((r) => WEIGHED.has(r.exercise)), (r) => r.kg == null), which: tally(strength.filter((r) => WEIGHED.has(r.exercise) && r.kg == null).map((r) => r.exercise)) },
   effort: share(lifts, (r) => r.effort == null),
   typed: kept.filter((x) => x.typed).map((x) => x.n),
-  rested: { trainings: count(trainings, (t) => rested.get(`${t.uid}|${t.day}`)), from: [...rested.keys()].map((k) => k.slice(-10)).sort()[0] ?? null, rows: rested.size },
+  // Since the first check-in, and since the calendar is in use.
+  rested: share(trainings.filter((t) => rested.size && t.day >= [...rested.keys()].map((k) => k.slice(-10)).sort()[0]), (t) => !rested.get(`${t.uid}|${t.day}`)),
   // Classes given (until the copy was made) with no training saved that day.
-  classes: ((past) => ({ from: classes[0]?.day ?? null, given: past.length, missing: count(past, (c) => !trainings.some((t) => t.uid === c.uid && t.day === c.day)), inClass: count(trainings, (t) => inClass(t) === "Yes"), alone: count(trainings, (t) => inClass(t) === "No") }))(classes.filter((c) => c.start < Date.parse(raw.takenAt))),
+  classes: { ...share(classes.filter((c) => c.start < Date.parse(raw.takenAt)), (c) => !trainings.some((t) => t.uid === c.uid && t.day === c.day)), inClass: count(trainings, (t) => inClass(t) === "Yes"), alone: count(trainings, (t) => inClass(t) === "No") },
 }
 console.log("GAPS"); for (const [k, v] of Object.entries(gaps)) console.log(`  ${k}: ${JSON.stringify(k === "flash" ? { ...v, athletes: v.athletes.length } : v)}`)
 if (o.json) writeFileSync(o.json, JSON.stringify({ blocks, strength, trainings: trainings.length, gaps }))
